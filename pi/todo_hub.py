@@ -160,6 +160,22 @@ class TodoHub:
             self._save()
             return dict(i), True
 
+    def pc_close(self, tid: str, note=None):
+        """Closed from the PC (todo.ps1 close). The PC already knows, so nothing is delivered back.
+        Returns (found, changed)."""
+        with self.lock:
+            i = self.items.get(tid)
+            if i is None:
+                return False, False
+            if i["status"] != "open":
+                return True, False
+            if note is not None:
+                i["note"] = _s(note, 4000)
+            i["status"], i["closed_at"] = "done", time.time()
+            i["summary"], i["pc_ack"] = "Done (closed by Claude)", True
+            self._save()
+            return True, True
+
     def reopen(self, tid: str) -> dict:
         """A mistaken tap: allowed until the PC has delivered the result."""
         with self.lock:

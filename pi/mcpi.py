@@ -1388,6 +1388,14 @@ def make_app(state: AppState):
         state.todos.ack([str(k) for k in (d.get("ids") or [])][:50])
         return {"ok": True}
 
+    @app.post("/api/pc/todos/close")
+    def pc_todos_close(req: Request, d: dict = Body(default={})):
+        need_pc(req)
+        found, changed = state.todos.pc_close(str(d.get("id", "")), d.get("note"))
+        if changed:
+            state.system.log("todo", f"To-do closed from the PC: {str(d.get('id', ''))[:40]}")
+        return {"ok": True, "found": found, "changed": changed}
+
     @app.post("/api/pc/todos/delivery")
     def pc_todos_delivery(req: Request, d: dict = Body(default={})):
         need_pc(req)
