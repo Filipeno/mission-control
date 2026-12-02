@@ -36,7 +36,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from claude_hub import ClaudeHub
+from claude_hub import ClaudeHub, approval_notification
 from sessions_hub import SessionsHub
 from docs_hub import DocsHub
 from todo_hub import TodoHub
@@ -789,9 +789,7 @@ def make_app(state: AppState):
         state.loop.on_caps(d.get("caps"))
         state.ai.on_pc_questions(d.get("questions"))
         for a in state.claude.on_report(d):
-            state.deliver({"at": time.time(), "kind": "approval", "cat": "claude",
-                           "title": "Claude needs your approval", "body": a["title"],
-                           "group": f"approval:{a['id']}", "quiet": False, "actions": []})
+            state.deliver(approval_notification(a))
         return {"ok": True}
 
     @app.post("/api/pc/picture")

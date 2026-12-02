@@ -241,6 +241,11 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
 
                 val approvals = d.optJSONArray("approvals").objects().filter { it.optString("id") !in answered }
                 if (approvals.isNotEmpty()) Label("Approvals · ${approvals.size}", Mc.Warn)
+                // A card that expired or was answered at the PC while the phone was away: say so instead of showing nothing.
+                val nowS = System.currentTimeMillis() / 1000.0
+                d.optJSONArray("recent_approvals").objects()
+                    .filter { it.optString("status") == "withdrawn" && nowS - it.optDouble("closed_at", 0.0) < 900 && it.optString("id") !in answered }
+                    .forEach { r -> McCard { Text("Expired: ${r.optString("title")}", color = Mc.Muted, fontSize = 14.sp); Text("It was answered at the PC or timed out before you opened it.", color = Mc.Muted, fontSize = 12.sp) } }
                 val asks = (live?.optJSONArray("gates")?.length() ?: 0) + (live?.optJSONArray("proposals")?.length() ?: 0)
                 if (approvals.isEmpty() && asks == 0 && d.optJSONArray("questions").objects().none { it.optString("state") != "answered" }) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
                 approvals.forEach { a ->

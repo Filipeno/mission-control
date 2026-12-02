@@ -28,6 +28,14 @@ MAX_AUDIO = 8_000_000
 DECISIONS = ("approve", "reject", "option", "reply")
 
 
+def approval_notification(a: dict) -> dict:
+    """Phone notification for a new approval card. "tab": 1 makes a tap open the Claude tab, where the card is
+    (without it the tap only brought the app up on whatever tab was last open)."""
+    return {"at": time.time(), "kind": "approval", "cat": "claude",
+            "title": "Claude needs your approval", "body": a["title"],
+            "group": f"approval:{a['id']}", "quiet": False, "actions": [], "tab": 1}
+
+
 class ClaudeHub:
     def __init__(self, state_dir: Path, load_json, save_json):
         self.dir = state_dir

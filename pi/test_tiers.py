@@ -274,5 +274,24 @@ class Gates(unittest.TestCase):
         self.assertTrue(self.s.send_message("th", sid, {"text": "hi", "ts": ts, "sig": self.m.sign(f"msg|{sid}|hi|{ts}")})["ok"])
 
 
+class ApprovalNotification(unittest.TestCase):
+    def test_tap_opens_claude_tab(self):
+        n = ch.approval_notification({"id": "20261202-134951-nk1m", "title": "Allow desktop login from school?"})
+        self.assertEqual(n["tab"], 1)                                 # Push.kt only adds the tab extra when tab >= 0
+        self.assertEqual(n["group"], "approval:20261202-134951-nk1m")
+        self.assertEqual(n["body"], "Allow desktop login from school?")
+
+    def test_withdrawn_card_listed_as_recent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c, _ = claude_hub(tmp)
+            aid = "20261202-134951-nk1m"
+            c.on_report({"approvals": [{"id": aid, "type": "question", "title": "Go?", "options": ["Approve", "Deny"]}]})
+            self.assertEqual([a["id"] for a in c.view()["approvals"]], [aid])
+            c.on_report({"approvals": []})                           # card expired at the PC
+            v = c.view()
+            self.assertEqual(v["approvals"], [])
+            self.assertEqual([(a["id"], a["status"]) for a in v["recent_approvals"]], [(aid, "withdrawn")])
+
+
 if __name__ == "__main__":
     unittest.main()
