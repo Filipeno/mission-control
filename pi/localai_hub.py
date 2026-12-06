@@ -68,6 +68,20 @@ def clean_models(v):
     return out
 
 
+def clean_auto_mode(d):
+    """Auto-mode config {enabled, idle_minutes, rules:[{app, effect}]}; None when not an object (same rules as the PC)."""
+    if not isinstance(d, dict):
+        return None
+    mins = _num(d.get("idle_minutes"))
+    rules = []
+    for r in (d.get("rules") if isinstance(d.get("rules"), list) else [])[:50]:
+        app = str(r.get("app") or "").strip() if isinstance(r, dict) else ""
+        if 0 < len(app) <= 80 and not any(c in app for c in '\\/:*?"<>|') and r.get("effect") == "ai-friendly":
+            if all(app.lower() != x["app"].lower() for x in rules):
+                rules.append({"app": app, "effect": "ai-friendly"})
+    return {"enabled": d.get("enabled") is True, "idle_minutes": mins if mins and 1 <= mins <= 1440 else 10, "rules": rules}
+
+
 def clean_mode(m, ids=MODELS):
     if not isinstance(m, dict) or m.get("mode") not in MODES:
         return None
@@ -84,6 +98,9 @@ class LocalAiHub:
         self.mode = None
         self.mode_at = 0.0
         self.models = []
+        self.auto_mode = None
+        self.auto_state = {"state": "none", "at": None, "detail": ""}
+        self.auto_pending = None
         self.watch_at = 0.0
         self.switch = {"state": "none", "target": None, "model": None, "at": None, "detail": ""}
         self.report = {"state": "none", "at": None, "detail": ""}
@@ -96,6 +113,9 @@ class LocalAiHub:
         models = clean_models(m.get("models")) if isinstance(m, dict) else []
         if models:
             self.models = models
+        am = clean_auto_mode(m.get("auto_mode")) if isinstance(m, dict) else None
+        if am:
+            self.auto_mode = am
         m = clean_mode(m, ("",) + self.model_ids())
         if m:
             with self.lock:
@@ -119,6 +139,12 @@ class LocalAiHub:
                 if ok and self.switch.get("target"):            # the PC's own mode report follows within seconds
                     self.mode = {"mode": self.switch["target"], "model": self.switch.get("model"), "since": now, "auto": False}
                     self.mode_at = now
+            elif key.startswith("auto-mode-"):
+                ok = d.get("ok") is True
+                self.auto_state = {"state": "done" if ok else "failed", "at": now, "detail": str(d.get("detail") or "")[:200]}
+                if ok and self.auto_pending:
+                    self.auto_mode = self.auto_pending
+                self.auto_pending = None
             elif key.startswith("localai-report-"):
                 self.report = {"state": "done" if d.get("ok") is True else "failed", "at": now, "detail": str(d.get("detail") or "")[:200]}
 
@@ -152,6 +178,17 @@ class LocalAiHub:
             self.switch = {"state": "requested", "target": mode, "model": model or None, "at": now, "done_at": None, "detail": ""}
             return True
 
+    def request_auto_mode(self, cfg):
+        """Save the auto-mode config (enabled, idle_minutes, rules) on the PC; ValueError when it is not an object."""
+        c = clean_auto_mode(cfg)
+        if c is None:
+            raise ValueError("bad auto mode config")
+        with self.lock:
+            now = self.clock()
+            self.claude.enqueue({"key": "auto-mode-%d" % int(now), "kind": "auto-mode", "config": c, "at": now})
+            self.auto_pending = c
+            self.auto_state = {"state": "requested", "at": now, "detail": ""}
+
     def request_report(self):
         with self.lock:
             now = self.clock()
@@ -170,7 +207,8 @@ class LocalAiHub:
                 sw = {"state": "failed", "target": sw["target"], "model": sw["model"], "at": sw["at"], "detail": "PC did not answer in time"}
             m = self.mode or {"mode": None, "model": None, "since": None, "auto": False}
             return {"known": self.mode is not None and now - self.mode_at < 90, **m, "switch": sw,
-                    "models": self.models or [{"id": i, "label": i, "tuned": True} for i in MODELS[1:]]}
+                    "models": self.models or [{"id": i, "label": i, "tuned": True} for i in MODELS[1:]],
+                    "auto_mode": self.auto_mode, "auto_mode_save": dict(self.auto_state)}
 
     def view(self):
         with self.lock:

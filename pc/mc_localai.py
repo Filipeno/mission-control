@@ -66,6 +66,47 @@ def read_models(path=None):
     return out
 
 
+def auto_mode_path(hub=None):
+    return Path(hub or HUB) / "state" / "auto-mode.json"
+
+
+def clean_auto_mode(d):
+    """{enabled, idle_minutes, rules:[{app, effect}]} from untrusted input; None when it is not an object.
+    Same shape as state/auto-mode.json, which the pc-mode watcher reads."""
+    if not isinstance(d, dict):
+        return None
+    mins = _num(d.get("idle_minutes"))
+    rules = []
+    for r in (d.get("rules") if isinstance(d.get("rules"), list) else [])[:50]:
+        app = str(r.get("app") or "").strip() if isinstance(r, dict) else ""
+        if 0 < len(app) <= 80 and not any(c in app for c in '\\/:*?"<>|') and r.get("effect") == "ai-friendly":
+            if all(app.lower() != x["app"].lower() for x in rules):
+                rules.append({"app": app, "effect": "ai-friendly"})
+    return {"enabled": d.get("enabled") is True, "idle_minutes": mins if mins and 1 <= mins <= 1440 else 10, "rules": rules}
+
+
+def read_auto_mode(path=None):
+    return clean_auto_mode(_read_json(path or auto_mode_path())) or {"enabled": False, "idle_minutes": 10, "rules": []}
+
+
+def write_auto_mode(cfg, path=None):
+    """Atomic write of the cleaned config; returns what was written (ValueError when cfg is not an object)."""
+    c = clean_auto_mode(cfg)
+    if c is None:
+        raise ValueError("auto mode config must be an object")
+    p = Path(path or auto_mode_path())
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".auto-mode-", dir=str(p.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(c, f)
+        os.replace(tmp, p)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    return c
+
+
 def mode_path(hub=None):
     return Path(hub or HUB) / "state" / "pc-mode.json"
 
@@ -390,7 +431,13 @@ def snapshot(now=None, prev=None, hub=None, llm=None, get=_get):
 def main(argv):
     if len(argv) > 1 and argv[1] == "mode":
         models = read_models()
-        print(json.dumps({**read_mode(models=models), "models": models}))
+        print(json.dumps({**read_mode(models=models), "models": models, "auto_mode": read_auto_mode()}))
+        return
+    if len(argv) > 1 and argv[1] == "auto-mode-write":      # config JSON in env MC_AUTO_MODE (mc-pc, from the phone)
+        try:
+            print(json.dumps({"ok": True, "config": write_auto_mode(json.loads(os.environ.get("MC_AUTO_MODE", "")))}))
+        except (ValueError, OSError) as e:
+            print(json.dumps({"ok": False, "detail": str(e)[:200]}))
         return
     sf = _state_file()
     prev = _read_json(sf) if sf.exists() else None

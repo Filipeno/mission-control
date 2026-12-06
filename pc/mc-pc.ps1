@@ -333,6 +333,12 @@ function Handle-Item($it) {
         $r = Open-Bitwarden; Send-Result $it.key ([bool]$r.ok) $r.detail
     } elseif ($it.kind -eq 'pc-mode') {
         Start-ModeSwitch $it
+    } elseif ($it.kind -eq 'auto-mode') {
+        $py = Get-PythonExe
+        if (-not $py) { Send-Result $it.key $false 'python not found on the PC'; return }
+        $env:MC_AUTO_MODE = ConvertTo-Json $it.config -Depth 5 -Compress; $env:MC_HUB = $Hub
+        try { $r = (& $py -I (Join-Path $here 'mc_localai.py') auto-mode-write 2>$null | Out-String) | ConvertFrom-Json } catch { $r = @{ ok = $false; detail = $_.Exception.Message } } finally { Remove-Item Env:MC_AUTO_MODE,Env:MC_HUB -ErrorAction SilentlyContinue }
+        Send-Result $it.key ([bool]$r.ok) "$($r.detail)"
     } elseif ($it.kind -in @('laptop-open', 'laptop-mode', 'laptop-clip')) {
         Start-LaptopJob $it
     } elseif ($it.kind -eq 'localai-report') {

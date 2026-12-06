@@ -1449,6 +1449,17 @@ def make_app(state: AppState):
             raise HTTPException(409, str(e))
         return {"ok": True, "started": started}
 
+    @app.post("/api/system/auto-mode")
+    def system_auto_mode(req: Request, d: dict = Body(default={})):
+        need_app(req)
+        if time.time() - state.helper_at > HELPER_STALE:
+            raise HTTPException(409, "PC helper not connected (is the PC on?)")
+        try:
+            state.localai.request_auto_mode(d)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True}
+
     # ------------------------------------------------------------ the laptop as a second host
     @app.post("/api/host/report")
     async def host_report(req: Request):

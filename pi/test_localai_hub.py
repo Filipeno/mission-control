@@ -80,6 +80,25 @@ class HubTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.h.request_mode("ai", "gptoss")                   # not in the reported list
 
+    def test_auto_mode(self):
+        cfg = {"enabled": True, "idle_minutes": 20, "rules": [{"app": "claude.exe", "effect": "ai-friendly"}, {"app": "a/b", "effect": "ai-friendly"}]}
+        self.assertIsNone(self.h.mode_view()["auto_mode"])
+        self.h.on_mode({"mode": "normal", "auto_mode": {"enabled": False, "idle_minutes": 10, "rules": []}})
+        self.assertEqual(self.h.mode_view()["auto_mode"]["idle_minutes"], 10)
+        with self.assertRaises(ValueError):
+            self.h.request_auto_mode("x")
+        self.h.request_auto_mode(cfg)
+        item = self.c.items[0]
+        self.assertEqual((item["kind"], item["config"]["idle_minutes"], len(item["config"]["rules"])), ("auto-mode", 20, 1))
+        self.assertEqual(self.h.mode_view()["auto_mode_save"]["state"], "requested")
+        self.h.on_result({"key": item["key"], "ok": True, "detail": ""})
+        v = self.h.mode_view()
+        self.assertEqual((v["auto_mode"]["enabled"], v["auto_mode_save"]["state"]), (True, "done"))
+        self.h.request_auto_mode({"enabled": False})
+        self.h.on_result({"key": self.c.items[1]["key"], "ok": False, "detail": "boom"})
+        v = self.h.mode_view()
+        self.assertEqual((v["auto_mode"]["enabled"], v["auto_mode_save"]["state"]), (True, "failed"))   # failed save keeps old config
+
     def test_request_mode_flow(self):
         self.h.on_snapshot(SNAP)
         self.assertFalse(self.h.request_mode("ai", "qwen"))      # already there

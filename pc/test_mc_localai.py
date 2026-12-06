@@ -39,6 +39,22 @@ class ModeTests(unittest.TestCase):
             self.assertEqual(m.read_mode(mp, models=r)["model"], "q36")
             self.assertIsNone(m.read_mode(mp, models=[{"id": "qwen"}])["model"])
 
+    def test_auto_mode_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "sub" / "auto-mode.json"
+            self.assertEqual(m.read_auto_mode(p), {"enabled": False, "idle_minutes": 10, "rules": []})
+            w = m.write_auto_mode({"enabled": True, "idle_minutes": 15, "rules": [
+                {"app": "claude.exe", "effect": "ai-friendly"}, {"app": "CLAUDE.exe", "effect": "ai-friendly"},
+                {"app": "..\evil.exe", "effect": "ai-friendly"}, {"app": "x.exe", "effect": "other"}, "junk"], "extra": 1}, p)
+            self.assertEqual(w, {"enabled": True, "idle_minutes": 15, "rules": [{"app": "claude.exe", "effect": "ai-friendly"}]})
+            self.assertEqual(m.read_auto_mode(p), w)
+            self.assertEqual(json.loads(p.read_text())["idle_minutes"], 15)
+            self.assertEqual(m.clean_auto_mode({"enabled": "yes", "idle_minutes": 0})["idle_minutes"], 10)
+            self.assertFalse(m.clean_auto_mode({"enabled": "yes"})["enabled"])
+            with self.assertRaises(ValueError):
+                m.write_auto_mode([1], p)
+            self.assertEqual([x.name for x in p.parent.iterdir()], ["auto-mode.json"])      # no temp file left
+
     def test_read_mode(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "pc-mode.json"
