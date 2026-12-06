@@ -185,6 +185,15 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                         Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show()
                     }
                 }
+            }, onAuto = { cfg ->
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { Api.post(ctx, "/api/system/auto-mode", cfg) }
+                        load()
+                    } catch (e: ApiError) {
+                        Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show()
+                    }
+                }
             })
             LocalAiCard(active = resumed, onOpenReport = { reportSlug = it },
                 onOpenThinks = { id -> sub = if (id != null) "task:$id" else "tasks" },
@@ -360,7 +369,7 @@ private fun SelfTestCard(selftest: JSONObject?) {
 
 @Composable
 private fun PcCard(d: JSONObject, shot: ImageBitmap?, shotAt: Double, waiting: Boolean, onShot: () -> Unit, onOpen: () -> Unit,
-                   onMode: (String, String) -> Unit) {
+                   onMode: (String, String) -> Unit, onAuto: (JSONObject) -> Unit) {
     val pc = d.optJSONObject("pc") ?: JSONObject()
     McCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -397,7 +406,7 @@ private fun PcCard(d: JSONObject, shot: ImageBitmap?, shotAt: Double, waiting: B
                 t("ram_pct")?.let { "RAM ${it.toInt()}%" }).joinToString(" · ") + " load" else "Asleep, no live temps",
             color = Mc.Muted, fontSize = 13.sp,
         )
-        PcModeSwitch(d.optJSONObject("pc_mode"), onMode)
+        PcModeSwitch(d.optJSONObject("pc_mode"), onMode, onAuto)
     }
 }
 

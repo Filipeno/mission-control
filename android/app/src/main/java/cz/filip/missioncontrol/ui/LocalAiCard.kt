@@ -23,6 +23,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,7 +74,7 @@ fun pcModeLabel(m: JSONObject?): String {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit) {
+fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave: ((JSONObject) -> Unit)? = null) {
     if (pc == null) return
     val sw = pc.optJSONObject("switch") ?: JSONObject()
     val switching = sw.optString("state") == "requested"
@@ -158,6 +161,7 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit) {
         Text("Switch to ${sw.optString("target")} failed: ${sw.optString("detail").ifBlank { "no answer" }}", color = Mc.Bad, fontSize = 13.sp,
             modifier = Modifier.padding(top = 8.dp))
     }
+    if (onAutoSave != null) AutoModeSection(pc, onAutoSave)
     confirm?.let { (mode, m) ->
         AlertDialog(
             onDismissRequest = { confirm = null }, containerColor = Mc.Card,
@@ -166,6 +170,61 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit) {
             confirmButton = { TextButton(onClick = { confirm = null; onSwitch(mode, m) }) { Text("Switch") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Auto mode: switch, idle minutes (5/10/30) and the ai-friendly app list; every change is saved at once via [onSave]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AutoModeSection(pc: JSONObject, onSave: (JSONObject) -> Unit) {
+    val am = pc.optJSONObject("auto_mode")
+    val saved = pc.optJSONObject("auto_mode_save")?.optString("state").orEmpty()
+    val enabled = am?.optBoolean("enabled") == true
+    val idle = am?.optInt("idle_minutes", 10) ?: 10
+    val apps = remember(am?.optJSONArray("rules")?.toString()) {
+        val a = am?.optJSONArray("rules")
+        (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it)?.optString("app")?.takeIf { n -> n.isNotBlank() } }
+    }
+    var newApp by remember { mutableStateOf("") }
+    fun save(en: Boolean = enabled, mins: Int = idle, list: List<String> = apps) {
+        val rules = org.json.JSONArray()
+        list.forEach { rules.put(JSONObject().put("app", it).put("effect", "ai-friendly")) }
+        onSave(JSONObject().put("enabled", en).put("idle_minutes", mins).put("rules", rules))
+    }
+    Spacer(Modifier.height(12.dp))
+    HorizontalSeparator()
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+        Box(Modifier.weight(1f)) { Label("Auto mode") }
+        if (saved == "requested") Text("saving…", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
+        Switch(checked = enabled, onCheckedChange = { save(en = it) }, enabled = am != null, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
+    }
+    if (am == null) { Text("Waiting for the PC to report its auto mode…", color = Mc.Muted, fontSize = 13.sp); return }
+    Text("AI mode starts when the PC is idle and only AI-friendly apps are open; a game switches to Gaming.", color = Mc.Muted, fontSize = 13.sp,
+        modifier = Modifier.padding(top = 4.dp))
+    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Text("Idle", color = Mc.Muted, fontSize = 13.sp)
+        (listOf(5, 10, 30) + if (idle in listOf(5, 10, 30)) emptyList() else listOf(idle)).forEach { m ->
+            val on = idle == m
+            Text("$m min", color = if (on) Mc.Accent else Mc.Muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Mc.NavSelected else Mc.ButtonDark)
+                    .clickable { if (!on) save(mins = m) }.padding(horizontal = 10.dp, vertical = 5.dp))
+        }
+    }
+    Text("AI-friendly apps (keep AI on)", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+    FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        apps.forEach { app ->
+            Text("$app  ✕", color = Mc.Text, fontSize = 12.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).clickable { save(list = apps - app) }.padding(horizontal = 10.dp, vertical = 5.dp))
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        OutlinedTextField(value = newApp, onValueChange = { if (it.length <= 80) newApp = it }, singleLine = true,
+            placeholder = { Text("e.g. WindowsTerminal.exe") }, modifier = Modifier.weight(1f))
+        TextButton(enabled = newApp.isNotBlank(), onClick = {
+            val n = newApp.trim()
+            if (apps.none { it.equals(n, true) }) save(list = apps + n)
+            newApp = ""
+        }) { Text("Add") }
     }
 }
 
