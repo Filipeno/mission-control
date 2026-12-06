@@ -16,14 +16,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -99,15 +101,15 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave
         else onSwitch(mode, m)
     }
 
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(8.dp))
     HorizontalSeparator()
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
         Box(Modifier.weight(1f)) { Label("PC mode") }
         val label = pcModeLabel(pc)
         Text(if (pc.optBoolean("known")) label else "$label · stale", color = if (pc.optBoolean("known")) Mc.Text else Mc.Muted,
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(Mc.Bg)
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(Mc.Bg)
         .border(1.dp, Mc.Border, RoundedCornerShape(14.dp))) {
         listOf("normal" to "Normal", "ai" to "AI", "gaming" to "Gaming").forEach { (mode, text) ->
             val selected = current == mode
@@ -116,7 +118,7 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave
                 Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
                     .background(if (selected) Mc.NavSelected else Color.Transparent)
                     .clickable(enabled = !switching && !selected) { pick(mode, if (mode == "ai") model else "") }
-                    .padding(vertical = 11.dp),
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -127,18 +129,27 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave
             }
         }
     }
-    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("AI model", color = Mc.Muted, fontSize = 13.sp)
-        models.forEach { (id, label, tuned) ->
-            val text = if (tuned) label else "$label (untuned)"
-            val on = model == id
+        Spacer(Modifier.width(8.dp))
+        Box {
+            val cur = models.firstOrNull { it.first == model }
             Text(
-                text, color = if (on) Mc.Accent else Mc.Muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Mc.NavSelected else Mc.ButtonDark)
-                    .clickable(enabled = !switching) { model = id; if (current == "ai" && pc.optString("model") != id) pick("ai", id) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                (cur?.first ?: model) + if (cur != null && !cur.third) " (untuned)" else "", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.NavSelected).clickable(enabled = !switching) { menuOpen = true }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             )
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Mc.Card) {
+                models.forEach { (id, label, tuned) ->
+                    DropdownMenuItem(
+                        text = { Text(if (tuned) label else "$label (untuned)", color = if (model == id) Mc.Accent else Mc.Text, fontSize = 13.sp) },
+                        onClick = { menuOpen = false; model = id; if (current == "ai" && pc.optString("model") != id) pick("ai", id) },
+                    )
+                }
+            }
         }
+        Text(" v", color = Mc.Muted, fontSize = 12.sp)
     }
     if (current == "gaming" && pc.optBoolean("auto")) {
         Text("The game watcher switched to Gaming by itself and will switch back when the game closes.", color = Mc.Muted, fontSize = 13.sp,
@@ -191,40 +202,50 @@ private fun AutoModeSection(pc: JSONObject, onSave: (JSONObject) -> Unit) {
         list.forEach { rules.put(JSONObject().put("app", it).put("effect", "ai-friendly")) }
         onSave(JSONObject().put("enabled", en).put("idle_minutes", mins).put("rules", rules))
     }
-    Spacer(Modifier.height(12.dp))
+    var appsOpen by remember { mutableStateOf(false) }
+    Spacer(Modifier.height(8.dp))
     HorizontalSeparator()
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.weight(1f)) { Label("Auto mode") }
-        if (saved == "requested") Text("saving…", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
+        if (saved == "requested") Text("saving…", color = Mc.Warn, fontSize = 12.sp)
+        if (am != null) (listOf(5, 10, 30) + if (idle in listOf(5, 10, 30)) emptyList() else listOf(idle)).forEach { m ->
+            val on = idle == m
+            Text("$m", color = if (on) Mc.Accent else Mc.Muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Mc.NavSelected else Mc.ButtonDark)
+                    .clickable { if (!on) save(mins = m) }.padding(horizontal = 9.dp, vertical = 4.dp))
+        }
+        if (am != null) Text("min", color = Mc.Muted, fontSize = 12.sp)
         Switch(checked = enabled, onCheckedChange = { save(en = it) }, enabled = am != null, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
     }
     if (am == null) { Text("Waiting for the PC to report its auto mode…", color = Mc.Muted, fontSize = 13.sp); return }
-    Text("AI mode starts when the PC is idle and only AI-friendly apps are open; a game switches to Gaming.", color = Mc.Muted, fontSize = 13.sp,
-        modifier = Modifier.padding(top = 4.dp))
-    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Text("Idle", color = Mc.Muted, fontSize = 13.sp)
-        (listOf(5, 10, 30) + if (idle in listOf(5, 10, 30)) emptyList() else listOf(idle)).forEach { m ->
-            val on = idle == m
-            Text("$m min", color = if (on) Mc.Accent else Mc.Muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Mc.NavSelected else Mc.ButtonDark)
-                    .clickable { if (!on) save(mins = m) }.padding(horizontal = 10.dp, vertical = 5.dp))
+    Text("Idle PC + only AI-friendly apps open: AI on; game: Gaming.", color = Mc.Muted, fontSize = 12.sp)
+    Text("AI-friendly apps (${apps.size})  ${if (appsOpen) "^" else "v"}", color = Mc.Muted, fontSize = 13.sp,
+        modifier = Modifier.fillMaxWidth().clickable { appsOpen = !appsOpen }.padding(top = 6.dp, bottom = 2.dp))
+    if (appsOpen) {
+        FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            apps.forEach { app ->
+                Text("$app  ✕", color = Mc.Text, fontSize = 12.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).clickable { save(list = apps - app) }.padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            BasicAddField(newApp, { if (it.length <= 80) newApp = it }, Modifier.weight(1f))
+            TextButton(enabled = newApp.isNotBlank(), onClick = {
+                val n = newApp.trim()
+                if (apps.none { it.equals(n, true) }) save(list = apps + n)
+                newApp = ""
+            }) { Text("Add") }
         }
     }
-    Text("AI-friendly apps (keep AI on)", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-    FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        apps.forEach { app ->
-            Text("$app  ✕", color = Mc.Text, fontSize = 12.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).clickable { save(list = apps - app) }.padding(horizontal = 10.dp, vertical = 5.dp))
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-        OutlinedTextField(value = newApp, onValueChange = { if (it.length <= 80) newApp = it }, singleLine = true,
-            placeholder = { Text("e.g. WindowsTerminal.exe") }, modifier = Modifier.weight(1f))
-        TextButton(enabled = newApp.isNotBlank(), onClick = {
-            val n = newApp.trim()
-            if (apps.none { it.equals(n, true) }) save(list = apps + n)
-            newApp = ""
-        }) { Text("Add") }
+}
+
+@Composable
+private fun BasicAddField(value: String, onChange: (String) -> Unit, modifier: Modifier) {
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Mc.Bg).border(1.dp, Mc.Border, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+        if (value.isEmpty()) Text("e.g. WindowsTerminal.exe", color = Mc.Muted, fontSize = 13.sp)
+        androidx.compose.foundation.text.BasicTextField(value = value, onValueChange = onChange, singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = Mc.Text, fontSize = 13.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Mc.Accent), modifier = Modifier.fillMaxWidth())
     }
 }
 
