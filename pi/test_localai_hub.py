@@ -69,6 +69,17 @@ class HubTests(unittest.TestCase):
                 self.h.request_mode(*bad)
         self.assertEqual(self.c.items, [])
 
+    def test_registry_models(self):
+        reg = [{"id": "qwen36", "label": "Qwen3.6", "tuned": False}, {"id": "bad id!", "label": "x"}, {"id": "qwen", "label": "Q"}]
+        self.h.on_mode({"mode": "ai", "model": "qwen36", "since": 1, "models": reg})
+        v = self.h.mode_view()
+        self.assertEqual([m["id"] for m in v["models"]], ["qwen36", "qwen"])
+        self.assertEqual(v["model"], "qwen36")
+        self.assertFalse(v["models"][0]["tuned"])
+        self.assertTrue(self.h.request_mode("ai", "qwen"))
+        with self.assertRaises(ValueError):
+            self.h.request_mode("ai", "gptoss")                   # not in the reported list
+
     def test_request_mode_flow(self):
         self.h.on_snapshot(SNAP)
         self.assertFalse(self.h.request_mode("ai", "qwen"))      # already there

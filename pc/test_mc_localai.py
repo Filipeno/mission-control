@@ -27,6 +27,18 @@ SLOT = {"id": 0, "n_ctx": 24576, "is_processing": True, "id_task": 7, "next_toke
 
 
 class ModeTests(unittest.TestCase):
+    def test_read_models(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "models.json"
+            p.write_text(json.dumps({"models": [{"id": "qwen", "label": "Q", "tuned": True}, {"id": "q36", "tuned": False}, {"id": "no way"}]}), encoding="utf-8")
+            r = m.read_models(p)
+            self.assertEqual([(x["id"], x["tuned"]) for x in r], [("qwen", True), ("q36", False)])
+            self.assertEqual(m.read_models(Path(d) / "none.json"), [])
+            mp = Path(d) / "mode.json"
+            mp.write_text(json.dumps({"mode": "ai", "model": "q36"}), encoding="utf-8")
+            self.assertEqual(m.read_mode(mp, models=r)["model"], "q36")
+            self.assertIsNone(m.read_mode(mp, models=[{"id": "qwen"}])["model"])
+
     def test_read_mode(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "pc-mode.json"

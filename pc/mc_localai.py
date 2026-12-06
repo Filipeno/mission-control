@@ -36,7 +36,7 @@ LLM = Path(os.environ.get("MC_LLM", r"D:\llm"))
 LLM_URL = os.environ.get("MC_LLM_URL", "http://127.0.0.1:8080")
 AGENT_STALE_S = 15 * 60
 MODES = ("normal", "ai", "gaming")
-MODELS = ("", "qwen", "gptoss")
+MODELS = ("", "qwen", "gptoss")   # fallback when the registry is unreadable
 SPEED_KEEP_S = 30           # the last measured speed stays visible this long after generation stops
 
 
@@ -50,6 +50,20 @@ def report_path(hub=None):
 
 def logs_dir(llm=None):
     return Path(llm or LLM) / "trials" / "logs"
+
+
+def models_path(hub=None):
+    return Path(hub or HUB) / "state" / "models.json"
+
+
+def read_models(path=None):
+    """[{id, label, tuned}] from the model registry (state/models.json in the hub); [] when unreadable."""
+    d = _read_json(path or models_path())
+    out = []
+    for m in (d.get("models") if isinstance(d, dict) else None) or []:
+        if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"].isidentifier():
+            out.append({"id": m["id"], "label": str(m.get("label") or m["id"])[:80], "tuned": m.get("tuned") is not False})
+    return out
 
 
 def mode_path(hub=None):
@@ -87,11 +101,12 @@ def _read_json(path):
 
 # ------------------------------------------------------------------ PC mode
 
-def read_mode(path=None):
+def read_mode(path=None, models=None):
     d = _read_json(path or mode_path())
+    ids = {m["id"] for m in (read_models() if models is None else models)} or set(MODELS)
     if not isinstance(d, dict) or d.get("mode") not in MODES:
         return {"mode": None, "model": None, "since": None, "auto": False}
-    model = d.get("model") if d.get("model") in MODELS and d.get("mode") == "ai" else None
+    model = d.get("model") if d.get("model") in ids and d.get("mode") == "ai" else None
     return {"mode": d["mode"], "model": model or None, "since": _epoch(d.get("since")), "auto": bool(d.get("auto"))}
 
 
@@ -374,7 +389,8 @@ def snapshot(now=None, prev=None, hub=None, llm=None, get=_get):
 
 def main(argv):
     if len(argv) > 1 and argv[1] == "mode":
-        print(json.dumps(read_mode()))
+        models = read_models()
+        print(json.dumps({**read_mode(models=models), "models": models}))
         return
     sf = _state_file()
     prev = _read_json(sf) if sf.exists() else None

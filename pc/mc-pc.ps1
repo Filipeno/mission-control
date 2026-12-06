@@ -599,7 +599,8 @@ function Start-ModeSwitch($it) {
     # pc-mode.ps1 takes ~60 s for AI (and may wait up to 240 s for its own mutex): start it hidden and poll it
     # from the main loop instead of blocking here. Only fixed values reach the command line.
     $mode = "$($it.mode)"; $model = "$($it.model)"
-    if (@('normal', 'ai', 'gaming') -notcontains $mode -or @('', 'qwen', 'gptoss') -notcontains $model) { Send-Result $it.key $false 'bad mode request'; return }
+    # the model id must be a plain identifier (it reaches pc-mode.ps1 -Model, which checks it against the registry)
+    if (@('normal', 'ai', 'gaming') -notcontains $mode -or $model -notmatch '^[A-Za-z0-9_]{0,40}$') { Send-Result $it.key $false 'bad mode request'; return }
     if ($mode -ne 'ai') { $model = '' }
     if ($script:modeJob -and -not $script:modeJob.proc.HasExited) { Send-Result $it.key $false 'a switch is already running'; return }
     $modeScript = Join-Path $Hub 'bin\pc-mode.ps1'

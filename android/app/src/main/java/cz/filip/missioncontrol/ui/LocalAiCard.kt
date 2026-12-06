@@ -69,17 +69,26 @@ fun pcModeLabel(m: JSONObject?): String {
  * The 3-way PC mode switch (inside the PC card). [onSwitch] (mode, model) posts the request; the card shows the
  * progress from the Pi's `switch` state (requested -> done / failed).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit) {
     if (pc == null) return
     val sw = pc.optJSONObject("switch") ?: JSONObject()
     val switching = sw.optString("state") == "requested"
     val current = pc.optString("mode")
-    var model by remember { mutableStateOf("qwen") }
+    // model chips come from the PC's registry list (pc.models = [{id,label,tuned}]); fall back to the two original ones
+    val models = remember(pc.optJSONArray("models")?.toString()) {
+        val a = pc.optJSONArray("models")
+        val l = (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it) }
+            .map { Triple(it.optString("id"), it.optString("label").ifBlank { it.optString("id") }, it.optBoolean("tuned", true)) }
+            .filter { it.first.isNotBlank() }
+        l.ifEmpty { listOf(Triple("qwen", "Qwen3-Coder 30B", true), Triple("gptoss", "gpt-oss 20B", true)) }
+    }
+    var model by remember { mutableStateOf(models.firstOrNull()?.first ?: "qwen") }
     var confirm by remember { mutableStateOf<Pair<String, String>?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis() / 1000.0) }
     LaunchedEffect(switching) { while (switching) { now = System.currentTimeMillis() / 1000.0; delay(1000) } }
-    LaunchedEffect(pc.optString("model")) { pc.optString("model").takeIf { it == "qwen" || it == "gptoss" }?.let { model = it } }
+    LaunchedEffect(pc.optString("model"), models) { pc.optString("model").takeIf { m -> models.any { it.first == m } }?.let { model = it } }
 
     fun pick(mode: String, m: String) {
         if (switching) return
@@ -115,9 +124,10 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit) {
             }
         }
     }
-    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Text("AI model", color = Mc.Muted, fontSize = 13.sp)
-        listOf("qwen" to "Qwen3-Coder 30B", "gptoss" to "gpt-oss 20B").forEach { (id, text) ->
+        models.forEach { (id, label, tuned) ->
+            val text = if (tuned) label else "$label (untuned)"
             val on = model == id
             Text(
                 text, color = if (on) Mc.Accent else Mc.Muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,

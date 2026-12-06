@@ -8,7 +8,7 @@ import threading
 import time
 
 MODES = ("normal", "ai", "gaming")
-MODELS = ("", "qwen", "gptoss")
+MODELS = ("", "qwen", "gptoss")   # fallback until the PC reports the registry list
 WATCH_TTL = 20            # the card counts as "watched" this long after the app's last GET
 SNAP_FRESH = 30           # a snapshot older than this is shown as "no live data"
 SWITCH_TTL = 300          # a switch the PC never reports back is dropped after this long (pc-mode waits <= 240 s)
@@ -59,10 +59,19 @@ def clean_snapshot(d):
     }
 
 
-def clean_mode(m):
+def clean_models(v):
+    """The PC's registry list [{id, label, tuned}]; malformed entries are dropped."""
+    out = []
+    for m in v[:30] if isinstance(v, list) else []:
+        if isinstance(m, dict) and isinstance(m.get("id"), str) and 0 < len(m["id"]) <= 40 and m["id"].isidentifier():
+            out.append({"id": m["id"], "label": str(m.get("label") or m["id"])[:80], "tuned": m.get("tuned") is not False})
+    return out
+
+
+def clean_mode(m, ids=MODELS):
     if not isinstance(m, dict) or m.get("mode") not in MODES:
         return None
-    model = m.get("model") if m.get("model") in MODELS and m.get("mode") == "ai" else None
+    model = m.get("model") if m.get("model") in ids and m.get("mode") == "ai" else None
     return {"mode": m["mode"], "model": model or None, "since": _num(m.get("since")), "auto": m.get("auto") is True}
 
 
@@ -74,13 +83,20 @@ class LocalAiHub:
         self.snap_at = 0.0
         self.mode = None
         self.mode_at = 0.0
+        self.models = []
         self.watch_at = 0.0
         self.switch = {"state": "none", "target": None, "model": None, "at": None, "detail": ""}
         self.report = {"state": "none", "at": None, "detail": ""}
 
     # ------------------------------------------------------------ from the PC
+    def model_ids(self):
+        return tuple(x["id"] for x in self.models) or MODELS[1:]
+
     def on_mode(self, m):
-        m = clean_mode(m)
+        models = clean_models(m.get("models")) if isinstance(m, dict) else []
+        if models:
+            self.models = models
+        m = clean_mode(m, ("",) + self.model_ids())
         if m:
             with self.lock:
                 self.mode, self.mode_at = m, self.clock()
@@ -121,7 +137,7 @@ class LocalAiHub:
         mode, model = str(mode or ""), str(model or "")
         if mode not in MODES:
             raise ValueError("bad mode")
-        if model not in MODELS:
+        if model != "" and model not in self.model_ids():
             raise ValueError("bad model")
         if mode != "ai":
             model = ""
@@ -153,7 +169,8 @@ class LocalAiHub:
             if sw["state"] == "requested" and not self._switching(now):
                 sw = {"state": "failed", "target": sw["target"], "model": sw["model"], "at": sw["at"], "detail": "PC did not answer in time"}
             m = self.mode or {"mode": None, "model": None, "since": None, "auto": False}
-            return {"known": self.mode is not None and now - self.mode_at < 90, **m, "switch": sw}
+            return {"known": self.mode is not None and now - self.mode_at < 90, **m, "switch": sw,
+                    "models": self.models or [{"id": i, "label": i, "tuned": True} for i in MODELS[1:]]}
 
     def view(self):
         with self.lock:
