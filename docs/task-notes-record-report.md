@@ -1,7 +1,7 @@
 # Task Report: Record Class + Share Target + Upload Queue
 
 ## Summary
-Implemented the "Record class" foreground recording service and UI, `audio/*` and `video/*` share-sheet target, persistent WorkManager-backed multipart upload queue to `<mc-desk base URL>/api/notes/upload`, and the `mc-desk` notes base URL setting (default `http://192.168.3.43:17871`).
+Implemented the "Record class" foreground recording service and UI, `audio/*` and `video/*` share-sheet target, persistent WorkManager-backed multipart upload queue to `<mc-desk base URL>/api/notes/upload`, and the `mc-desk` notes base URL setting (default `http://<mc-desk host>:17871`).
 
 ## Files Changed
 
@@ -16,7 +16,7 @@ Implemented the "Record class" foreground recording service and UI, `audio/*` an
 ### Modified
 - `android/gradle/libs.versions.toml` & `android/app/build.gradle.kts` — added `androidx.work:work-runtime-ktx`, `junit:junit`, and `org.json:json` (test).
 - `android/app/src/main/AndroidManifest.xml` — added `FOREGROUND_SERVICE_MICROPHONE`, registered `.notes.RecordService`, and added `audio/*` + `video/*` `SEND` / `SEND_MULTIPLE` intent filters to `ShareActivity`.
-- `android/app/src/main/java/cz/filip/missioncontrol/data/Store.kt` — added `DEFAULT_NOTES_URL` (`http://192.168.3.43:17871`), `notesBaseUrl`, and `setNotesBaseUrl`.
+- `android/app/src/main/java/cz/filip/missioncontrol/data/Store.kt` — added `DEFAULT_NOTES_URL` (`http://<mc-desk host>:17871`), `notesBaseUrl`, and `setNotesBaseUrl`.
 - `android/app/src/main/java/cz/filip/missioncontrol/ui/SettingsScreen.kt` — added "Class notes (mc-desk)" card with URL field, Save, and Reset.
 - `android/app/src/main/java/cz/filip/missioncontrol/ui/HomeScreen.kt` & `android/app/src/main/java/cz/filip/missioncontrol/MainActivity.kt` — wired `RecordClassCard` and `RecordClassScreen`.
 - `android/app/src/main/java/cz/filip/missioncontrol/ShareActivity.kt` — added `MediaShareScreen` for `audio/*` and `video/*` shares, reading `recorded_at` from file/document/media last-modified metadata when available, copying to app storage, and queueing for upload.

@@ -15,7 +15,7 @@ Filip records a class on his phone, and the recording reaches the mc-desk daemon
    - POST multipart to `<mc-desk base URL>/api/notes/upload`. Fields: `file`, `recorded_at`, an optional `subject`. Auth: the same device/bearer token the app already uses for its PC calls. Look for how the app reaches the PC today; never hard-code tokens.
    - Retries with backoff (WorkManager or whatever the app uses), working over home Wi-Fi or WireGuard.
    - Shows each item's state: queued / uploading / sent / failed + retry. Deletes the local copy only after a 2xx response.
-4. **Settings field:** the mc-desk notes base URL, default http://192.168.3.43:17871.
+4. **Settings field:** the mc-desk notes base URL, default http://<mc-desk host>:17871.
 
 ## Rules
 - No secrets in code, logs or commits. No release or publish, no version bump: Claude checks the work and Filip decides on releases.
