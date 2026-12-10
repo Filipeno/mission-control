@@ -77,7 +77,8 @@ private fun netLabel(c: Context, reachable: Boolean): Pair<String, Boolean> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
-               sleepAsk: Boolean = false, onSleepAsked: () -> Unit = {}, onOpenTodos: () -> Unit = {}) {
+               sleepAsk: Boolean = false, onSleepAsked: () -> Unit = {}, onOpenTodos: () -> Unit = {},
+               onOpenRecord: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -166,6 +167,7 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             error?.let {
                 McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) }
             }
+            RecordClassCard(onOpen = onOpenRecord)
             val d = data
             if (d == null) {
                 if (error == null) SkeletonCards()

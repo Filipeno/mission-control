@@ -57,6 +57,7 @@ import cz.filip.missioncontrol.ui.HomeScreen
 import cz.filip.missioncontrol.ui.LoginScreen
 import cz.filip.missioncontrol.ui.Mc
 import cz.filip.missioncontrol.ui.McTheme
+import cz.filip.missioncontrol.ui.RecordClassScreen
 import cz.filip.missioncontrol.ui.SettingsScreen
 import cz.filip.missioncontrol.ui.SystemScreen
 import cz.filip.missioncontrol.ui.TodoCount
@@ -134,16 +135,18 @@ private fun App(onLoggedIn: () -> Unit) {
     var loggedIn by remember { mutableStateOf(Store.token(ctx) != null) }
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    val logout = { Store.setToken(ctx, null); EventService.stop(ctx); loggedIn = false; settings = false }
+    var recordClass by rememberSaveable { mutableStateOf(false) }
+    val logout = { Store.setToken(ctx, null); EventService.stop(ctx); loggedIn = false; settings = false; recordClass = false }
 
     BackHandler(enabled = settings) { settings = false }
+    BackHandler(enabled = !settings && recordClass) { recordClass = false }
     val want = MainActivity.wantTab.intValue
-    LaunchedEffect(want) { if (want >= 0) { selected = want; settings = false; MainActivity.wantTab.intValue = -1 } }
+    LaunchedEffect(want) { if (want >= 0) { selected = want; settings = false; recordClass = false; MainActivity.wantTab.intValue = -1 } }
 
     Scaffold(
         containerColor = Mc.Bg,
         bottomBar = {
-            if (loggedIn && !settings) NavigationBar(containerColor = Mc.Nav) {
+            if (loggedIn && !settings && !recordClass) NavigationBar(containerColor = Mc.Nav) {
                 tabs.forEachIndexed { i, tab ->
                     NavigationBarItem(
                         selected = i == selected,
@@ -173,7 +176,9 @@ private fun App(onLoggedIn: () -> Unit) {
             when {
                 !loggedIn -> LoginScreen(onDone = { loggedIn = true; onLoggedIn() }, modifier = m)
                 settings -> SettingsScreen(onBack = { settings = false }, onLoggedOut = logout, modifier = m)
+                recordClass -> RecordClassScreen(onBack = { recordClass = false }, modifier = m)
                 selected == 0 -> HomeScreen(onSettings = { settings = true }, onLoggedOut = logout, modifier = m, onOpenTodos = { selected = TODO_TAB },
+                    onOpenRecord = { recordClass = true },
                     sleepAsk = MainActivity.wantSleep.value, onSleepAsked = { MainActivity.wantSleep.value = false })
                 selected == 1 -> ClaudeScreen(onSettings = { settings = true }, onLoggedOut = logout, modifier = m)
                 selected == 2 -> DocsScreen(onSettings = { settings = true }, onLoggedOut = logout, modifier = m)

@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -156,6 +157,37 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 Label("Ideas")
                 ToggleRow("Send audio instead of speech-to-text", st.optBoolean("ideas_audio")) { save(JSONObject().put("ideas_audio", it)) }
                 Text("Audio is saved next to the inbox message; Whisper transcription is not set up yet.", color = Mc.Muted, fontSize = 13.sp)
+            }
+        }
+        McCard {
+            Label("Class notes (mc-desk)")
+            var notesUrl by remember { mutableStateOf(Store.notesBaseUrl(ctx)) }
+            var notesTok by remember { mutableStateOf("") }
+            FieldLabel("Notes server URL")
+            OutlinedTextField(
+                value = notesUrl,
+                onValueChange = { notesUrl = it },
+                placeholder = { Text(Store.NOTES_URL_HINT) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            FieldLabel(if (Store.notesToken(ctx) != null) "mc-desk token (set; type to replace)" else "mc-desk token (not set: uploads wait)")
+            OutlinedTextField(
+                value = notesTok,
+                onValueChange = { notesTok = it },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    val cleaned = notesUrl.trim().trimEnd('/')
+                    notesUrl = cleaned
+                    Store.setNotesBaseUrl(ctx, cleaned)
+                    if (notesTok.isNotBlank()) { Store.setNotesToken(ctx, notesTok); notesTok = "" }
+                    cz.filip.missioncontrol.notes.NotesUploadWorker.schedule(ctx)
+                    Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
+                }) { Text("Save", color = Mc.Accent) }
             }
         }
         McCard {
