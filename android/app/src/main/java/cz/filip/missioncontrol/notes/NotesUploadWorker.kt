@@ -24,8 +24,9 @@ class NotesUploadWorker(
         val ctx = applicationContext
         val store = NotesQueue.store(ctx)
         val base = Store.notesBaseUrl(ctx).trimEnd('/')
-        val token = Store.notesToken(ctx)
-        // Not set up yet: keep everything queued, send nothing (never fall back to the mc-pi token or a default host).
+        // mc-desk accepts the app's mc-pi key for uploads only (Filip's choice 2026-12-10); a separate notes key wins if set.
+        val token = Store.notesToken(ctx) ?: Store.token(ctx)
+        // Not set up yet: keep everything queued, send nothing (never to a default host).
         if (base.isBlank() || token == null) return@withContext Result.success()
         val url = "$base/api/notes/upload"
         val needRetry = processPendingQueue(store, MAX_AUTO_ATTEMPTS) { item ->

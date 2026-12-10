@@ -171,7 +171,7 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            FieldLabel(if (Store.notesToken(ctx) != null) "mc-desk token (set; type to replace)" else "mc-desk token (not set: uploads wait)")
+            FieldLabel(if (Store.notesToken(ctx) != null) "mc-desk token (set; type to replace)" else "mc-desk token (optional: the Pi key is used)")
             OutlinedTextField(
                 value = notesTok,
                 onValueChange = { notesTok = it },
