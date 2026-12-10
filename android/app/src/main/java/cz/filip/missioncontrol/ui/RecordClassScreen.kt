@@ -1,7 +1,18 @@
 package cz.filip.missioncontrol.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import cz.filip.missioncontrol.notes.MediaImport
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -177,6 +188,55 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         else Toast.makeText(ctx, "Microphone permission is needed to record", Toast.LENGTH_LONG).show()
     }
 
+    val scope = rememberCoroutineScope()
+    var playingId by remember { mutableStateOf<String?>(null) }
+    val player = remember { arrayOfNulls<MediaPlayer>(1) }
+    fun stopPlayback() {
+        runCatching { player[0]?.release() }
+        player[0] = null
+        playingId = null
+    }
+    DisposableEffect(Unit) { onDispose { stopPlayback() } }
+    fun play(item: NoteUploadItem) {
+        stopPlayback()
+        val f = File(item.filePath)
+        if (!f.exists()) { Toast.makeText(ctx, "File is gone", Toast.LENGTH_SHORT).show(); return }
+        if (item.mimeType.startsWith("video/")) {
+            // Video: hand it to the phone's player through the FileProvider.
+            runCatching {
+                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+                ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mimeType)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { Toast.makeText(ctx, "No app can play this video", Toast.LENGTH_SHORT).show() }
+            return
+        }
+        runCatching {
+            val mp = MediaPlayer()
+            player[0] = mp
+            mp.setDataSource(f.absolutePath)
+            mp.setOnCompletionListener { stopPlayback() }
+            mp.setOnErrorListener { _, _, _ -> stopPlayback(); true }
+            mp.prepare()
+            mp.start()
+            playingId = item.id
+        }.onFailure {
+            stopPlayback()
+            Toast.makeText(ctx, "Cannot play this file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val addLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) { MediaImport.enqueue(ctx.applicationContext, uri, subject.trim()) }
+                NotesQueue.refresh(ctx)
+                Toast.makeText(ctx, "Queued for upload", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(ctx, "Could not add: ${e.message ?: "error"}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun startWithPerm() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             RecordService.start(ctx, subject)
@@ -284,6 +344,9 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         McCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Label("Upload queue") }
+                TextButton(onClick = { addLauncher.launch(arrayOf("audio/*", "video/*")) }) {
+                    Text("Add file", color = Mc.Accent)
+                }
                 if (items.any { it.state == UploadState.QUEUED }) {
                     TextButton(onClick = { NotesUploadWorker.schedule(ctx) }) {
                         Text("Sync now", color = Mc.Accent)
@@ -301,6 +364,8 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 items.forEachIndexed { idx, item ->
                     QueueItemRow(
                         item = item,
+                        playing = playingId == item.id,
+                        onPlay = { if (playingId == item.id) stopPlayback() else play(item) },
                         onRetry = { NotesQueue.retryAndUpload(ctx, item.id) },
                         onRemove = { NotesQueue.store(ctx).remove(item.id, deleteFile = true) },
                     )
@@ -314,6 +379,8 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun QueueItemRow(
     item: NoteUploadItem,
+    playing: Boolean,
+    onPlay: () -> Unit,
     onRetry: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -352,12 +419,18 @@ private fun QueueItemRow(
         item.lastError?.let { err ->
             Text(err, color = if (item.state == UploadState.FAILED) Mc.Bad else Mc.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
         }
-        if (item.state == UploadState.FAILED || item.state == UploadState.SENT) {
+        val canPlay = item.state != UploadState.SENT && File(item.filePath).exists()
+        if (canPlay || item.state == UploadState.FAILED || item.state == UploadState.SENT) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canPlay) {
+                    TextButton(onClick = onPlay) { Text(if (playing) "Stop" else "Play", color = Mc.Accent) }
+                }
                 if (item.state == UploadState.FAILED) {
                     TextButton(onClick = onRetry) { Text("Retry", color = Mc.Accent) }
                 }
-                TextButton(onClick = onRemove) { Text("Remove", color = Mc.Muted) }
+                if (item.state == UploadState.FAILED || item.state == UploadState.SENT) {
+                    TextButton(onClick = onRemove) { Text("Remove", color = Mc.Muted) }
+                }
             }
         }
     }

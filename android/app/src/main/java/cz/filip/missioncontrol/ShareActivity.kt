@@ -2,8 +2,6 @@ package cz.filip.missioncontrol
 
 import android.content.Intent
 import android.net.Uri
-import android.provider.DocumentsContract
-import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.os.Bundle
 import android.widget.Toast
@@ -39,9 +37,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.Store
+import cz.filip.missioncontrol.notes.MediaImport
 import cz.filip.missioncontrol.notes.NotesQueue
 import cz.filip.missioncontrol.notes.NotesTime
 import cz.filip.missioncontrol.ui.Mc
@@ -58,8 +58,8 @@ class ShareActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val uris: List<Uri> = when (intent.action) {
-            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
-            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else -> emptyList()
         }
         val shared = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
@@ -211,75 +211,13 @@ class ShareActivity : FragmentActivity() {
         }
     }
 
-    private fun mediaMimeOf(u: Uri): String {
-        contentResolver.getType(u)?.takeIf { it.startsWith("audio/") || it.startsWith("video/") }?.let { return it }
-        return when (nameOf(u, null).substringAfterLast('.', "").lowercase()) {
-            "m4a" -> "audio/mp4"
-            "mp3" -> "audio/mpeg"
-            "wav" -> "audio/wav"
-            "ogg", "oga" -> "audio/ogg"
-            "aac" -> "audio/aac"
-            "mp4", "m4v" -> "video/mp4"
-            "webm" -> "video/webm"
-            "mkv" -> "video/x-matroska"
-            else -> "audio/mp4"
-        }
-    }
-
-    private fun recordedAtOf(u: Uri): String {
-        val ms = runCatching {
-            if (u.scheme == "file" && u.path != null) {
-                java.io.File(u.path!!).lastModified().takeIf { it > 0L }
-            } else {
-                contentResolver.query(
-                    u,
-                    arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED, MediaStore.MediaColumns.DATE_MODIFIED),
-                    null, null, null,
-                )?.use { cur ->
-                    if (!cur.moveToFirst()) null
-                    else {
-                        val docIdx = cur.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                        val mediaIdx = cur.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
-                        val raw = when {
-                            docIdx >= 0 && !cur.isNull(docIdx) -> cur.getLong(docIdx)
-                            mediaIdx >= 0 && !cur.isNull(mediaIdx) -> cur.getLong(mediaIdx)
-                            else -> 0L
-                        }
-                        when {
-                            raw <= 0L -> null
-                            raw < 10_000_000_000L -> raw * 1000L   // seconds -> millis
-                            else -> raw
-                        }
-                    }
-                }
-            }
-        }.getOrNull()
-        return if (ms != null && ms > 0L) NotesTime.millisToIsoLocal(ms) else NotesTime.nowIsoLocal()
-    }
-
-    private fun copyUriToNotesStorage(u: Uri, displayName: String): java.io.File {
-        val cleanName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "shared_audio.m4a" }
-        val dst = java.io.File(NotesQueue.recordingsDir(this), "${System.currentTimeMillis()}_$cleanName")
-        contentResolver.openInputStream(u)?.use { ins ->
-            dst.outputStream().use { out ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = ins.read(buf)
-                    if (n < 0) break
-                    out.write(buf, 0, n)
-                }
-            }
-        } ?: throw IllegalStateException("Cannot read shared file")
-        return dst
-    }
-
     @androidx.compose.runtime.Composable
     private fun MediaShareScreen(uris: List<Uri>) {
         val scope = rememberCoroutineScope()
         var busy by remember { mutableStateOf(false) }
         var subject by remember { mutableStateOf("") }
         val names = remember { uris.map { nameOf(it, contentResolver.getType(it)) } }
-        val times = remember { uris.map { recordedAtOf(it) } }
+        val times = remember { uris.map { MediaImport.recordedAt(this@ShareActivity, it) } }
         val folders by produceState<JSONObject?>(null) {
             value = withContext(Dispatchers.IO) { runCatching { Api.get(this@ShareActivity, "/api/folders") }.getOrNull() }
         }
@@ -328,12 +266,12 @@ class ShareActivity : FragmentActivity() {
                         try {
                             withContext(Dispatchers.IO) {
                                 uris.forEachIndexed { idx, u ->
-                                    val copied = copyUriToNotesStorage(u, names[idx])
+                                    val copied = MediaImport.copyToStorage(this@ShareActivity, u, names[idx])
                                     NotesQueue.enqueueAndUpload(
                                         c = this@ShareActivity,
                                         file = copied,
                                         fileName = names[idx],
-                                        mimeType = mediaMimeOf(u),
+                                        mimeType = MediaImport.mimeOf(this@ShareActivity, u, names[idx]),
                                         recordedAt = times[idx],
                                         subject = sj,
                                     )
