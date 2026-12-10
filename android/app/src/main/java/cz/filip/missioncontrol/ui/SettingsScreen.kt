@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -156,6 +157,33 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 Label("Ideas")
                 ToggleRow("Send audio instead of speech-to-text", st.optBoolean("ideas_audio")) { save(JSONObject().put("ideas_audio", it)) }
                 Text("Audio is saved next to the inbox message; Whisper transcription is not set up yet.", color = Mc.Muted, fontSize = 13.sp)
+            }
+        }
+        McCard {
+            Label("Class notes (mc-desk)")
+            var notesUrl by remember { mutableStateOf(Store.notesBaseUrl(ctx)) }
+            FieldLabel("Notes server URL")
+            OutlinedTextField(
+                value = notesUrl,
+                onValueChange = { notesUrl = it },
+                placeholder = { Text(Store.DEFAULT_NOTES_URL) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    val cleaned = notesUrl.trim().trimEnd('/').ifBlank { Store.DEFAULT_NOTES_URL }
+                    notesUrl = cleaned
+                    Store.setNotesBaseUrl(ctx, cleaned)
+                    Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
+                }) { Text("Save", color = Mc.Accent) }
+                if (notesUrl.trim().trimEnd('/') != Store.DEFAULT_NOTES_URL) {
+                    TextButton(onClick = {
+                        notesUrl = Store.DEFAULT_NOTES_URL
+                        Store.setNotesBaseUrl(ctx, Store.DEFAULT_NOTES_URL)
+                        Toast.makeText(ctx, "Reset to default", Toast.LENGTH_SHORT).show()
+                    }) { Text("Reset", color = Mc.Muted) }
+                }
             }
         }
         McCard {
