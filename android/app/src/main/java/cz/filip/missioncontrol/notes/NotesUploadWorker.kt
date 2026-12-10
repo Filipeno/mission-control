@@ -23,8 +23,11 @@ class NotesUploadWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val store = NotesQueue.store(ctx)
-        val url = "${Store.notesBaseUrl(ctx).trimEnd('/')}/api/notes/upload"
-        val token = Store.token(ctx)
+        val base = Store.notesBaseUrl(ctx).trimEnd('/')
+        val token = Store.notesToken(ctx)
+        // Not set up yet: keep everything queued, send nothing (never fall back to the mc-pi token or a default host).
+        if (base.isBlank() || token == null) return@withContext Result.success()
+        val url = "$base/api/notes/upload"
         val needRetry = processPendingQueue(store, MAX_AUTO_ATTEMPTS) { item ->
             NotesUploader.uploadMultipart(
                 urlString = url,

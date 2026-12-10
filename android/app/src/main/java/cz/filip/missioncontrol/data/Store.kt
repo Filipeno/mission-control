@@ -14,15 +14,26 @@ import javax.crypto.spec.GCMParameterSpec
 /** App settings on the phone. The mc-pi token is encrypted with a key kept in the Android KeyStore. */
 object Store {
     private const val KEY_ALIAS = "mc_token_key"
-    const val DEFAULT_NOTES_URL = "http://192.168.3.43:17871"
+    /** Example only: never used as a default, so no token goes to a host Filip did not set. */
+    const val NOTES_URL_HINT = "http://<mc-desk host>:17871"
 
     private fun sp(c: Context) = c.getSharedPreferences("mc", Context.MODE_PRIVATE)
 
     fun baseUrl(c: Context): String = sp(c).getString("base", null) ?: BuildConfig.PI_URL
     fun setBaseUrl(c: Context, url: String) = sp(c).edit().putString("base", url.trim().trimEnd('/')).apply()
 
-    fun notesBaseUrl(c: Context): String =
-        sp(c).getString("notes_base", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_NOTES_URL
+    /** mc-desk notes server; "" until Filip sets it (uploads wait until then). */
+    fun notesBaseUrl(c: Context): String = sp(c).getString("notes_base", null)?.trim().orEmpty()
+
+    /** mc-desk's own token for notes uploads (separate from the mc-pi token), encrypted like it. */
+    fun notesToken(c: Context): String? =
+        sp(c).getString("notes_tok", null)?.let { runCatching { decrypt(it) }.getOrNull() }?.takeIf { it.isNotBlank() }
+
+    fun setNotesToken(c: Context, t: String?) {
+        val e = sp(c).edit()
+        if (t.isNullOrBlank()) e.remove("notes_tok") else e.putString("notes_tok", encrypt(t.trim()))
+        e.apply()
+    }
 
     fun setNotesBaseUrl(c: Context, url: String) =
         sp(c).edit().putString("notes_base", url.trim().trimEnd('/')).apply()
