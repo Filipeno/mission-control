@@ -62,7 +62,7 @@ object Notifs {
         val body = m.optString("body")
         val b = android.app.Notification.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_stat_mc)
-            .setColor(0xFF4CC2FF.toInt())
+            .setColor(c.getColor(R.color.mc_notif))
             .setContentTitle(m.optString("title"))
             .setContentText(body.lineSequence().firstOrNull() ?: "")
             .setStyle(android.app.Notification.BigTextStyle().bigText(body))

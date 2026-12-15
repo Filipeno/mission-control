@@ -46,12 +46,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val cText = ColorProvider(Color(0xFFE6EAF2))
-private val cMuted = ColorProvider(Color(0xFF9AA4B5))
-private val cAccent = ColorProvider(Color(0xFF4CC2FF))
-private val cWarn = ColorProvider(Color(0xFFFFB547))
-private val cGood = ColorProvider(Color(0xFF4ADE9A))
-private val cOnAccent = ColorProvider(Color(0xFF04121C))
+private val cText = ColorProvider(R.color.mc_text)
+private val cMuted = ColorProvider(R.color.mc_muted)
+private val cAccent = ColorProvider(R.color.mc_accent)
+private val cWarn = ColorProvider(R.color.mc_warn)
+private val cGood = ColorProvider(R.color.mc_good)
+private val cOnAccent = ColorProvider(R.color.mc_on_accent)
 
 /** Home-screen widget (stage 11e): one Claude session (the pinned one, else the one that asks, else the latest): title,
  *  last line, working / waiting, and Allow (fingerprint) + Deny (one tap) when it waits for a permission. */

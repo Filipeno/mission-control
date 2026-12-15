@@ -164,7 +164,7 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                         if (ok) "All OK" else "$problems problem${if (problems > 1) "s" else ""}",
                         color = if (ok) Mc.Good else Mc.Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50))
-                            .background(if (ok) Mc.GoodBg else Color(0xFF2A1215)).padding(horizontal = 12.dp, vertical = 6.dp),
+                            .background(if (ok) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
                 IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) {

@@ -90,7 +90,7 @@ fun LoginScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
                     }
                 },
                 enabled = !busy && pw.isNotEmpty() && url.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C)),
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(50.dp),
             ) { Text(if (busy) "Checking…" else "Log in", fontSize = 16.sp) }

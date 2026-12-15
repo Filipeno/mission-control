@@ -343,7 +343,7 @@ private fun HelperQuestionCard(q: JSONObject, onSend: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth())
             Button(onClick = { onSend(text.trim()); text = "" }, enabled = text.isNotBlank(), shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(46.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C))) {
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
                 Text("Send answer", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -388,7 +388,7 @@ private fun ApprovalCard(a: JSONObject, busy: Boolean, onAnswer: (String, String
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onAnswer("approve", "") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1.6f).height(50.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C))) {
+                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
                     Text("Approve", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 }
                 DarkButton("Reject", Modifier.weight(1f), outlined = true) { onAnswer("reject", "") }
@@ -605,7 +605,7 @@ private fun IdeaDock(audioMode: Boolean) {
         }
         IconButton(onClick = { send() }, enabled = !sending && text.isNotBlank() && recorder == null,
             modifier = Modifier.size(50.dp).clip(RoundedCornerShape(14.dp)).background(Mc.Accent)) {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color(0xFF04121C))
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Mc.OnAccent)
         }
     }
 }

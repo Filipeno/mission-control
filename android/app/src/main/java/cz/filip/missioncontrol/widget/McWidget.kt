@@ -50,13 +50,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val cText = ColorProvider(Color(0xFFE6EAF2))
-private val cMuted = ColorProvider(Color(0xFF9AA4B5))
-private val cAccent = ColorProvider(Color(0xFF4CC2FF))
-private val cWarn = ColorProvider(Color(0xFFFFB547))
-private val cBad = ColorProvider(Color(0xFFFF6B6B))
-private val cGood = ColorProvider(Color(0xFF4ADE9A))
-private val cOnAccent = ColorProvider(Color(0xFF04121C))
+private val cText = ColorProvider(R.color.mc_text)
+private val cMuted = ColorProvider(R.color.mc_muted)
+private val cAccent = ColorProvider(R.color.mc_accent)
+private val cWarn = ColorProvider(R.color.mc_warn)
+private val cBad = ColorProvider(R.color.mc_bad)
+private val cGood = ColorProvider(R.color.mc_good)
+private val cOnAccent = ColorProvider(R.color.mc_on_accent)
 
 /** What the widget shows; cached on the phone so it still has numbers when the Pi is out of reach. */
 data class WidgetState(val json: JSONObject?, val fetchedAt: Long, val fresh: Boolean, val loggedIn: Boolean, val waking: Boolean = false)

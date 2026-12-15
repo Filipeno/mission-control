@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Twin monochrome palette, light. Values mirror ui/Theme.kt LightPalette. -->
+<resources>
+    <color name="mc_bg">#F5F5F4</color>
+    <color name="mc_card">#FFFFFF</color>
+    <color name="mc_tile">#F0F0EE</color>
+    <color name="mc_btn">#E6E6E3</color>
+    <color name="mc_border">#DCDCD8</color>
+    <color name="mc_text">#121212</color>
+    <color name="mc_muted">#5F5F66</color>
+    <color name="mc_accent">#121212</color>
+    <color name="mc_on_accent">#FFFFFF</color>
+    <color name="mc_warn">#8A5A00</color>
+    <color name="mc_good">#17744A</color>
+    <color name="mc_bad">#B3261E</color>
+    <color name="mc_notif">#121212</color>
+</resources>

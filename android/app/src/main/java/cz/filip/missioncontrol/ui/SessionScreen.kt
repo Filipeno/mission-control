@@ -393,7 +393,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 sending.forEach { t ->
                     Box(Modifier.fillMaxWidth().padding(start = 40.dp)) {
                         Text(t + "  · sending…", color = Mc.Muted, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.align(Alignment.CenterEnd)
-                            .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(Color(0xFF16384D)).padding(horizontal = 12.dp, vertical = 9.dp))
+                            .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(Mc.Chip).padding(horizontal = 12.dp, vertical = 9.dp))
                     }
                 }
                 d.optJSONArray("outbox").objs().takeIf { it.isNotEmpty() }?.let { out ->
@@ -440,7 +440,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 }, modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(RoundedCornerShape(14.dp))
                     .background(if (!busy && text.isNotBlank()) Mc.Accent else Mc.ButtonDark)) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
-                        tint = if (!busy && text.isNotBlank()) Color(0xFF04121C) else Mc.Muted)
+                        tint = if (!busy && text.isNotBlank()) Mc.OnAccent else Mc.Muted)
                 }
             }
         }
@@ -523,7 +523,7 @@ private fun ActivityRow(r: JSONObject) {
     when (role) {
         "user" -> Box(Modifier.fillMaxWidth().padding(start = 40.dp)) {
             Text(t, color = Mc.Text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.align(Alignment.CenterEnd)
-                .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(Color(0xFF16384D)).padding(horizontal = 12.dp, vertical = 9.dp))
+                .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(Mc.Chip).padding(horizontal = 12.dp, vertical = 9.dp))
         }
         "claude" -> {
             var open by remember { mutableStateOf(false) }
@@ -570,7 +570,7 @@ private fun DiffBox(old: String, new: String) {
 @Composable
 internal fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
     Button(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp), modifier = modifier.height(50.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C))) {
+        colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
         Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 
@@ -589,7 +589,7 @@ private fun GateCard(g: JSONObject, busy: Boolean, send: (decision: String, payl
     val inp = g.optJSONObject("input") ?: JSONObject()
     val kind = g.optString("kind")
     val tool = g.optString("tool")
-    McCard(modifier = Modifier.border(1.dp, Color(0xFF5A4115), RoundedCornerShape(18.dp))) {
+    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
         if (kind == "question") {
             val qs = inp.optJSONArray("questions").objs()
             val picked = remember(g.optString("id")) { mutableStateMapOf<String, Set<String>>() }
@@ -603,7 +603,7 @@ private fun GateCard(g: JSONObject, busy: Boolean, send: (decision: String, payl
                     val label = o.optString("label")
                     val sel = label in (picked[qt] ?: emptySet())
                     Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp))
-                        .background(if (sel) Color(0xFF0F2A3B) else Color.Transparent)
+                        .background(if (sel) Mc.Chip else Color.Transparent)
                         .border(1.dp, if (sel) Mc.Accent else Mc.Border, RoundedCornerShape(12.dp))
                         .clickable {
                             val cur = picked[qt] ?: emptySet()
@@ -707,7 +707,7 @@ private fun GateCard(g: JSONObject, busy: Boolean, send: (decision: String, payl
 
 @Composable
 private fun ProposalCard(p: JSONObject, busy: Boolean, onStart: () -> Unit, onHide: () -> Unit) {
-    McCard(modifier = Modifier.border(1.dp, Color(0xFF5A4115), RoundedCornerShape(18.dp))) {
+    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
         Label("New session", Mc.Warn)
         Text(p.optString("title"), color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
         Text(listOf(p.optString("folder"), p.optString("context"), p.optString("model")).filter { it.isNotBlank() }.joinToString(" · "),

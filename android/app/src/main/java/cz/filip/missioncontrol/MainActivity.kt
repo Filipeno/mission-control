@@ -168,7 +168,7 @@ private fun App(onLoggedIn: () -> Unit) {
     ) { inner ->
         Column(Modifier.padding(inner)) {
             if (loggedIn && !settings && Updater.updateAvailable) {
-                Text("Update ${Updater.latest?.name} available · tap to install", color = Color(0xFF04121C), fontSize = 14.sp,
+                Text("Update ${Updater.latest?.name} available · tap to install", color = Mc.OnAccent, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Mc.Warn).clickable { settings = true }
                         .padding(horizontal = 16.dp, vertical = 10.dp))
             }

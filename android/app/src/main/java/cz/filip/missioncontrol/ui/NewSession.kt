@@ -65,7 +65,7 @@ internal fun Choice(label: String, options: List<Pair<String, String>>, value: S
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (id, text) ->
             val sel = id == value
-            Text(text, color = if (sel) Color(0xFF04121C) else Mc.Text, fontSize = 14.sp,
+            Text(text, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) Mc.Accent else Mc.Card).clickable { onPick(id) }
                     .padding(horizontal = 12.dp, vertical = 8.dp))
         }
@@ -98,7 +98,7 @@ fun NewSessionSheet(onClose: () -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 names.forEach { n ->
                     val sel = n == name
-                    Text(n, color = if (sel) Color(0xFF04121C) else Mc.Text, fontSize = 14.sp, maxLines = 1,
+                    Text(n, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1,
                         modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) Mc.Accent else Mc.Card).clickable { pick(area, n) }
                             .padding(horizontal = 12.dp, vertical = 8.dp))
                 }
@@ -112,7 +112,7 @@ fun NewSessionSheet(onClose: () -> Unit) {
             OutlinedTextField(value = prompt, onValueChange = { if (it.length <= MAX_PROMPT) prompt = it }, label = { Text("First prompt") },
                 minLines = 4, maxLines = 10, modifier = Modifier.fillMaxWidth())
             Button(enabled = !busy && name.isNotBlank() && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C)), onClick = {
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent), onClick = {
                     busy = true
                     val body = JSONObject().put("area", area).put("name", name).put("model", p.model).put("effort", p.effort)
                         .put("permission", p.perm).put("prompt", prompt.trim())

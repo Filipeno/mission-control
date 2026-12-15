@@ -132,7 +132,7 @@ fun RecordClassCard(onOpen: () -> Unit) {
             if (status == RecordStatus.IDLE) {
                 Button(
                     onClick = { startWithPerm() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C)),
+                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     Text("Record", fontWeight = FontWeight.SemiBold)
@@ -151,7 +151,7 @@ fun RecordClassCard(onOpen: () -> Unit) {
                     }
                     Button(
                         onClick = { RecordService.stop(ctx) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Mc.Bad, contentColor = Color(0xFF1A0707)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Mc.Bad, contentColor = Mc.OnBad),
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         Text("Stop", fontWeight = FontWeight.SemiBold)
@@ -310,7 +310,7 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             if (status == RecordStatus.IDLE) {
                 Button(
                     onClick = { startWithPerm() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C)),
+                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
@@ -331,7 +331,7 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     }
                     Button(
                         onClick = { RecordService.stop(ctx) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Mc.Bad, contentColor = Color(0xFF1A0707)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Mc.Bad, contentColor = Mc.OnBad),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f).height(52.dp),
                     ) {

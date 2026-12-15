@@ -50,7 +50,7 @@ internal fun AppCardGate(g: JSONObject, busy: Boolean, onAllow: () -> Unit, onDe
     val inp = g.optJSONObject("input") ?: JSONObject()
     val tool = g.optString("tool")
     val gid = g.optString("id")
-    McCard(modifier = Modifier.border(1.dp, Color(0xFF5A4115), RoundedCornerShape(18.dp))) {
+    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
         Label("Claude app card · ${toolShort(tool)}", Mc.Warn)
         Text(g.optString("card_title").ifBlank { g.optString("session") }, color = Mc.Muted, fontSize = 13.sp)
         if (tool == "mcp__ccd_session__start_session") {

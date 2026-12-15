@@ -158,7 +158,7 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 Text(
                     net, color = if (good) Mc.Good else Mc.Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50))
-                        .background(if (good) Mc.GoodBg else Color(0xFF2A1215)).padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(if (good) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
                 )
                 IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
@@ -235,7 +235,7 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onWake, enabled = !busy && !online,
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C),
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                     disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(52.dp),
             ) {

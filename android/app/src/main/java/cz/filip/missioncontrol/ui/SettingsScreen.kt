@@ -5,6 +5,8 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -102,6 +104,11 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             Header("Settings")
         }
         error?.let { McCard { Text(it, color = Mc.Bad) } }
+        McCard {
+            Label("Appearance")
+            Spacer(Modifier.height(8.dp))
+            Choice("Theme", ThemeMode.entries.map { it.id to it.label }, currentThemeMode(ctx).id) { setThemeMode(ctx, ThemeMode.of(it)) }
+        }
         val st = s
         if (st != null) {
             McCard {
