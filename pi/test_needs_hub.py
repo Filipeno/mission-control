@@ -1,6 +1,7 @@
 """Needs relay (needs_hub.py) against a stub mc-desk, plus desktop "Always" rules in SessionsHub.
 The stub is a real http.server on localhost; nothing here touches a real mc-desk or the Pi."""
 import copy
+import hashlib
 import json
 import secrets
 import sys
@@ -42,6 +43,17 @@ def item_question(aid="q1", version=1):
                            "options": [{"label": "Red", "description": ""}, {"label": "Blue", "description": ""}]},
                           {"question": "Extras?", "header": "e", "multiSelect": True,
                            "options": [{"label": "A", "description": ""}, {"label": "B", "description": ""}]}]}
+
+
+def chash(d, action):
+    """The content hash the spec asks for, written out independently of needs_hub."""
+    if action in ("allow", "deny"):
+        c = {"text": d.get("text", "")}
+    elif action in ("answer", "skip"):
+        c = {"answers": d.get("answers") or {}, "other": d.get("other") or {}, "skip": d.get("skip") is True}
+    else:
+        c = {}
+    return hashlib.sha256(json.dumps(c, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 class Stub:
@@ -178,7 +190,7 @@ class Base(unittest.TestCase):
         aid, action = d.pop("_id"), d.pop("_action")
         always, ev = d.get("always") is True, d.get("expected_version", 0)
         ts = int(time.time())
-        msg = f"needs|{aid}|{action}|{int(always)}|{ev}|{d['mutation_id']}|{ts}"
+        msg = f"needs|{aid}|{action}|{int(always)}|{ev}|{d['mutation_id']}|{ts}|{chash(d, action)}"
         d.update(ts=ts, sig=(key or self.key).sign(msg))
         return d
 
@@ -318,6 +330,45 @@ class Relay(Base):
         self.assertEqual((e.status, e.code), (409, "already_decided"))
         self.assertEqual(e.fields["already_decided"]["by"], "web")
         self.assertEqual(e.fields["version"], 2)
+
+
+class Tamper(Base):
+    """A captured signature is bound to the content: changed text / answers / other / skip is 403."""
+
+    def test_tampered_deny_text_and_answers_rejected(self):
+        d = self.signed(None, _id="a1", _action="deny", decision="deny", expected_version=1, text="not now")
+        e = self.err(self.hub.decide, TH, "approval", "a1", dict(d, text="really approve this"))
+        self.assertEqual((e.status, e.code), (403, "fingerprint"))
+        d = self.signed(None, _id="a1", _action="deny", decision="deny", expected_version=1)     # no text: tier 0, but signed
+        e = self.err(self.hub.decide, TH, "approval", "a1", dict(d, text="smuggled"))
+        self.assertEqual(e.status, 403)
+        q = self.signed(None, _id="q1", _action="answer", answers={"Colour?": "Red"}, expected_version=1)
+        for bad in (dict(q, answers={"Colour?": "Blue"}), dict(q, other={"Colour?": "x"}), dict(q, skip=True),
+                    dict(q, answers={"Colour?": "Red", "Extras?": ["A"]})):
+            self.assertEqual(self.err(self.hub.decide, TH, "question", "q1", bad).status, 403)
+        s = self.signed(None, _id="q1", _action="skip", skip=True, expected_version=1)
+        self.assertEqual(self.err(self.hub.decide, TH, "question", "q1", dict(s, skip=False, answers={"Colour?": "Red"})).status, 403)
+        self.assertEqual(self.relayed("hub_approve") + self.relayed("hub_answer"), [])
+        # the untouched originals still work, and a tampered one burned nothing
+        self.assertTrue(self.hub.decide(TH, "question", "q1", q)["ok"])
+
+    def test_unicode_is_hashed_unescaped(self):
+        self.assertEqual(nh.content_hash({"text": "\u010d\u00e1"}), hashlib.sha256(
+            '{"text":"\u010d\u00e1"}'.encode("utf-8")).hexdigest())
+        d = self.signed(None, _id="a1", _action="deny", decision="deny", expected_version=1, text="\u010dau")
+        self.assertTrue(self.hub.decide(TH, "approval", "a1", d)["ok"])
+
+    def test_old_message_format_is_rejected(self):
+        ts = int(time.time())
+        mid = "oldformat1234"
+        sig = self.key.sign(f"needs|a1|allow|0|1|{mid}|{ts}")
+        e = self.err(self.hub.decide, TH, "approval", "a1", {"decision": "allow", "expected_version": 1, "mutation_id": mid, "ts": ts, "sig": sig})
+        self.assertEqual(e.status, 403)
+
+    def test_remove_binds_empty_content(self):
+        ts = int(time.time())
+        sig = self.key.sign(f"needs|ab12cd34|remove|0|0|m1234567|{ts}|{chash({}, 'remove')}")
+        self.assertTrue(self.hub.remove_rule(TH, "ab12cd34", {"mutation_id": "m1234567", "ts": ts, "sig": sig})["removed"])
 
 
 class ErrorMap(Base):
@@ -638,7 +689,7 @@ class Folders(unittest.TestCase):
                 r.add(tool, "D:\\x")
         with self.assertRaises(ValueError):
             r.add("Bash", "")
-        store["desktop-rules.json"].append({"id": "d-bad", "tool": "ExitPlanMode", "folder": "D:\\x", "key": "d:\\x"})
+        store["desktop-rules.json"].append({"id": "d-bad", "tool": "ExitPlanMode", "folder": "D:\\x", "key": "d:\\x", "kind": "permission"})
         r2 = DesktopRules(lambda n, d: store.get(n, d), lambda n, o: None)           # a rule that somehow exists is ignored
         self.assertIsNone(r2.match("ExitPlanMode", "D:\\x"))
         self.assertEqual(len(r2.list()), 2)
@@ -842,6 +893,27 @@ class DesktopGates(unittest.TestCase):
         self.snap(c3)
         self.assertEqual(len(self.queued()), n)                                        # can only be answered at the PC
 
+    def test_rule_kinds_never_cross(self):
+        gid = "ac-0f0f0f0f-aaaa-bbbb-cccc-0123456789ab"
+        card = {"id": gid, "kind": "appcard", "tool": "Bash", "input": {}, "cwd": "D:\\proj", "answerable": True,
+                "card_title": "Run", "session_id": self.SID, "created": time.time()}
+        self.snap(card)
+        self.assertEqual(self.hub.answer_gate(TH, gid, self.sign_gate(gid))["rule"]["kind"], "appcard")
+        g = self.gate()                                     # a session Bash gate, same tool + folder
+        self.snap(card, g)
+        self.assertNotIn(g["id"], [q["id"] for q in self.queued()])
+        self.assertEqual([e["kind"] for e in self.events if e["kind"] == "claude-auto"], [])
+        # and the other way round
+        self.hub.answer_gate(TH, g["id"], self.sign_gate(g["id"]))
+        self.assertEqual(sorted(r["kind"] for r in self.hub.rules.list()), ["appcard", "permission"])
+        self.hub.rules.remove(next(r["id"] for r in self.hub.rules.list() if r["kind"] == "appcard"))
+        card2 = dict(card, id="ac-1f0f0f0f-aaaa-bbbb-cccc-0123456789ab")
+        n = len(self.queued())
+        self.snap(card, g, card2)
+        self.assertEqual(len(self.queued()), n)             # the session rule does not auto-allow an app card
+        self.assertIsNone(self.hub.rules.match("Bash", "D:\\proj", "appcard"))
+        self.assertIsNotNone(self.hub.rules.match("Bash", "D:\\proj", "permission"))
+
     def test_rules_survive_restart(self):
         g = self.gate()
         self.snap(g)
@@ -869,7 +941,8 @@ class Http(Base):
     def sig_body(self, aid, action, ev, **k):
         d = dict(k, mutation_id=secrets.token_hex(8), expected_version=ev)
         ts = int(time.time())
-        d.update(ts=ts, sig=self.key.sign(f"needs|{aid}|{action}|{int(d.get('always') is True)}|{ev}|{d['mutation_id']}|{ts}"))
+        d.update(ts=ts, sig=self.key.sign(
+            f"needs|{aid}|{action}|{int(d.get('always') is True)}|{ev}|{d['mutation_id']}|{ts}|{chash(d, action)}"))
         return d
 
     def test_health_caps_and_auth(self):

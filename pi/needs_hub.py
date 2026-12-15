@@ -11,7 +11,10 @@ What the app gets (all behind the app bearer token):
   POST /api/needs/questions/{id}/answer    {answers, other, skip, expected_version, mutation_id, ts, sig}
   GET  /api/needs/rules                    mc-desk rules + desktop rules ("source": "mc-desk" | "desktop")
   POST /api/needs/rules/{rid}/remove       {mutation_id, ts, sig}
-Signed message (fingerprint tiers in tiers.needs_tier):  needs|<id>|<action>|<always 0/1>|<expected_version>|<mutation_id>|<ts>
+Signed message (fingerprint tiers in tiers.needs_tier):
+  needs|<id>|<action>|<always 0/1>|<expected_version>|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of the content>
+  content: {"text": ..} approve/deny, {"answers": .., "other": .., "skip": bool} question, {} remove; canonical JSON =
+  sorted keys, separators (",", ":"), UTF-8, no ASCII escaping (content_hash). Recomputed from the received body.
   action: allow | deny | answer | skip | remove.  The item is always re-read from a fresh hub_needs: the tool, folder and
   version the app sends are never trusted.
 A result per mutation_id is kept 10 minutes and checked BEFORE the signature (a retry with a used signature replays).
@@ -43,6 +46,7 @@ ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 MUT_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 DESKTOP_PREFIX = "d-"
 KIND_APPROVAL, KIND_QUESTION = "approval", "question"
+RULE_KINDS = ("permission", "appcard")   # what a desktop rule covers: a session tool gate or a Desktop app card, never both
 
 
 class NeedsError(Exception):
@@ -61,6 +65,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, *a, **k):
         return None
+
+
+def content_hash(content: dict) -> str:
+    """sha256 hex of the canonical JSON (sorted keys, (",", ":") separators, UTF-8, no ASCII escaping)."""
+    return hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 # ---------------------------------------------------------------- folders + desktop rules
@@ -89,11 +98,12 @@ class DesktopRules:
         self.save = save_json
         self.lock = threading.Lock()
         raw = load_json(RULES_FILE, [])
-        self.rules = [r for r in raw if isinstance(r, dict) and r.get("id") and r.get("tool") and r.get("key")] \
+        self.rules = [r for r in raw if isinstance(r, dict) and r.get("id") and r.get("tool") and r.get("key")
+                      and r.get("kind") in RULE_KINDS] \
             if isinstance(raw, list) else []
 
     def _public(self, r: dict) -> dict:
-        return {"id": r["id"], "source": "desktop", "tool": r["tool"], "folder": r["folder"],
+        return {"id": r["id"], "source": "desktop", "kind": r["kind"], "tool": r["tool"], "folder": r["folder"],
                 "created_at": r.get("created_at"), "created_by": r.get("created_by", "phone"),
                 "last_used_at": r.get("last_used_at"), "use_count": r.get("use_count", 0)}
 
@@ -101,17 +111,19 @@ class DesktopRules:
         with self.lock:
             return [self._public(r) for r in self.rules]
 
-    def match(self, tool: str, folder: str):
+    def match(self, tool: str, folder: str, kind: str = "permission"):
         _, key = norm_folder(folder)
-        if not key or not tool or tiers.always_refused(tool):
+        if not key or not tool or tiers.always_refused(tool) or kind not in RULE_KINDS:
             return None
         with self.lock:
             for r in self.rules:
-                if r["tool"] == tool and r["key"] == key:
+                if r["tool"] == tool and r["key"] == key and r["kind"] == kind:
                     return self._public(r)
         return None
 
-    def add(self, tool: str, folder: str, by: str = "phone") -> dict:
+    def add(self, tool: str, folder: str, by: str = "phone", kind: str = "permission") -> dict:
+        if kind not in RULE_KINDS:
+            raise ValueError("bad rule kind")
         if not tool or tiers.always_refused(tool):
             raise ValueError(f"always-allow is not available for {tool or 'this request'}: it needs an answer every time")
         disp, key = norm_folder(folder)
@@ -119,9 +131,9 @@ class DesktopRules:
             raise ValueError("always-allow needs the request's project folder, which is unknown")
         with self.lock:
             for r in self.rules:
-                if r["tool"] == tool and r["key"] == key:
+                if r["tool"] == tool and r["key"] == key and r["kind"] == kind:
                     return self._public(r)
-            r = {"id": DESKTOP_PREFIX + secrets.token_hex(4), "tool": str(tool)[:80], "folder": disp, "key": key,
+            r = {"id": DESKTOP_PREFIX + secrets.token_hex(4), "tool": str(tool)[:80], "folder": disp, "key": key, "kind": kind,
                  "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "created_by": by,
                  "last_used_at": None, "use_count": 0}
             self.rules.append(r)
@@ -412,7 +424,7 @@ class NeedsHub:
             raise NeedsError(400, "bad_args", "bad id")
         return rid
 
-    def _verify(self, token_hash: str, msg: str, d: dict, tier: str) -> str:
+    def _verify(self, token_hash: str, msg: str, d: dict, tier: str, content: dict) -> str:
         """Checks the phone's signature for [tier]; returns the signature (to release if the relay fails)."""
         try:
             ts = int(d.get("ts") or 0)
@@ -420,7 +432,7 @@ class NeedsHub:
             raise NeedsError(400, "bad_args", "bad ts") from None
         sig = str(d.get("sig") or "")
         try:
-            self.claude.verify(token_hash, f"{msg}|{ts}", sig, ts, tier=tier)
+            self.claude.verify(token_hash, f"{msg}|{ts}|{content_hash(content)}", sig, ts, tier=tier)
         except PermissionError as e:
             raise NeedsError(403, "fingerprint", str(e), tier=tier) from None
         return sig
@@ -509,7 +521,11 @@ class NeedsHub:
             tier = tiers.needs_tier(item, decision, False, "", answers if decision == "answer" else None,
                                     other if decision == "answer" else None)
             tool = "hub_answer"
-        sig = self._verify(token_hash, self._msg(aid, decision, always, ev, mid), d, tier)
+        if kind == KIND_APPROVAL:
+            content = {"text": str(d.get("text") or "")}
+        else:
+            content = {"answers": d.get("answers") or {}, "other": d.get("other") or {}, "skip": d.get("skip") is True}
+        sig = self._verify(token_hash, self._msg(aid, decision, always, ev, mid), d, tier, content)
         out = self._relay_mutation(sig, tool, args)
         result = {"ok": True, "id": aid, "action": decision, "version": out.get("version"), "tier": tier}
         if always:
@@ -552,7 +568,7 @@ class NeedsHub:
         phash = hashlib.sha256(json.dumps({"id": rid, "kind": "rule"}, sort_keys=True).encode()).hexdigest()
 
         def work():
-            sig = self._verify(token_hash, self._msg(rid, "remove", False, 0, mid), d, tiers.needs_tier({}, "remove"))
+            sig = self._verify(token_hash, self._msg(rid, "remove", False, 0, mid), d, tiers.needs_tier({}, "remove"), {})
             if rid.startswith(DESKTOP_PREFIX):
                 gone = not self.desktop.remove(rid)
                 self.log("approval", "Desktop always-allow rule removed from the phone")

@@ -415,7 +415,7 @@ class SessionsHub:
             and not g.get("truncated") and bool(g.get("cwd")) and (g.get("kind") != "appcard" or bool(g.get("answerable")))
 
     def _make_rule(self, g: dict) -> dict:
-        r = self.rules.add(g["tool"], g.get("cwd", ""), "phone")
+        r = self.rules.add(g["tool"], g.get("cwd", ""), "phone", g["kind"])
         self.log("approval", f"Always-allow rule created from the phone: {g['tool']} in {r['folder']}")
         return r
 
@@ -427,7 +427,7 @@ class SessionsHub:
         if g["kind"] != "appcard" and (g["tool"] in tiers.SHELL_TOOLS or g["tool"] in tiers.MODE_TOOLS) \
                 and tiers.allow_tier(g) == "H":
             return None
-        return self.rules.match(g["tool"], g.get("cwd", ""))
+        return self.rules.match(g["tool"], g.get("cwd", ""), g["kind"])   # same kind only: appcard vs session tool gate
 
     def _auto_item(self, g: dict) -> dict:
         """The queue item for mc-pc that answers [g] with Allow (like answer_gate / _answer_card, without a signature)."""
