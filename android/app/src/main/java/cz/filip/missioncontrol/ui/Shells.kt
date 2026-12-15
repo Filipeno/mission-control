@@ -1,0 +1,46 @@
+package cz.filip.missioncontrol.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import cz.filip.missioncontrol.MainActivity
+import cz.filip.missioncontrol.Tabs
+
+/** Board = Docs | To-do. A doc waiting to open (notification, plan card) forces the Docs segment, because only Docs can open it. */
+@Composable
+fun BoardScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+    val docWaiting = MainActivity.wantDoc.value.isNotBlank()
+    val shown = if (docWaiting) Tabs.BOARD_DOCS else seg
+    Column(modifier) {
+        SegmentBar(listOf("Docs", if (TodoCount.open > 0) "To-do · ${TodoCount.open}" else "To-do"), shown, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
+        val m = Modifier.weight(1f)
+        if (shown == Tabs.BOARD_DOCS) DocsScreen(onSettings, onLoggedOut, m) else TodoScreen(onSettings, onLoggedOut, m)
+    }
+}
+
+/** Systems = Devices (PC, laptop, room, lights, Pi) | Hardware (system health, local AI) | Always-allow rules. */
+@Composable
+fun SystemsScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        SegmentBar(listOf("Devices", "Hardware", "Always-allow"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
+        val m = Modifier.weight(1f)
+        when (seg) {
+            Tabs.SYS_HARDWARE -> SystemScreen(onSettings, onLoggedOut, m)
+            Tabs.SYS_RULES -> RulesScreen(onLoggedOut, m)
+            else -> HomeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = m, section = HomeSection.Devices)
+        }
+    }
+}
+
+/** More = Usage (plans, helpers, hub status) | Settings (account, update, push, theme). */
+@Composable
+fun MoreScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        SegmentBar(listOf("Usage", "Settings"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
+        val m = Modifier.weight(1f)
+        if (seg == 1) SettingsScreen(onBack = {}, onLoggedOut = onLoggedOut, modifier = m, showBack = false)
+        else ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = m, section = ClaudeSection.Usage)
+    }
+}

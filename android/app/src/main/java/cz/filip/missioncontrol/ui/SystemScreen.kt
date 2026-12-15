@@ -156,7 +156,7 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         ) {
             val d = data
             Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f)) { Header("System") }
+                Box(Modifier.weight(1f)) { Header("Hardware") }
                 if (d != null) {
                     val problems = d.optJSONArray("problems")?.length() ?: 0
                     val ok = problems == 0

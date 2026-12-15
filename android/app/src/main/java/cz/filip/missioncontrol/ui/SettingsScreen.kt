@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier, showBack: Boolean = true) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var s by remember { mutableStateOf<JSONObject?>(null) }
@@ -100,7 +100,7 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Mc.Text) }
+            if (showBack) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Mc.Text) }
             Header("Settings")
         }
         error?.let { McCard { Text(it, color = Mc.Bad) } }

@@ -170,15 +170,18 @@ fun stateChip(state: String): Pair<String, Color> = when (state) {
 }
 
 /** Claude sessions block of the Claude tab: requests on top, then the live sessions. */
+/** The Asks (gates, proposals) go to the Needs tab, the session rows to Chats. */
+enum class SessionPart { All, Asks, Sessions }
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit) {
+fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit, part: SessionPart = SessionPart.All) {
     val sessions = s.optJSONArray("sessions").objs()
     val gates = s.optJSONArray("gates").objs()
     val props = s.optJSONArray("proposals").objs()
     val needs = gates.map { it.optString("session_id") }.toSet() + props.map { it.optString("session_id") }.toSet()
     if (!s.optBoolean("fresh")) Text("The PC is not reporting sessions right now (asleep or helper off).", color = Mc.Warn, fontSize = 13.sp)
-    if (gates.isNotEmpty() || props.isNotEmpty()) {
+    if (part != SessionPart.Sessions && (gates.isNotEmpty() || props.isNotEmpty())) {
         Label("Asks you · ${gates.size + props.size}", Mc.Warn)
         gates.forEach { g ->
             // An app card whose PC session is not in the live list opens on its own (the Pi serves it by its gate id).
@@ -197,6 +200,12 @@ fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit) {
                 Text(p.optString("session"), color = Mc.Muted, fontSize = 13.sp)
             }
         }
+    }
+    if (part == SessionPart.Asks) {
+        val cfg0 = s.optJSONObject("gate_config") ?: JSONObject()
+        Text("Auto-approve without fingerprint: " + (if (cfg0.optString("auto") == "readonly") "read-only tools" else "nothing") + " · change",
+            color = Mc.Accent, fontSize = 13.sp, modifier = Modifier.heightIn(min = 44.dp).clickable(onClick = onConfig).padding(vertical = 12.dp))
+        return
     }
     Label("Claude sessions · ${sessions.size}")
     if (sessions.isEmpty()) Text("No Claude session is running.", color = Mc.Muted, fontSize = 14.sp)
@@ -338,7 +347,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     // App card: Allow needs the fingerprint, Deny is one tap. It stays on screen to show what the PC did.
                     val gid = g.optString("id")
                     val label = "Claude app card · ${toolShort(g.optString("tool"))}"
-                    AppCardGate(g, busy, onAllow = {
+                    AppCardGate(g, busy, onAlways = { busy = true; scope.launch { gateAlwaysTap(ctx, gid); busy = false; load() } }, onAllow = {
                         busy = true
                         signedPostEx(ctx, "Allow once: $label", "gate|$gid|allow|", "/api/gate/$gid/answer",
                             JSONObject().put("decision", "allow").put("payload", ""), hasKey,
@@ -357,7 +366,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         }
                     })
                 }
-                d.optJSONArray("gates").objs().filter { it.optString("kind") != "appcard" && "gate:" + it.optString("id") !in gone }.forEach { g -> GateCard(g, busy) { decision, payload, label ->
+                d.optJSONArray("gates").objs().filter { it.optString("kind") != "appcard" && "gate:" + it.optString("id") !in gone }.forEach { g -> GateCard(g, busy, onAlways = { busy = true; scope.launch { gateAlwaysTap(ctx, g.optString("id")); busy = false; load() } }) { decision, payload, label ->
                     val key = "gate:" + g.optString("id")
                     busy = true
                     signedPostEx(ctx, label, "gate|${g.optString("id")}|$decision|$payload", "/api/gate/${g.optString("id")}/answer",
@@ -584,7 +593,7 @@ internal fun DarkBtn(text: String, modifier: Modifier = Modifier, color: Color =
 
 /** A phone-gate request: a question (options + own text) or a permission (exact input, Allow / Deny). */
 @Composable
-private fun GateCard(g: JSONObject, busy: Boolean, send: (decision: String, payload: String, label: String) -> Unit) {
+private fun GateCard(g: JSONObject, busy: Boolean, onAlways: () -> Unit, send: (decision: String, payload: String, label: String) -> Unit) {
     val ctx = LocalContext.current
     val inp = g.optJSONObject("input") ?: JSONObject()
     val kind = g.optString("kind")
@@ -662,7 +671,7 @@ private fun GateCard(g: JSONObject, busy: Boolean, send: (decision: String, payl
         val openComments = g.optInt("doc_open_comments")
         if (planDoc.isNotBlank() && !busy) {
             PrimaryButton(if (openComments > 0) "Open plan · $openComments comment${if (openComments > 1) "s" else ""}" else "Open plan to review", Modifier.fillMaxWidth()) {
-                cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = 2
+                cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = cz.filip.missioncontrol.Tabs.BOARD
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -674,7 +683,7 @@ private fun GateCard(g: JSONObject, busy: Boolean, send: (decision: String, payl
                     DarkBtn("Reject", Modifier.weight(1f), outlined = true) {
                         if (openComments > 0 && planDoc.isNotBlank()) {      // the comments are the feedback: reject in the plan, where they are listed
                             Toast.makeText(ctx, "Reject it in the plan: your comments go with it", Toast.LENGTH_LONG).show()
-                            cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = 2
+                            cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = cz.filip.missioncontrol.Tabs.BOARD
                         } else note = ""
                     }
                 } else {
@@ -683,7 +692,14 @@ private fun GateCard(g: JSONObject, busy: Boolean, send: (decision: String, payl
                 }
             }
             if (kind != "plan") Text("Deny and tell Claude why…", color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { note = "" }.padding(vertical = 10.dp, horizontal = 4.dp))
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).heightIn(min = 44.dp).clickable { note = "" }.padding(vertical = 12.dp, horizontal = 4.dp))
+            // Always for this folder (H fingerprint): alone below, only when the Pi says this gate can be remembered.
+            if (kind != "plan" && kind != "question" && kind != "appcard" && g.optBoolean("can_always")) {
+                Spacer(Modifier.height(6.dp))
+                DarkBtn("Always for this folder", Modifier.fillMaxWidth(), onClick = onAlways)
+                Text("${toolShort(tool)} in ${g.optString("cwd")}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            }
         }
         note?.let { n ->
             AlertDialog(onDismissRequest = { note = null }, containerColor = Mc.Card, title = { Text(if (kind == "plan") "Reject the plan" else "Deny with a note") },
@@ -696,7 +712,7 @@ private fun GateCard(g: JSONObject, busy: Boolean, send: (decision: String, payl
             text = { Text("This plan has $openComments open comment${if (openComments > 1) "s" else ""}. Approving takes the plan as it is. Open the plan to reject it with the comments as the changes.") },
             confirmButton = { TextButton(onClick = {
                 askComments = false
-                cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = 2
+                cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = cz.filip.missioncontrol.Tabs.BOARD
             }) { Text("Open the plan") } },
             dismissButton = { Row {
                 TextButton(onClick = { askComments = false; send("allow", "", "Approve plan") }) { Text("Approve anyway") }
@@ -723,4 +739,19 @@ private fun ProposalCard(p: JSONObject, busy: Boolean, onStart: () -> Unit, onHi
         Text("Start is typed into the session as your words (PC must be unlocked and unused for 2 min).", color = Mc.Muted, fontSize = 13.sp,
             modifier = Modifier.padding(top = 6.dp))
     }
+}
+
+/** Always-allow for a Claude Desktop gate (H fingerprint), with a toast saying what happened. */
+internal suspend fun gateAlwaysTap(ctx: Context, gid: String) {
+    val act = ctx as? FragmentActivity ?: return
+    val msg = when (val r = cz.filip.missioncontrol.data.Needs.gateAlways(act, gid)) {
+        is cz.filip.missioncontrol.data.NeedsResult.Ok -> "Always-allow saved. Remove it under Systems > Always-allow."
+        is cz.filip.missioncontrol.data.NeedsResult.Cancelled -> null
+        is cz.filip.missioncontrol.data.NeedsResult.Offline -> "Not saved: the Pi is not reachable."
+        is cz.filip.missioncontrol.data.NeedsResult.Fingerprint -> "Not saved: fingerprint refused. ${r.detail}"
+        is cz.filip.missioncontrol.data.NeedsResult.Invalid -> "Not saved: ${r.code.replace('_', ' ')}"
+        is cz.filip.missioncontrol.data.NeedsResult.Unauthorized -> "Not saved: the Pi refused this phone's login."
+        else -> "Not saved."
+    }
+    if (msg != null) Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
 }

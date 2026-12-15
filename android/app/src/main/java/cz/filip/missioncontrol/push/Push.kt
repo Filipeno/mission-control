@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import cz.filip.missioncontrol.MainActivity
+import cz.filip.missioncontrol.Tabs
 import cz.filip.missioncontrol.R
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.Store
@@ -57,12 +58,17 @@ object Notifs {
                 .apply {
                     if (sid.isNotBlank()) putExtra(MainActivity.EXTRA_SESSION, sid)
                     m.optString("doc").takeIf { it.isNotBlank() }?.let { putExtra(MainActivity.EXTRA_DOC, it) }
-                    val tab = m.optInt("tab", -1)
+                    // mc-pi still sends the pre-regroup tab number; Tabs.fromPi names the new tab (and Board/Systems segment).
+                    val dest = Tabs.fromPi(m.optInt("tab", -1))
                     if (m.optBoolean("needs")) {
                         // A Needs approval/question: open the Needs tab on that card.
                         putExtra(cz.filip.missioncontrol.widget.McWidget.EXTRA_TAB, cz.filip.missioncontrol.data.Needs.NEEDS_TAB)
                         m.optString("needs_id").takeIf { it.isNotBlank() }?.let { putExtra(cz.filip.missioncontrol.data.Needs.EXTRA_NEEDS_ID, it) }
-                    } else if (tab >= 0) putExtra(cz.filip.missioncontrol.widget.McWidget.EXTRA_TAB, tab)
+                    } else if (dest != null) {
+                        putExtra(cz.filip.missioncontrol.widget.McWidget.EXTRA_TAB, dest.tab)
+                        if (dest.board >= 0) putExtra(MainActivity.EXTRA_BOARD, dest.board)
+                        if (dest.systems >= 0) putExtra(MainActivity.EXTRA_SYSTEMS, dest.systems)
+                    }
                 },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )

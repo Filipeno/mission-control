@@ -33,6 +33,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import cz.filip.missioncontrol.MainActivity
+import cz.filip.missioncontrol.Tabs
 import cz.filip.missioncontrol.R
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.Store
@@ -94,7 +95,7 @@ class SessionWidget : GlanceAppWidget() {
     private fun open(c: Context, sid: String) = actionStartActivity(
         Intent(c, MainActivity::class.java).setAction("mc.session.$sid")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(McWidget.EXTRA_TAB, 1).putExtra(MainActivity.EXTRA_SESSION, sid),
+            .putExtra(McWidget.EXTRA_TAB, Tabs.CHATS).putExtra(MainActivity.EXTRA_SESSION, sid),
     )
 
     /** The Allow / Deny taps go to the same invisible screen as the notification buttons (Allow: fingerprint). */

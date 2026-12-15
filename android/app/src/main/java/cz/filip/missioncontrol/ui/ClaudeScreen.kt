@@ -96,9 +96,26 @@ private val MicIcon: ImageVector = ImageVector.Builder("mic", 24.dp, 24.dp, 24f,
 private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { getString(it) }
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
+/** The old Claude tab is split over three tabs: what waits for you (Needs), the sessions (Chats), usage and hub (More). */
+enum class ClaudeSection { Needs, Chats, Usage }
+
+/** Open items the Pi itself holds (PC-inbox approvals, helper questions, desktop gates, session proposals): the part of the Needs badge mc-desk does not count. */
+object LegacyNeeds {
+    var count by androidx.compose.runtime.mutableIntStateOf(0)
+
+    fun countOf(d: JSONObject?, live: JSONObject?, answered: Set<String> = emptySet()): Int {
+        val approvals = d?.optJSONArray("approvals").objects().count { it.optString("id") !in answered }
+        val questions = d?.optJSONArray("questions").objects().count { it.optString("state") != "answered" }
+        val asks = (live?.optJSONArray("gates")?.length() ?: 0) + (live?.optJSONArray("proposals")?.length() ?: 0)
+        return approvals + questions + asks
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
+                 section: ClaudeSection = ClaudeSection.Chats, newNeedsCount: Int = 0,
+                 onRefreshExtra: suspend () -> Unit = {}, top: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -121,6 +138,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 val d = async(Dispatchers.IO) { Api.get(ctx, "/api/claude") }
                 data = d.await(); error = null
                 live = l.await()
+                LegacyNeeds.count = LegacyNeeds.countOf(data, live, answered)
             }
         } catch (e: ApiError) {
             if (e.code == 401) onLoggedOut() else error = e.message
@@ -216,27 +234,45 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     LaunchedEffect(resumed) { while (resumed) { load(); delay(4000) } }
 
     Column(modifier.fillMaxSize().imePadding()) {
-        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } },
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; load(); onRefreshExtra(); refreshing = false } },
             modifier = Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val d = data
                 val sessions = d?.optJSONArray("sessions").objects()
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.weight(1f)) { Header("Claude") }
-                    val working = live?.optJSONArray("sessions").objects().count { it.optString("state") == "working" }
-                    Chip("$working working", Mc.Accent, Mc.NavSelected, Modifier.padding(bottom = 8.dp))
-                    IconButton(onClick = { newSheet = true }, modifier = Modifier.padding(bottom = 2.dp)) {
-                        Icon(Icons.Filled.Add, contentDescription = "New session", tint = Mc.Accent)
+                    Box(Modifier.weight(1f)) { Header(when (section) { ClaudeSection.Needs -> "Needs"; ClaudeSection.Chats -> "Chats"; ClaudeSection.Usage -> "Usage" }) }
+                    if (section == ClaudeSection.Chats) {
+                        val working = live?.optJSONArray("sessions").objects().count { it.optString("state") == "working" }
+                        Chip("$working working", Mc.Accent, Mc.NavSelected, Modifier.padding(bottom = 8.dp))
+                        IconButton(onClick = { newSheet = true }, modifier = Modifier.padding(bottom = 2.dp).size(48.dp)) {
+                            Icon(Icons.Filled.Add, contentDescription = "New session", tint = Mc.Accent)
+                        }
                     }
                     IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
                     }
                 }
+                if (section == ClaudeSection.Needs) top()
                 error?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }
-                if (d == null) { if (error == null) SkeletonCards(); return@Column }
-                if (d.optBoolean("helper") == false && d.optBoolean("pc_online")) {
+                if (d == null) { if (error == null && section != ClaudeSection.Needs) SkeletonCards(); return@Column }
+                if (section != ClaudeSection.Usage && d.optBoolean("helper") == false && d.optBoolean("pc_online")) {
                     Text("The PC helper is not reporting, so this may be old.", color = Mc.Warn, fontSize = 13.sp)
+                }
+
+                if (section == ClaudeSection.Usage) {
+                    Label("Usage")
+                    UsageCard(d.optJSONObject("usage") ?: JSONObject(), d.optJSONObject("parked") ?: JSONObject())
+                    d.optJSONObject("helpers")?.let { HelpersCard(it) }
+                    HubStatus(d.optJSONObject("logs") ?: JSONObject(), d.optString("handoff"))
+                    return@Column
+                }
+                if (section == ClaudeSection.Chats) {
+                    val l = live
+                    if (l != null) SessionList(l, onOpen = { openSid = it }, onConfig = { gateConfig = true }, part = SessionPart.Sessions)
+                    Label(if (l != null) "Other AIs" else "Sessions")
+                    Sessions(if (l != null) emptyList() else sessions, d.optJSONObject("parked") ?: JSONObject(), d.optJSONObject("usage") ?: JSONObject())
+                    return@Column
                 }
 
                 val approvals = d.optJSONArray("approvals").objects().filter { it.optString("id") !in answered }
@@ -247,7 +283,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     .filter { it.optString("status") == "withdrawn" && nowS - it.optDouble("closed_at", 0.0) < 900 && it.optString("id") !in answered }
                     .forEach { r -> McCard { Text("Expired: ${r.optString("title")}", color = Mc.Muted, fontSize = 14.sp); Text("It was answered at the PC or timed out before you opened it.", color = Mc.Muted, fontSize = 12.sp) } }
                 val asks = (live?.optJSONArray("gates")?.length() ?: 0) + (live?.optJSONArray("proposals")?.length() ?: 0)
-                if (approvals.isEmpty() && asks == 0 && d.optJSONArray("questions").objects().none { it.optString("state") != "answered" }) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
+                if (approvals.isEmpty() && asks == 0 && newNeedsCount == 0 && d.optJSONArray("questions").objects().none { it.optString("state") != "answered" }) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
                 approvals.forEach { a ->
                     ApprovalCard(a, busy == a.optString("id"),
                         onAnswer = { dec, opt -> answer(a, dec, opt) },
@@ -259,19 +295,10 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 if (questions.isNotEmpty()) Label("Helper questions · ${questions.count { it.optString("state") != "answered" }}", Mc.Warn)
                 questions.forEach { q -> HelperQuestionCard(q) { text -> sendAnswer(q.getString("id"), text) } }
 
-                val l = live
-                if (l != null) SessionList(l, onOpen = { openSid = it }, onConfig = { gateConfig = true })
-                Label(if (l != null) "Other AIs" else "Sessions")
-                Sessions(if (l != null) emptyList() else sessions, d.optJSONObject("parked") ?: JSONObject(), d.optJSONObject("usage") ?: JSONObject())
-
-                Label("Usage")
-                UsageCard(d.optJSONObject("usage") ?: JSONObject(), d.optJSONObject("parked") ?: JSONObject())
-                d.optJSONObject("helpers")?.let { HelpersCard(it) }
-
-                HubStatus(d.optJSONObject("logs") ?: JSONObject(), d.optString("handoff"))
+                live?.let { SessionList(it, onOpen = { sid -> openSid = sid }, onConfig = { gateConfig = true }, part = SessionPart.Asks) }
             }
         }
-        IdeaDock(audioMode = data?.optBoolean("ideas_audio") == true)
+        if (section == ClaudeSection.Chats) IdeaDock(audioMode = data?.optBoolean("ideas_audio") == true)
     }
 
     replyFor?.let { a ->

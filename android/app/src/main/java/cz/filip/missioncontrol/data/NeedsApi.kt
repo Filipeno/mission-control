@@ -75,6 +75,8 @@ class NeedsSnapshot(
 class Rule(
     val id: String, val source: String, val tool: String, val folder: String, val createdAt: String,
     val createdBy: String, val lastUsedAt: String?, val useCount: Int,
+    /** Desktop rules only: "permission" (session tool gate) or "appcard". */
+    val kind: String = "",
 )
 
 class RulesSnapshot(val rules: List<Rule>, val mcOnline: Boolean, val cached: Boolean, val ageS: Int?)
@@ -132,7 +134,7 @@ object NeedsParse {
         val arr = j.optJSONArray("rules") ?: JSONArray()
         val rules = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
             Rule(it.strOr("id"), it.strOr("source", "mc-desk"), it.strOr("tool"), it.strOr("folder"), it.strOr("created_at"),
-                it.strOr("created_by"), it.str("last_used_at"), it.optInt("use_count"))
+                it.strOr("created_by"), it.str("last_used_at"), it.optInt("use_count"), it.strOr("kind"))
         }
         return RulesSnapshot(rules, j.optBoolean("mc_online", true), j.optBoolean("cached"),
             if (j.isNull("age_s") || !j.has("age_s")) null else j.optInt("age_s"))

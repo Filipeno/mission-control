@@ -16,8 +16,8 @@ import kotlin.coroutines.resume
  * a Needs-route 502 relay_auth is NeedsResult.RelayAuth and must not log out.
  */
 object Needs {
-    /** Tab the Needs screen lives on. S3 decides the final index; mc-pi's push event also says 1 for now. */
-    const val NEEDS_TAB = 1
+    /** Tab the Needs screen lives on (see Tabs). */
+    const val NEEDS_TAB = cz.filip.missioncontrol.Tabs.NEEDS
     /** Intent extra on the notification tap: the need to show. */
     const val EXTRA_NEEDS_ID = "mc_needs_id"
 

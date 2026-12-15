@@ -1,0 +1,171 @@
+package cz.filip.missioncontrol.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import cz.filip.missioncontrol.MainActivity
+import cz.filip.missioncontrol.Tabs
+import cz.filip.missioncontrol.data.ApprovalNeed
+import cz.filip.missioncontrol.data.Needs
+import cz.filip.missioncontrol.data.NeedsResult
+import cz.filip.missioncontrol.data.QuestionNeed
+import cz.filip.missioncontrol.data.shouldLogOut
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Everything that waits for Filip: mc-desk's approvals and questions (top), then what the Pi itself holds. */
+@Composable
+fun needsBadge(): Int {
+    val snap by Needs.snapshot.collectAsState()
+    return Tabs.badge(NeedsLogic.total(snap), LegacyNeeds.count)
+}
+
+/** Overview card: one line, taps through to Needs. */
+@Composable
+fun NeedsStrip(onOpen: () -> Unit) {
+    val n = needsBadge()
+    McCard(onClick = onOpen) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Label("Needs you")
+                Text(if (n == 0) "Nothing is waiting." else "$n waiting: tap to review", color = if (n == 0) Mc.Muted else Mc.Text, fontSize = 15.sp,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
+            Text("$n", color = if (n > 0) Mc.Warn else Mc.Muted, fontSize = 34.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        }
+    }
+}
+
+@Composable
+fun NeedsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val snap by Needs.snapshot.collectAsState()
+    ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = modifier, section = ClaudeSection.Needs,
+        newNeedsCount = NeedsLogic.total(snap),
+        onRefreshExtra = { Needs.refresh(ctx); Needs.retryPending(ctx) },
+        top = { NeedsSection(onLoggedOut) })
+}
+
+@Composable
+private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snap by Needs.snapshot.collectAsState()
+    val pending by Needs.pending.collectAsState()
+    val available by Needs.needsAvailable.collectAsState()
+    val busy = remember { mutableStateMapOf<String, String>() }
+    val notes = remember { mutableStateMapOf<String, String>() }
+    val notices = remember { mutableStateListOf<String>() }
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
+    LaunchedEffect(resumed) {
+        while (resumed) {
+            if (Needs.refresh(ctx).shouldLogOut) { onLoggedOut(); break }
+            delay(5000)
+        }
+    }
+    val wanted = MainActivity.wantNeedsId.value
+
+    fun handle(id: String, label: String, r: NeedsResult<*>) {
+        busy.remove(id)
+        when (r) {
+            is NeedsResult.Ok -> Toast.makeText(ctx, "Sent", Toast.LENGTH_SHORT).show()
+            is NeedsResult.AlreadyDecided -> {
+                notices.add("Decided elsewhere: $label")
+                Toast.makeText(ctx, "Decided elsewhere", Toast.LENGTH_SHORT).show()
+                scope.launch { Needs.refresh(ctx) }
+            }
+            is NeedsResult.Offline -> notes[id] = "Offline: your answer is kept on this phone. Tap Retry when mc-pi is reachable."
+            is NeedsResult.RelayAuth -> notes[id] = "mc-pi cannot sign in to mc-desk right now. Your answer is kept; tap Retry later."
+            is NeedsResult.Fingerprint -> notes[id] = "Fingerprint refused. ${r.detail}".trim()
+            is NeedsResult.Invalid -> { notes[id] = "Not sent: ${r.code.replace('_', ' ')} ${r.detail}".trim(); scope.launch { Needs.refresh(ctx) } }
+            is NeedsResult.Cancelled -> {}
+            is NeedsResult.Unauthorized -> onLoggedOut()
+            is NeedsResult.Error -> notes[id] = "Error ${r.status} ${r.code} ${r.detail}".trim()
+        }
+    }
+
+    fun stateOf(id: String): CardState {
+        val waiting = pending.any { it.needId == id }
+        return CardState(busy = busy[id], waiting = waiting, note = notes[id])
+    }
+
+    fun approve(n: ApprovalNeed, decision: String, always: Boolean, text: String) {
+        val act = ctx as? FragmentActivity ?: return
+        val id = n.approvalId
+        notes.remove(id)
+        busy[id] = if (always) "Always allowing…" else if (decision == "allow") "Allowing…" else "Denying…"
+        scope.launch { handle(id, "${toolShort(n.tool)} ${n.chatTitle}".trim(), Needs.answerApproval(act, n, decision, always, text)) }
+    }
+
+    fun answer(n: QuestionNeed, answers: Map<String, List<String>>, other: Map<String, String>, skip: Boolean) {
+        val act = ctx as? FragmentActivity ?: return
+        val id = n.approvalId
+        notes.remove(id)
+        busy[id] = if (skip) "Skipping…" else "Sending answer…"
+        scope.launch { handle(id, "question ${n.chatTitle}".trim(), Needs.answerQuestion(act, n, answers, other, skip)) }
+    }
+
+    fun retry(id: String) {
+        notes.remove(id)
+        busy[id] = "Retrying…"
+        scope.launch { Needs.retryPending(ctx); busy.remove(id) }
+    }
+
+    val s = snap
+    NeedsLogic.banner(s)?.let { text ->
+        McCard { Text(text, color = Mc.Warn, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+    }
+    notices.toList().forEach { t ->
+        McCard {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(t, color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { notices.remove(t) }) { Text("OK", color = Mc.Accent) }
+            }
+        }
+    }
+    if (!available && s == null) {
+        Text("mc-desk chat requests are not available on this Pi. Claude app cards and helper questions are below.", color = Mc.Muted, fontSize = 13.sp)
+        return
+    }
+    if (s == null) return
+    val groups = NeedsLogic.groups(s.items, wanted)
+    if (s.truncated) Text("Showing ${s.items.size} of ${s.total}.", color = Mc.Muted, fontSize = 13.sp)
+    groups.forEach { g ->
+        Label("${g.label} · ${g.items.size}", Mc.Warn)
+        g.items.forEach { n ->
+            when {
+                n is ApprovalNeed && g.kind == NeedsLogic.KIND_APPROVAL -> NeedApprovalCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
+                    onAllow = { approve(n, "allow", false, "") }, onDeny = { t -> approve(n, "deny", false, t) },
+                    onAlways = { approve(n, "allow", true, "") }, onRetry = { retry(n.approvalId) })
+                n is QuestionNeed && g.kind == NeedsLogic.KIND_QUESTION -> NeedQuestionCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
+                    onSend = { a, o -> answer(n, a, o, false) }, onSkip = { answer(n, emptyMap(), emptyMap(), true) }, onRetry = { retry(n.approvalId) })
+                else -> NeedInfoCard(n)
+            }
+        }
+    }
+    if (groups.isEmpty() && s.error == null) Text("No chat requests waiting.", color = Mc.Muted, fontSize = 14.sp)
+}
