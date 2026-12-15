@@ -91,7 +91,7 @@ fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
         Spacer(Modifier.padding(top = 6.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             DarkBtn("Deny", Modifier.weight(1f), outlined = true) { onDeny(reason.trim()) }
-            Spacer(Modifier.weight(0.35f))
+            Spacer(Modifier.weight(0.12f))
             PrimaryButton("Allow once", Modifier.weight(1f), onClick = onAllow)
         }
         if (n.canAlways) {
@@ -152,7 +152,7 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
         val ready = NeedsLogic.questionReady(n, picked, other)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             DarkBtn("Skip", Modifier.weight(1f), outlined = true, onClick = onSkip)
-            Spacer(Modifier.weight(0.35f))
+            Spacer(Modifier.weight(0.12f))
             PrimaryButton("Send", Modifier.weight(1f), enabled = ready) { onSend(NeedsLogic.answersFor(n, picked), NeedsLogic.otherFor(n, other)) }
         }
     }

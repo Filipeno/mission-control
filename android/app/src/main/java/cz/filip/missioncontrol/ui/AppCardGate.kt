@@ -89,7 +89,7 @@ internal fun AppCardGate(g: JSONObject, busy: Boolean, onAllow: () -> Unit, onDe
         else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 DarkBtn("Deny", Modifier.weight(1f), outlined = true, onClick = onDeny)
-                Spacer(Modifier.weight(0.35f))
+                Spacer(Modifier.weight(0.12f))
                 PrimaryButton("Allow once", Modifier.weight(1f), onClick = onAllow)
             }
             if (g.optBoolean("can_always")) {

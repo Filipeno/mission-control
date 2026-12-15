@@ -118,7 +118,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
         val id = n.approvalId
         notes.remove(id)
         busy[id] = if (always) "Always allowing…" else if (decision == "allow") "Allowing…" else "Denying…"
-        scope.launch { handle(id, "${toolShort(n.tool)} ${n.chatTitle}".trim(), Needs.answerApproval(act, n, decision, always, text)) }
+        scope.launch { handle(id, "${toolShort(n.tool)} · ${n.chatTitle}".trim(), Needs.answerApproval(act, n, decision, always, text)) }
     }
 
     fun answer(n: QuestionNeed, answers: Map<String, List<String>>, other: Map<String, String>, skip: Boolean) {
