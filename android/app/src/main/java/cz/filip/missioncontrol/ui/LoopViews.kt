@@ -297,7 +297,7 @@ private fun TimelineItem(it: JSONObject) {
         "text" -> Text(t, color = Mc.Text, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(Mc.ButtonDark).padding(12.dp))
         "tool" -> Text("${it.optString("n")}: $t", color = Mc.Accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF13202C))
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Mc.NavSelected)
                 .border(1.dp, Mc.Accent.copy(alpha = 0.3f), RoundedCornerShape(12.dp)).padding(12.dp))
         "result" -> ResultCard(t, it.optBoolean("e"), if (it.has("full")) it.optInt("full", -1) else -1)
         "end" -> Text(t, color = Mc.Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
@@ -310,7 +310,7 @@ private fun ResultCard(t: String, error: Boolean, full: Int) {
     var more by remember { mutableStateOf(false) }
     val long = t.length > 600
     val shape = RoundedCornerShape(12.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xFF0B0E14))
+    Column(Modifier.fillMaxWidth().clip(shape).background(Mc.Bg)
         .border(1.dp, if (error) Mc.Bad.copy(alpha = 0.5f) else Mc.Border, shape).padding(12.dp)) {
         Text(if (long && !more) t.take(600) + "…" else t, color = if (error) Mc.Bad else Mc.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         if (long) TextButton(onClick = { more = !more }) { Text(if (more) "show less" else "show more", color = Mc.Accent, fontSize = 13.sp) }

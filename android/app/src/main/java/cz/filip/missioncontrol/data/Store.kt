@@ -43,6 +43,10 @@ object Store {
         sp(c).edit().apply { if (t == null) remove("tok") else putString("tok", encrypt(t)) }.apply()
     }
 
+    /** Look of the app: "system" (follow the phone), "light" or "dark". */
+    fun themeMode(c: Context): String = sp(c).getString("theme", "system") ?: "system"
+    fun setThemeMode(c: Context, m: String) = sp(c).edit().putString("theme", m).apply()
+
     /** Public tunnel address: only /api/events is reachable there (notifications outside home). */
     fun remoteUrl(c: Context): String = sp(c).getString("remote", null) ?: BuildConfig.REMOTE_URL
 

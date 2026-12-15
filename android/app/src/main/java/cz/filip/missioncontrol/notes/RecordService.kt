@@ -269,7 +269,7 @@ class RecordService : Service() {
         )
         return Notification.Builder(this, CH_RECORD)
             .setSmallIcon(R.drawable.ic_stat_mc)
-            .setColor(0xFF4CC2FF.toInt())
+            .setColor(getColor(R.color.mc_notif))
             .setContentTitle("Mission Control")
             .setContentText(text)
             .setOngoing(true)

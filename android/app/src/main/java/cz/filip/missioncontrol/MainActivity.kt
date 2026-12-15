@@ -16,7 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
@@ -51,49 +52,80 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import cz.filip.missioncontrol.push.Notifs
 import cz.filip.missioncontrol.push.EventService
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import cz.filip.missioncontrol.data.Api
+import cz.filip.missioncontrol.data.Needs
+import cz.filip.missioncontrol.data.shouldLogOut
+import cz.filip.missioncontrol.ui.BoardScreen
 import cz.filip.missioncontrol.ui.ClaudeScreen
-import cz.filip.missioncontrol.ui.DocsScreen
+import cz.filip.missioncontrol.ui.ClaudeSection
+import cz.filip.missioncontrol.ui.HomeSection
+import cz.filip.missioncontrol.ui.LegacyNeeds
+import cz.filip.missioncontrol.ui.MoreScreen
+import cz.filip.missioncontrol.ui.NeedsScreen
+import cz.filip.missioncontrol.ui.SystemsScreen
+import cz.filip.missioncontrol.ui.needsBadge
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import cz.filip.missioncontrol.ui.HomeScreen
 import cz.filip.missioncontrol.ui.LoginScreen
 import cz.filip.missioncontrol.ui.Mc
 import cz.filip.missioncontrol.ui.McTheme
 import cz.filip.missioncontrol.ui.RecordClassScreen
-import cz.filip.missioncontrol.ui.SettingsScreen
-import cz.filip.missioncontrol.ui.SystemScreen
 import cz.filip.missioncontrol.ui.TodoCount
-import cz.filip.missioncontrol.ui.TodoScreen
 import cz.filip.missioncontrol.widget.McWidget
 
-private data class Tab(val title: String, val icon: ImageVector, val stage: Int)
+private data class Tab(val title: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    Tab("Home", Icons.Filled.Home, 3),
-    Tab("Claude", Icons.Filled.Star, 4),
-    Tab("Docs", Icons.Filled.List, 5),
-    Tab("System", Icons.Filled.Settings, 6),
-    Tab("To-do", Icons.Filled.CheckCircle, 11),
+    Tab(Tabs.titles[Tabs.OVERVIEW], Icons.Filled.Home),
+    Tab(Tabs.titles[Tabs.NEEDS], Icons.Filled.Notifications),
+    Tab(Tabs.titles[Tabs.CHATS], Icons.Filled.Star),
+    Tab(Tabs.titles[Tabs.BOARD], Icons.Filled.List),
+    Tab(Tabs.titles[Tabs.SYSTEMS], Icons.Filled.Settings),
+    Tab(Tabs.titles[Tabs.MORE], Icons.Filled.MoreVert),
 )
-private const val TODO_TAB = 4
+
+private const val MORE_USAGE = 0
+private const val MORE_SETTINGS = 1
 
 class MainActivity : FragmentActivity() {
     companion object {
-        /** Set by the widget: which tab to open, and whether to ask "Put the PC to sleep?". */
+        /** Set by the widget / a notification / a deep link: which tab to open (a Tabs constant), and whether to ask "Put the PC to sleep?". */
         val wantTab = mutableIntStateOf(-1)
         val wantSleep = mutableStateOf(false)
         const val EXTRA_SESSION = "mc_session"
         const val EXTRA_DOC = "mc_doc"
-        /** Set by a notification tap or a plan card: open this doc in the Docs tab. */
+        /** Board / Systems segment to show with the tab (Tabs.BOARD_* / Tabs.SYS_*). */
+        const val EXTRA_BOARD = "mc_board"
+        const val EXTRA_SYSTEMS = "mc_systems"
+        /** Set by a notification tap or a plan card: open this doc in the Board tab, Docs segment. */
         val wantDoc = mutableStateOf("")
-        /** Set by a notification tap: open this Claude session. */
+        /** Set by a notification tap: open this Claude session (Chats tab). */
         val wantSession = mutableStateOf("")
+        /** Set by a Needs notification tap: highlight this need on the Needs tab. */
+        val wantNeedsId = mutableStateOf("")
+        val wantBoard = mutableIntStateOf(-1)
+        val wantSystems = mutableIntStateOf(-1)
     }
 
     private fun readIntent(i: android.content.Intent?) {
-        i?.getStringExtra(EXTRA_SESSION)?.takeIf { it.isNotBlank() }?.let { wantSession.value = it; wantTab.intValue = 1; i.removeExtra(EXTRA_SESSION) }
-        i?.getStringExtra(EXTRA_DOC)?.takeIf { it.isNotBlank() }?.let { wantDoc.value = it; wantTab.intValue = 2; i.removeExtra(EXTRA_DOC) }
-        val t = i?.getIntExtra(McWidget.EXTRA_TAB, -1) ?: -1
-        if (t >= 0) { wantTab.intValue = t; i?.removeExtra(McWidget.EXTRA_TAB) }
-        if (i?.getBooleanExtra(McWidget.EXTRA_SLEEP, false) == true) { wantSleep.value = true; i.removeExtra(McWidget.EXTRA_SLEEP) }
+        if (i == null) return
+        // The explicit tab first; then the more specific extras (a session, a doc, a need) win over it.
+        val t = i.getIntExtra(McWidget.EXTRA_TAB, -1)
+        if (Tabs.valid(t)) { wantTab.intValue = t }
+        i.removeExtra(McWidget.EXTRA_TAB)
+        i.getIntExtra(EXTRA_BOARD, -1).takeIf { it >= 0 }?.let { wantBoard.intValue = it }
+        i.removeExtra(EXTRA_BOARD)
+        i.getIntExtra(EXTRA_SYSTEMS, -1).takeIf { it >= 0 }?.let { wantSystems.intValue = it }
+        i.removeExtra(EXTRA_SYSTEMS)
+        i.getStringExtra(Needs.EXTRA_NEEDS_ID)?.takeIf { it.isNotBlank() }?.let { wantNeedsId.value = it; wantTab.intValue = Tabs.NEEDS; i.removeExtra(Needs.EXTRA_NEEDS_ID) }
+        i.getStringExtra(EXTRA_SESSION)?.takeIf { it.isNotBlank() }?.let { wantSession.value = it; wantTab.intValue = Tabs.CHATS; i.removeExtra(EXTRA_SESSION) }
+        i.getStringExtra(EXTRA_DOC)?.takeIf { it.isNotBlank() }?.let { wantDoc.value = it; wantTab.intValue = Tabs.BOARD; wantBoard.intValue = Tabs.BOARD_DOCS; i.removeExtra(EXTRA_DOC) }
+        if (i.getBooleanExtra(McWidget.EXTRA_SLEEP, false)) { wantSleep.value = true; wantTab.intValue = Tabs.OVERVIEW; i.removeExtra(McWidget.EXTRA_SLEEP) }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -129,33 +161,81 @@ class MainActivity : FragmentActivity() {
     }
 }
 
+private fun prefs(c: android.content.Context) = c.applicationContext.getSharedPreferences("mc", android.content.Context.MODE_PRIVATE)
+
 @Composable
 private fun App(onLoggedIn: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var loggedIn by remember { mutableStateOf(Store.token(ctx) != null) }
-    var selected by rememberSaveable { mutableIntStateOf(0) }
-    var settings by rememberSaveable { mutableStateOf(false) }
+    // A deep link (widget, notification) names its tab; otherwise Needs when something waited last time, else the tab left last.
+    var selected by rememberSaveable {
+        val target = MainActivity.wantTab.intValue
+        mutableIntStateOf(Tabs.startTab(target, prefs(ctx).getInt("last_needs", 0), prefs(ctx).getInt("last_tab", Tabs.NEEDS)))
+    }
+    var boardSeg by rememberSaveable { mutableIntStateOf(Tabs.BOARD_DOCS) }
+    var sysSeg by rememberSaveable { mutableIntStateOf(Tabs.SYS_DEVICES) }
+    var moreSeg by rememberSaveable { mutableIntStateOf(MORE_USAGE) }
     var recordClass by rememberSaveable { mutableStateOf(false) }
-    val logout = { Store.setToken(ctx, null); EventService.stop(ctx); loggedIn = false; settings = false; recordClass = false }
+    var userChose by rememberSaveable { mutableStateOf(MainActivity.wantTab.intValue >= 0) }
+    val logout = { Store.setToken(ctx, null); EventService.stop(ctx); loggedIn = false; recordClass = false }
+    val openSettings = { selected = Tabs.MORE; moreSeg = MORE_SETTINGS; recordClass = false }
 
-    BackHandler(enabled = settings) { settings = false }
-    BackHandler(enabled = !settings && recordClass) { recordClass = false }
+    BackHandler(enabled = recordClass) { recordClass = false }
     val want = MainActivity.wantTab.intValue
-    LaunchedEffect(want) { if (want >= 0) { selected = want; settings = false; recordClass = false; MainActivity.wantTab.intValue = -1 } }
+    LaunchedEffect(want) { if (want >= 0) { selected = want; userChose = true; recordClass = false; MainActivity.wantTab.intValue = -1 } }
+    val wb = MainActivity.wantBoard.intValue
+    LaunchedEffect(wb) { if (wb >= 0) { boardSeg = wb; MainActivity.wantBoard.intValue = -1 } }
+    val ws = MainActivity.wantSystems.intValue
+    LaunchedEffect(ws) { if (ws >= 0) { sysSeg = ws; MainActivity.wantSystems.intValue = -1 } }
+
+    // The Needs data layer lives here, not in the Needs screen, so the badge is right on every tab.
+    val snap by Needs.snapshot.collectAsState()
+    val needsSeq by Needs.needsSeq.collectAsState()
+    val badge = needsBadge()
+    LaunchedEffect(loggedIn) {
+        if (!loggedIn) return@LaunchedEffect
+        Needs.probeCaps(ctx); Needs.retryPending(ctx)
+        if (Needs.refresh(ctx).shouldLogOut) logout()
+    }
+    LaunchedEffect(needsSeq) { if (loggedIn && needsSeq >= 0 && Needs.refresh(ctx).shouldLogOut) logout() }
+    androidx.lifecycle.compose.LifecycleResumeEffect(loggedIn, selected) {
+        var on = loggedIn
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            while (on) {
+                delay(20_000)
+                if (selected != Tabs.NEEDS) {
+                    if (Needs.needsAvailable.value && Needs.refresh(ctx).shouldLogOut) { logout(); break }
+                    Needs.retryPending(ctx)
+                }
+                if (selected != Tabs.NEEDS && selected != Tabs.CHATS) runCatching {
+                    val d = withContext(kotlinx.coroutines.Dispatchers.IO) { Api.get(ctx, "/api/claude") }
+                    val l = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Api.get(ctx, "/api/sessions") }.getOrNull() }
+                    LegacyNeeds.count = LegacyNeeds.countOf(d, l)
+                }
+            }
+        }
+        onPauseOrDispose { on = false; job.cancel() }
+    }
+    // First answer of a cold start: if something waits and the user has not chosen a tab, land on Needs.
+    LaunchedEffect(snap != null) { if (snap != null && !userChose && badge > 0) { selected = Tabs.NEEDS; userChose = true } }
+    LaunchedEffect(selected) { prefs(ctx).edit().putInt("last_tab", selected).apply() }
+    LaunchedEffect(badge) { prefs(ctx).edit().putInt("last_needs", badge).apply() }
 
     Scaffold(
         containerColor = Mc.Bg,
         bottomBar = {
-            if (loggedIn && !settings && !recordClass) NavigationBar(containerColor = Mc.Nav) {
+            if (loggedIn && !recordClass) NavigationBar(containerColor = Mc.Nav) {
                 tabs.forEachIndexed { i, tab ->
+                    val count = when (i) { Tabs.NEEDS -> badge; Tabs.BOARD -> TodoCount.open; else -> 0 }
                     NavigationBarItem(
                         selected = i == selected,
-                        onClick = { selected = i },
+                        onClick = { selected = i; userChose = true },
                         icon = {
-                            if (i == TODO_TAB && TodoCount.open > 0) BadgedBox(badge = { Badge { Text("${TodoCount.open}") } }) { Icon(tab.icon, contentDescription = null) }
+                            if (count > 0) BadgedBox(badge = { Badge { Text("$count") } }) { Icon(tab.icon, contentDescription = null) }
                             else Icon(tab.icon, contentDescription = null)
                         },
-                        label = { Text(tab.title) },
+                        label = { Text(tab.title, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.semantics { if (count > 0) contentDescription = "${tab.title}, $count waiting" },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Mc.Accent, selectedTextColor = Mc.Accent,
                             indicatorColor = Mc.NavSelected,
@@ -167,47 +247,24 @@ private fun App(onLoggedIn: () -> Unit) {
         },
     ) { inner ->
         Column(Modifier.padding(inner)) {
-            if (loggedIn && !settings && Updater.updateAvailable) {
-                Text("Update ${Updater.latest?.name} available · tap to install", color = Color(0xFF04121C), fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Mc.Warn).clickable { settings = true }
-                        .padding(horizontal = 16.dp, vertical = 10.dp))
+            if (loggedIn && Updater.updateAvailable && !(selected == Tabs.MORE && moreSeg == MORE_SETTINGS)) {
+                Text("Update ${Updater.latest?.name} available · tap to install", color = Mc.OnAccent, fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Mc.Warn).clickable { openSettings() }
+                        .padding(horizontal = 16.dp, vertical = 12.dp))
             }
             val m = Modifier.weight(1f)
             when {
                 !loggedIn -> LoginScreen(onDone = { loggedIn = true; onLoggedIn() }, modifier = m)
-                settings -> SettingsScreen(onBack = { settings = false }, onLoggedOut = logout, modifier = m)
                 recordClass -> RecordClassScreen(onBack = { recordClass = false }, modifier = m)
-                selected == 0 -> HomeScreen(onSettings = { settings = true }, onLoggedOut = logout, modifier = m, onOpenTodos = { selected = TODO_TAB },
-                    onOpenRecord = { recordClass = true },
-                    sleepAsk = MainActivity.wantSleep.value, onSleepAsked = { MainActivity.wantSleep.value = false })
-                selected == 1 -> ClaudeScreen(onSettings = { settings = true }, onLoggedOut = logout, modifier = m)
-                selected == 2 -> DocsScreen(onSettings = { settings = true }, onLoggedOut = logout, modifier = m)
-                selected == TODO_TAB -> TodoScreen(onSettings = { settings = true }, onLoggedOut = logout, modifier = m)
-                else -> SystemScreen(onSettings = { settings = true }, onLoggedOut = logout, modifier = m)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlaceholderTab(tab: Tab, modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column {
-            Text("MISSION CONTROL", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.12.em)
-            Text(tab.title, color = Mc.Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Surface(
-            color = Mc.Card,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, Mc.Border),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text("COMING IN STAGE ${tab.stage}", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.08.em)
-                Text("This tab is an empty shell for now.", color = Mc.Text, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                selected == Tabs.OVERVIEW -> HomeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
+                    onOpenTodos = { selected = Tabs.BOARD; boardSeg = Tabs.BOARD_TODO }, onOpenRecord = { recordClass = true },
+                    sleepAsk = MainActivity.wantSleep.value, onSleepAsked = { MainActivity.wantSleep.value = false },
+                    section = HomeSection.Overview, onOpenNeeds = { selected = Tabs.NEEDS; userChose = true })
+                selected == Tabs.NEEDS -> NeedsScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m)
+                selected == Tabs.CHATS -> ClaudeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m, section = ClaudeSection.Chats)
+                selected == Tabs.BOARD -> BoardScreen(seg = boardSeg, onSeg = { boardSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
+                selected == Tabs.SYSTEMS -> SystemsScreen(seg = sysSeg, onSeg = { sysSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
+                else -> MoreScreen(seg = moreSeg, onSeg = { moreSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
             }
         }
     }

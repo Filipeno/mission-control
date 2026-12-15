@@ -93,7 +93,7 @@ class ShareActivity : FragmentActivity() {
             Text("SHARE TO CLAUDE", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, maxLines = 10, modifier = Modifier.fillMaxWidth())
             Button(enabled = !busy && text.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C)), onClick = {
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent), onClick = {
                     // Close at once; the idea is posted in the background and a toast reports a failure.
                     val app = applicationContext
                     val idea = text.trim()
@@ -167,13 +167,13 @@ class ShareActivity : FragmentActivity() {
             if (data == null) Text("Loading subjects\u2026", color = Mc.Muted, fontSize = 13.sp)
             subjects.forEach { sj ->
                 val sel = sj == subject
-                Text(sj, color = if (sel) Color(0xFF04121C) else Mc.Text, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Text(sj, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .background(if (sel) Mc.Accent else Mc.Card).clickable(enabled = !busy) { subject = sj }.padding(14.dp))
             }
             OutlinedTextField(value = note, onValueChange = { if (it.length <= 400) note = it }, label = { Text("Note (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             Text("Your main session starts a Czech homework session in that subject folder. The PC must be awake and unlocked.", color = Mc.Muted, fontSize = 13.sp)
             Button(enabled = !busy && subject.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C)), onClick = {
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent), onClick = {
                     busy = true
                     val n = note.trim(); val sj = subject
                     scope.launch {
@@ -237,7 +237,7 @@ class ShareActivity : FragmentActivity() {
                     val sel = sj == subject
                     Text(
                         sj,
-                        color = if (sel) Color(0xFF04121C) else Mc.Text,
+                        color = if (sel) Mc.OnAccent else Mc.Text,
                         fontSize = 15.sp,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(if (sel) Mc.Accent else Mc.Card)
@@ -258,7 +258,7 @@ class ShareActivity : FragmentActivity() {
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C)),
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                 onClick = {
                     busy = true
                     val sj = subject.trim()

@@ -74,11 +74,14 @@ private fun netLabel(c: Context, reachable: Boolean): Pair<String, Boolean> {
     }
 }
 
+/** The old Home tab is split: a quick look (Overview tab) and the devices (Systems tab, Devices segment). */
+enum class HomeSection { Overview, Devices }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                sleepAsk: Boolean = false, onSleepAsked: () -> Unit = {}, onOpenTodos: () -> Unit = {},
-               onOpenRecord: () -> Unit = {}) {
+               onOpenRecord: () -> Unit = {}, section: HomeSection = HomeSection.Overview, onOpenNeeds: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -153,27 +156,36 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f)) { Header("Home") }
+                Box(Modifier.weight(1f)) { Header(if (section == HomeSection.Overview) "Overview" else "Devices") }
                 val (net, good) = netLabel(ctx, error == null && data != null)
                 Text(
                     net, color = if (good) Mc.Good else Mc.Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50))
-                        .background(if (good) Mc.GoodBg else Color(0xFF2A1215)).padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(if (good) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
                 )
-                IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) {
+                IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp).size(48.dp)) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
                 }
             }
             error?.let {
                 McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) }
             }
-            RecordClassCard(onOpen = onOpenRecord)
+            if (section == HomeSection.Overview) {
+                NeedsStrip(onOpenNeeds)
+                RecordClassCard(onOpen = onOpenRecord)
+            }
             val d = data
             if (d == null) {
                 if (error == null) SkeletonCards()
                 return@Column
             }
             PcCard(d, busy || pcPending != null, pcPending, onWake = { act("/api/pc/wake", ok = "Wake sent", pending = "wake") }, onSleep = { sleepDialog = true })
+            if (section == HomeSection.Overview) {
+                WaitingCard(d.getJSONObject("claude"))
+                TodoCard(TodoCount.open, onOpenTodos)
+                Recent(d.optJSONArray("recent"))
+                return@Column
+            }
             d.optJSONObject("hosts")?.optJSONObject("laptop")?.let { lap ->
                 HostCard(lap, busy, onWake = { act("/api/hosts/laptop/wake", ok = "Wake sent (not confirmed until the laptop answers)") },
                     onChanged = { scope.launch { delay(600); load(force = true) } })
@@ -197,9 +209,6 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 }
                 PiTile(d.getJSONObject("pi"), Modifier.weight(1f))
             }
-            WaitingCard(d.getJSONObject("claude"))
-            TodoCard(TodoCount.open, onOpenTodos)
-            Recent(d.optJSONArray("recent"))
         }
     }
 
@@ -235,7 +244,7 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onWake, enabled = !busy && !online,
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C),
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                     disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(52.dp),
             ) {

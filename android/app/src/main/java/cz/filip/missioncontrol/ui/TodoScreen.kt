@@ -338,7 +338,7 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
                 send("/api/todos/$id/result", JSONObject().put("status", "done").put("note", note ?: ""))
                 onClosed("done")
             }, shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C)),
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                 modifier = Modifier.weight(1f).height(54.dp)) { Text("Done", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
     }

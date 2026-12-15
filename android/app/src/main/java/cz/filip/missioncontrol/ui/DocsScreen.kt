@@ -166,7 +166,7 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                         Text("${c.optInt("done")} of ${c.optInt("total")} done", color = Mc.Text, fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         if (c.optInt("failed") > 0) Text("${c.optInt("failed")} failed", color = Mc.Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF2A2210)).padding(horizontal = 10.dp, vertical = 5.dp))
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.WarnBg).padding(horizontal = 10.dp, vertical = 5.dp))
                         else if (!c.isNull("finished_at")) Text("finished", color = Mc.Good, fontSize = 13.sp)
                     }
                     Progress(c.optInt("done"), c.optInt("total"))
@@ -180,7 +180,7 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             val plans = l.optJSONArray("plans").objs()
             if (plans.isEmpty()) Text("No plans yet. Every plan Claude writes in plan mode shows up here.", color = Mc.Muted, fontSize = 14.sp)
             plans.forEach { p ->
-                McCard(onClick = { open = p.getString("slug") }, modifier = if (p.optBoolean("waiting")) Modifier.border(1.dp, Color(0xFF5A4115), RoundedCornerShape(18.dp)) else Modifier) {
+                McCard(onClick = { open = p.getString("slug") }, modifier = if (p.optBoolean("waiting")) Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp)) else Modifier) {
                     if (p.optBoolean("waiting")) Label("Waiting for your decision", Mc.Warn)
                     Text(p.optString("title"), color = Mc.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp))
@@ -367,7 +367,7 @@ private fun Checklist(slug: String, doc: JSONObject, post: (String, JSONObject, 
             finishing = true
             post("/finish", JSONObject(), "Sent to Claude", null).invokeOnCompletion { finishing = false }
         }, shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C)),
+            colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
             modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).height(52.dp)) { Text("Finish and send to Claude", fontSize = 16.sp) }
     }
 
@@ -418,8 +418,8 @@ private fun ItemRow(id: Int, text: String, it: JSONObject, nComments: Int, setSt
             Text(text, color = Mc.Text, fontSize = 16.sp, modifier = Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            for ((s, label, fg, bg) in listOf(Quad("pass", "Pass", Mc.Good, Color(0xFF0F2A1F)), Quad("fail", "Fail", Mc.Bad, Color(0xFF2A1215)),
-                Quad("skip", "Skip", Mc.Text, Color(0xFF232B38)))) {
+            for ((s, label, fg, bg) in listOf(Quad("pass", "Pass", Mc.Good, Mc.GoodBg), Quad("fail", "Fail", Mc.Bad, Mc.BadBg),
+                Quad("skip", "Skip", Mc.Text, Mc.Chip))) {
                 val on = status == s
                 OutlinedButton(onClick = { setStatus(s); if (s == "fail" && !on) noteOpen = true }, modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (on) fg else Mc.Border),

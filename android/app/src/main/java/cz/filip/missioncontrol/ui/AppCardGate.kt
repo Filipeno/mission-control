@@ -41,16 +41,18 @@ fun toolShort(tool: String) = tool.replace(Regex("^mcp__.+?__"), "")
 
 /**
  * One of the Claude desktop app's own approval cards (stage 11a-1): tool, session, the full input (scrollable),
- * the PC screenshot taken when the card appeared, and Allow (fingerprint) / Deny (one tap). Never "Always allow".
+ * the PC screenshot taken when the card appeared, and Allow once (fingerprint) / Deny (one tap) at opposite ends. When the Pi says
+ * [can_always] (not for question/plan tools, only with a known folder) a lone "Always for this folder" button below remembers the
+ * tool + folder until the rule is removed (Systems > Always-allow); it needs the H fingerprint every time. Same rule shape as chats.
  * Once answered, it shows what the PC did: sent, waiting for unlock, clicked, or refused with the reason.
  */
 @Composable
-internal fun AppCardGate(g: JSONObject, busy: Boolean, onAllow: () -> Unit, onDeny: () -> Unit) {
+internal fun AppCardGate(g: JSONObject, busy: Boolean, onAllow: () -> Unit, onDeny: () -> Unit, onAlways: () -> Unit = {}) {
     val ctx = LocalContext.current
     val inp = g.optJSONObject("input") ?: JSONObject()
     val tool = g.optString("tool")
     val gid = g.optString("id")
-    McCard(modifier = Modifier.border(1.dp, Color(0xFF5A4115), RoundedCornerShape(18.dp))) {
+    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
         Label("Claude app card · ${toolShort(tool)}", Mc.Warn)
         Text(g.optString("card_title").ifBlank { g.optString("session") }, color = Mc.Muted, fontSize = 13.sp)
         if (tool == "mcp__ccd_session__start_session") {
@@ -84,9 +86,18 @@ internal fun AppCardGate(g: JSONObject, busy: Boolean, onAllow: () -> Unit, onDe
             return@McCard
         }
         if (busy) Text("Waiting for fingerprint…", color = Mc.Muted, fontSize = 14.sp)
-        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryButton("Allow once", Modifier.weight(1.5f), onClick = onAllow)
-            DarkBtn("Deny", Modifier.weight(1f), outlined = true, onClick = onDeny)
+        else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                DarkBtn("Deny", Modifier.weight(1f), outlined = true, onClick = onDeny)
+                Spacer(Modifier.weight(0.12f))
+                PrimaryButton("Allow once", Modifier.weight(1f), onClick = onAllow)
+            }
+            if (g.optBoolean("can_always")) {
+                Spacer(Modifier.height(12.dp))
+                DarkBtn("Always for this folder", Modifier.fillMaxWidth(), onClick = onAlways)
+                Text("${toolShort(tool)} in ${g.optString("cwd")}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
+                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            }
         }
         Text("The PC clicks the card for you. If it is locked, the answer waits for unlock (up to 8 h).", color = Mc.Muted, fontSize = 13.sp,
             modifier = Modifier.padding(top = 6.dp))

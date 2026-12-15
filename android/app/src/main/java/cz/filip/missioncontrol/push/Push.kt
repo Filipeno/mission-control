@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import cz.filip.missioncontrol.MainActivity
+import cz.filip.missioncontrol.Tabs
 import cz.filip.missioncontrol.R
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.Store
@@ -37,6 +38,9 @@ object Notifs {
 
     private fun idFor(group: String) = group.hashCode() and 0x7fffffff
 
+    /** Takes a notification away by its group (a Needs card answered elsewhere: "needs:<id>"). */
+    fun cancelGroup(c: Context, group: String) = c.getSystemService(NotificationManager::class.java).cancel(idFor(group))
+
     fun show(c: Context, m: JSONObject) {
         createChannels(c)
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -54,15 +58,24 @@ object Notifs {
                 .apply {
                     if (sid.isNotBlank()) putExtra(MainActivity.EXTRA_SESSION, sid)
                     m.optString("doc").takeIf { it.isNotBlank() }?.let { putExtra(MainActivity.EXTRA_DOC, it) }
-                    val tab = m.optInt("tab", -1)
-                    if (tab >= 0) putExtra(cz.filip.missioncontrol.widget.McWidget.EXTRA_TAB, tab)
+                    // mc-pi still sends the pre-regroup tab number; Tabs.fromPi names the new tab (and Board/Systems segment).
+                    val dest = Tabs.fromPi(m.optInt("tab", -1))
+                    if (m.optBoolean("needs")) {
+                        // A Needs approval/question: open the Needs tab on that card.
+                        putExtra(cz.filip.missioncontrol.widget.McWidget.EXTRA_TAB, cz.filip.missioncontrol.data.Needs.NEEDS_TAB)
+                        m.optString("needs_id").takeIf { it.isNotBlank() }?.let { putExtra(cz.filip.missioncontrol.data.Needs.EXTRA_NEEDS_ID, it) }
+                    } else if (dest != null) {
+                        putExtra(cz.filip.missioncontrol.widget.McWidget.EXTRA_TAB, dest.tab)
+                        if (dest.board >= 0) putExtra(MainActivity.EXTRA_BOARD, dest.board)
+                        if (dest.systems >= 0) putExtra(MainActivity.EXTRA_SYSTEMS, dest.systems)
+                    }
                 },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val body = m.optString("body")
         val b = android.app.Notification.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_stat_mc)
-            .setColor(0xFF4CC2FF.toInt())
+            .setColor(c.getColor(R.color.mc_notif))
             .setContentTitle(m.optString("title"))
             .setContentText(body.lineSequence().firstOrNull() ?: "")
             .setStyle(android.app.Notification.BigTextStyle().bigText(body))

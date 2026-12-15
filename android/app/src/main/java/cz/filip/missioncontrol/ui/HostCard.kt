@@ -117,7 +117,7 @@ fun HostCard(h: JSONObject, busy: Boolean, onWake: () -> Unit, onChanged: () -> 
         Spacer(Modifier.height(12.dp))
         Button(
             onClick = onWake, enabled = !busy && !online && state != "waking" && h.optBoolean("wake_configured", true),
-            colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Color(0xFF04121C),
+            colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                 disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
             shape = RoundedCornerShape(14.dp), modifier = Modifier.height(48.dp),
         ) {

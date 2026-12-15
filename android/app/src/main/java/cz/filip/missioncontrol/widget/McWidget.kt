@@ -37,6 +37,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import cz.filip.missioncontrol.MainActivity
+import cz.filip.missioncontrol.Tabs
 import cz.filip.missioncontrol.R
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.Store
@@ -50,13 +51,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val cText = ColorProvider(Color(0xFFE6EAF2))
-private val cMuted = ColorProvider(Color(0xFF9AA4B5))
-private val cAccent = ColorProvider(Color(0xFF4CC2FF))
-private val cWarn = ColorProvider(Color(0xFFFFB547))
-private val cBad = ColorProvider(Color(0xFFFF6B6B))
-private val cGood = ColorProvider(Color(0xFF4ADE9A))
-private val cOnAccent = ColorProvider(Color(0xFF04121C))
+private val cText = ColorProvider(R.color.mc_text)
+private val cMuted = ColorProvider(R.color.mc_muted)
+private val cAccent = ColorProvider(R.color.mc_accent)
+private val cWarn = ColorProvider(R.color.mc_warn)
+private val cBad = ColorProvider(R.color.mc_bad)
+private val cGood = ColorProvider(R.color.mc_good)
+private val cOnAccent = ColorProvider(R.color.mc_on_accent)
 
 /** What the widget shows; cached on the phone so it still has numbers when the Pi is out of reach. */
 data class WidgetState(val json: JSONObject?, val fetchedAt: Long, val fresh: Boolean, val loggedIn: Boolean, val waking: Boolean = false)
@@ -109,7 +110,8 @@ class McWidget : GlanceAppWidget() {
     private fun open(c: Context, tab: Int, sleep: Boolean = false) = actionStartActivity(
         Intent(c, MainActivity::class.java).setAction("mc.open.$tab.$sleep")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_TAB, tab).putExtra(EXTRA_SLEEP, sleep),
+            .putExtra(EXTRA_TAB, tab).putExtra(EXTRA_SLEEP, sleep)
+            .also { if (tab == Tabs.BOARD) it.putExtra(MainActivity.EXTRA_BOARD, Tabs.BOARD_DOCS) },
     )
 
     @Composable
@@ -129,7 +131,7 @@ class McWidget : GlanceAppWidget() {
                 Text(
                     if (!st.loggedIn) "Open the app and log in" else "Pi not reachable",
                     style = TextStyle(color = cMuted, fontSize = 14.sp),
-                    modifier = GlanceModifier.padding(top = 6.dp).clickable(open(c, 0)),
+                    modifier = GlanceModifier.padding(top = 6.dp).clickable(open(c, Tabs.OVERVIEW)),
                 )
                 return@Column
             }
@@ -144,7 +146,7 @@ class McWidget : GlanceAppWidget() {
                 Spacer(GlanceModifier.height(6.dp))
             }
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(GlanceModifier.defaultWeight().clickable(open(c, 0))) {
+                Column(GlanceModifier.defaultWeight().clickable(open(c, Tabs.OVERVIEW))) {
                     Text("PC", style = TextStyle(color = cMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold))
                     Text(
                         if (online) "Awake" else if (st.waking) "Waking…" else "Asleep",
@@ -154,7 +156,7 @@ class McWidget : GlanceAppWidget() {
                 Box(
                     GlanceModifier.background(ImageProvider(if (online) R.drawable.w_btn_dark else R.drawable.w_btn_accent))
                         .padding(horizontal = if (large) 16.dp else 12.dp, vertical = 10.dp)
-                        .clickable(if (online) open(c, 0, sleep = true) else actionRunCallback<WakeAction>()),
+                        .clickable(if (online) open(c, Tabs.OVERVIEW, sleep = true) else actionRunCallback<WakeAction>()),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -168,12 +170,12 @@ class McWidget : GlanceAppWidget() {
                 Row(GlanceModifier.fillMaxWidth()) {
                     Tile(
                         c, "CLAUDE", "${cl?.optInt("working") ?: 0} working", "${cl?.optInt("waiting") ?: 0} need you",
-                        cText, tab = 1, mod = GlanceModifier.defaultWeight(),
+                        cText, tab = Tabs.CHATS, mod = GlanceModifier.defaultWeight(),
                     )
                     Spacer(GlanceModifier.width(8.dp))
                     Tile(
                         c, "APPROVALS", "$approvals", if (approvals > 0) "tap to answer" else "none waiting",
-                        if (approvals > 0) cWarn else cMuted, tab = 1, mod = GlanceModifier.defaultWeight(),
+                        if (approvals > 0) cWarn else cMuted, tab = Tabs.NEEDS, mod = GlanceModifier.defaultWeight(),
                     )
                     Spacer(GlanceModifier.width(8.dp))
                     val sub = check?.let {
@@ -183,13 +185,13 @@ class McWidget : GlanceAppWidget() {
                         ?: "no open list"
                     Tile(
                         c, "CHECKLIST", check?.let { "${it.optInt("done")}/${it.optInt("total")}" } ?: "-", sub,
-                        if (check != null && check.optInt("failed") > 0) cBad else cText, tab = 2, mod = GlanceModifier.defaultWeight(),
+                        if (check != null && check.optInt("failed") > 0) cBad else cText, tab = Tabs.BOARD, mod = GlanceModifier.defaultWeight(),
                     )
                 }
             } else {
                 Tile(
-                    c, "APPROVALS", "$approvals", if (approvals > 0) "Open Claude tab" else "none waiting",
-                    if (approvals > 0) cWarn else cMuted, tab = 1, mod = GlanceModifier.fillMaxWidth(),
+                    c, "APPROVALS", "$approvals", if (approvals > 0) "Open Needs tab" else "none waiting",
+                    if (approvals > 0) cWarn else cMuted, tab = Tabs.NEEDS, mod = GlanceModifier.fillMaxWidth(),
                 )
             }
         }
