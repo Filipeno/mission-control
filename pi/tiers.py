@@ -151,5 +151,62 @@ def _risky(text: str) -> bool:
     return bool(destructive(text) or WORDS.search(text or ""))
 
 
+# ---- mc-desk Needs (needs_hub.py): approvals + AskUserQuestion cards answered from the phone ----
+# "Always allow" (a rule: tool + folder, until revoked) is never offered for these; it is also H whatever the tool.
+NEVER_ALWAYS = ("AskUserQuestion", "ExitPlanMode")
+
+
+def always_refused(tool) -> bool:
+    return str(tool or "") in NEVER_ALWAYS
+
+
+def _item_gate(item: dict) -> dict:
+    """An mc-desk approval item as a gate dict for allow_tier. Its "input" is clipped JSON text: unreadable = truncated = H."""
+    raw, inp, trunc = item.get("input"), {}, False
+    if isinstance(raw, dict):
+        inp = raw
+    elif isinstance(raw, str) and raw.strip():
+        try:
+            v = json.loads(raw)
+            inp = v if isinstance(v, dict) else {}
+            trunc = not isinstance(v, dict)
+        except ValueError:
+            trunc = True
+    return {"kind": "permission", "tool": str(item.get("tool") or ""), "input": inp, "truncated": trunc}
+
+
+def needs_tier(item: dict, action: str, always: bool = False, text: str = "", answers=None, other=None) -> str:
+    """Fingerprint tier of one Needs answer. [item] is the item re-read from a fresh hub_needs (never app-sent data).
+    allow: as a phone-gate allow (shell command / routine tool M, MCP or unknown H, ExitPlanMode M); always: H;
+    deny 0 (with text M); question option picks and skip 0, free text (other) M; rule remove M."""
+    if always:
+        return "H"
+    if action == "allow":
+        return allow_tier(_item_gate(item))
+    if action == "deny":
+        return "M" if str(text or "").strip() else "0"
+    if action == "skip":
+        return "0"
+    if action == "remove":
+        return "M"
+    if action == "answer":
+        if any(str(v or "").strip() for v in (other or {}).values()):
+            return "M"
+        labels = {}
+        for q in item.get("questions") or []:
+            if isinstance(q, dict):
+                labels[str(q.get("question", ""))] = {str((o or {}).get("label", "")) for o in q.get("options") or []
+                                                      if isinstance(o, dict)}
+        if not isinstance(answers, dict) or not answers:
+            return "M"
+        for question, a in answers.items():
+            offered = labels.get(str(question))
+            picks = a if isinstance(a, list) else [a]
+            if not offered or not all(str(p) in offered for p in picks):
+                return "M"
+        return "0"
+    return "H"
+
+
 def new_session_tier(permission: str) -> str:
     return "M" if permission == "default" else "H"

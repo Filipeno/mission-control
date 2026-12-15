@@ -110,6 +110,40 @@ class Classifier(unittest.TestCase):
             self.assertEqual(tiers.new_session_tier(m), "H")
 
 
+class NeedsTiers(unittest.TestCase):
+    """mc-desk Needs answers (tiers.needs_tier): item = fresh hub_needs row."""
+    def item(self, tool="Bash", inp='{"command":"ls"}'):
+        return {"tool": tool, "input": inp}
+
+    def test_table(self):
+        q = {"questions": [{"question": "C?", "options": [{"label": "Red"}, {"label": "Blue"}]}]}
+        rows = [
+            (self.item(), "allow", False, "", None, None, "M"),
+            (self.item(inp='{"command":"git push"}'), "allow", False, "", None, None, "H"),
+            (self.item("mcp__x__y", "{}"), "allow", False, "", None, None, "H"),
+            (self.item("Bash", "{clipped"), "allow", False, "", None, None, "H"),
+            (self.item("ExitPlanMode", '{"plan":"x"}'), "allow", False, "", None, None, "M"),
+            (self.item(), "allow", True, "", None, None, "H"),                      # Always is H ...
+            (self.item("Read", "{}"), "allow", True, "", None, None, "H"),          # ... even for a routine tool
+            (self.item(), "deny", False, "", None, None, "0"),
+            (self.item(), "deny", False, "no thanks", None, None, "M"),
+            (q, "answer", False, "", {"C?": "Red"}, {}, "0"),
+            (q, "answer", False, "", {"C?": ["Red", "Blue"]}, {}, "0"),
+            (q, "answer", False, "", {"C?": "Green"}, {}, "M"),
+            (q, "answer", False, "", {}, {"C?": "my own"}, "M"),
+            (q, "skip", False, "", None, None, "0"),
+            ({}, "remove", False, "", None, None, "M"),
+        ]
+        for item, action, always, text, answers, other, want in rows:
+            self.assertEqual(tiers.needs_tier(item, action, always, text, answers, other), want, (action, always, text))
+
+    def test_always_refusals(self):
+        self.assertTrue(tiers.always_refused("AskUserQuestion"))
+        self.assertTrue(tiers.always_refused("ExitPlanMode"))
+        self.assertFalse(tiers.always_refused("Bash"))
+        self.assertFalse(tiers.always_refused(None))
+
+
 class Keys(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
