@@ -838,6 +838,62 @@ class DesktopGates(unittest.TestCase):
         self.assertEqual([e["kind"] for e in self.events if e["kind"] == "claude-auto"], [])
         self.assertEqual(len([e for e in self.events if e["kind"] == "claude-gate"]), 1 + len(others))
 
+    def make_rule(self, tool="Bash", cwd="D:\\proj"):
+        g = self.gate(tool=tool, cwd=cwd, inp={"command": "ls"} if tool == "Bash" else {"file_path": "a"})
+        self.snap(g)
+        self.hub.answer_gate(TH, g["id"], self.sign_gate(g["id"]))
+        return len(self.queued())
+
+    def test_app_card_shell_without_real_input_still_asks(self):
+        self.make_rule()
+        base = {"kind": "appcard", "tool": "Bash", "cwd": "D:\\proj", "answerable": True, "card_title": "Run",
+                "session_id": self.SID, "created": time.time()}
+        self.hub.rules.add("Bash", "D:\\proj", "phone", "appcard")
+        cards = [dict(base, id="ac-a0000000-aaaa-bbbb-cccc-0123456789ab", input={}),
+                 dict(base, id="ac-a1000000-aaaa-bbbb-cccc-0123456789ab", input={"command": "ls"}, input_found=False),
+                 dict(base, id="ac-a2000000-aaaa-bbbb-cccc-0123456789ab", input={"command": "ls"}, input_found=True, truncated=True),
+                 dict(base, id="ac-a3000000-aaaa-bbbb-cccc-0123456789ab", input={"command": "git push origin main"}, input_found=True),
+                 dict(base, id="ac-a4000000-aaaa-bbbb-cccc-0123456789ab", tool="mcp__ccd_session__set_session_permission_mode",
+                      input={"permission_mode": "bypassPermissions"}, input_found=True),
+                 dict(base, id="ac-a5000000-aaaa-bbbb-cccc-0123456789ab", tool="mcp__ccd_session__start_session", input={}, input_found=False)]
+        self.hub.rules.add("mcp__ccd_session__set_session_permission_mode", "D:\\proj", "phone", "appcard")
+        self.hub.rules.add("mcp__ccd_session__start_session", "D:\\proj", "phone", "appcard")
+        n = len(self.queued())
+        self.snap(*cards)
+        self.assertEqual(len(self.queued()), n)
+        ok = dict(base, id="ac-a6000000-aaaa-bbbb-cccc-0123456789ab", input={"command": "ls"}, input_found=True)
+        self.snap(*cards, ok)
+        self.assertEqual(self.queued()[-1]["id"], ok["id"])                            # real, routine input: auto-allowed
+
+    def test_path_tools_auto_allow_only_inside_the_rule_folder(self):
+        self.make_rule("Edit")
+        n = len(self.queued())
+        outside = [self.gate(tool="Edit", inp={"file_path": p}) for p in
+                   ("D:\\other\\a.txt", "D:\\proj\\..\\other\\a.txt", "D:\\proj2\\a.txt", "../a.txt", "C:\\proj\\a.txt", "")]
+        outside.append(self.gate(tool="Edit", inp={"file_path": 5}))
+        self.snap(*outside)
+        self.assertEqual(len(self.queued()), n)
+        inside = [self.gate(tool="Edit", inp={"file_path": p}) for p in ("D:/PROJ/sub/a.txt", "d:\\proj\\a.txt", "sub\\a.txt")]
+        self.snap(*outside, *inside)
+        self.assertEqual(len(self.queued()), n + 3)
+
+    def test_long_cwd_never_creates_or_matches_a_rule(self):
+        long_cwd = "D:\\" + "a" * 250
+        g = self.gate(cwd=long_cwd)
+        self.snap(g)
+        v = self.hub.list_view()["gates"][0]
+        self.assertFalse(v["can_always"])
+        with self.assertRaises(ValueError):
+            self.hub.answer_gate(TH, g["id"], self.sign_gate(g["id"]))
+        self.assertEqual(self.hub.rules.list(), [])
+        # a rule for the cut-off folder must not match the long one either
+        cut = long_cwd[:200]
+        self.hub.rules.add("Bash", cut, "phone", "permission")
+        n = len(self.queued())
+        self.snap(g, self.gate(cwd=long_cwd))
+        self.assertEqual(len(self.queued()), n)
+        self.assertTrue(self.hub.rules.match("Bash", cut, "permission"))
+
     def test_always_refused_for_question_tools_and_wrong_requests(self):
         q = self.gate(tool="AskUserQuestion", inp={"questions": []}, kind="question")
         p = self.gate(tool="ExitPlanMode", inp={"plan": "x"}, kind="plan")
@@ -876,8 +932,8 @@ class DesktopGates(unittest.TestCase):
 
     def test_app_cards(self):
         gid = "ac-0f0f0f0f-aaaa-bbbb-cccc-0123456789ab"
-        c1 = {"id": gid, "kind": "appcard", "tool": "Bash", "input": {}, "cwd": "D:\\proj", "answerable": True,
-              "card_title": "Run command", "session_id": self.SID, "created": time.time()}
+        c1 = {"id": gid, "kind": "appcard", "tool": "Bash", "input": {"command": "ls"}, "input_found": True, "cwd": "D:\\proj",
+              "answerable": True, "card_title": "Run command", "session_id": self.SID, "created": time.time()}
         self.snap(c1)
         r = self.hub.answer_gate(TH, gid, self.sign_gate(gid))
         self.assertEqual(r["rule"]["tool"], "Bash")

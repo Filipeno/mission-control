@@ -17,6 +17,8 @@ Tiers (tiers.py, fingerprint option C): each gate carries "tier" = what its Allo
 "H" every-time key). Deny is 0, option picks 0, free text / messages / starts M, auto-approve change and app-card Allow H.
 """
 import json
+import ntpath
+import posixpath
 import re
 import secrets
 import threading
@@ -412,7 +414,8 @@ class SessionsHub:
     @staticmethod
     def _can_always(g: dict) -> bool:
         return g.get("kind") in ("permission", "appcard") and bool(g.get("tool")) and not tiers.always_refused(g.get("tool")) \
-            and not g.get("truncated") and bool(g.get("cwd")) and (g.get("kind") != "appcard" or bool(g.get("answerable")))
+            and not g.get("truncated") and bool(g.get("cwd")) and not g.get("cwd_truncated") \
+            and (g.get("kind") != "appcard" or bool(g.get("answerable")))
 
     def _make_rule(self, g: dict) -> dict:
         r = self.rules.add(g["tool"], g.get("cwd", ""), "phone", g["kind"])
@@ -420,14 +423,30 @@ class SessionsHub:
         return r
 
     def _auto_rule(self, g: dict):
-        """The desktop rule that auto-allows this new gate, or None. A shell command that is destructive (tier H) or a
-        session start in a non-default mode still asks: a rule covers routine use of the tool, not everything."""
+        """The desktop rule that auto-allows this new gate, or None (then the gate asks). A rule is tool + the session's own
+        folder: it covers routine use of the tool there, not everything.
+        - A shell command (SHELL_TOOLS) or a session start / mode change (MODE_TOOLS) is auto-allowed only when its real
+          input is known (an app card needs input_found), not truncated, and its per-input tier is not H. A shell rule
+          covers the session's cwd only, never a path the command mentions.
+        - A tool that takes a file path (file_path / path / notebook_path) is auto-allowed only when the normalised
+          target is inside the rule folder (no '..' escape)."""
         if not self._can_always(g):
             return None
-        if g["kind"] != "appcard" and (g["tool"] in tiers.SHELL_TOOLS or g["tool"] in tiers.MODE_TOOLS) \
-                and tiers.allow_tier(g) == "H":
+        tool, inp = g["tool"], (g.get("input") if isinstance(g.get("input"), dict) else {})
+        is_card = g["kind"] == "appcard"
+        if tool in tiers.SHELL_TOOLS or tool in tiers.MODE_TOOLS:
+            if is_card and (not g.get("input_found") or not inp):
+                return None
+            probe = dict(g, kind="permission", input=inp)           # an app card's own tier is always H: judge its input
+            if tool in tiers.SHELL_TOOLS and not str(inp.get("command") or "").strip():
+                return None
+            if tiers.allow_tier(probe) == "H":
+                return None
+        elif is_card and tool in PATH_TOOLS and not g.get("input_found"):
             return None
-        return self.rules.match(g["tool"], g.get("cwd", ""), g["kind"])   # same kind only: appcard vs session tool gate
+        if not _paths_inside(inp, g.get("cwd", "")):
+            return None
+        return self.rules.match(tool, g.get("cwd", ""), g["kind"])   # same kind only: appcard vs session tool gate
 
     def _auto_item(self, g: dict) -> dict:
         """The queue item for mc-pc that answers [g] with Allow (like answer_gate / _answer_card, without a signature)."""
@@ -459,6 +478,33 @@ class SessionsHub:
             del self.results[k]
 
 
+PATH_KEYS = ("file_path", "path", "notebook_path")
+PATH_TOOLS = {"Edit", "Write", "MultiEdit", "Read", "NotebookEdit"}
+
+
+def _paths_inside(inp: dict, cwd: str) -> bool:
+    """True when every path the input names (file_path / path / notebook_path) normalises to a place inside [cwd].
+    Windows paths compare case-insensitively; a relative path is taken relative to [cwd]; any '..' that escapes fails."""
+    win = bool(re.match(r"^(?:[A-Za-z]:|\\\\|//)", cwd)) or "\\" in cwd
+    mod = ntpath if win else posixpath
+    sep = "\\" if win else "/"
+    def norm(x):
+        x = x.replace("/", "\\") if win else x
+        n = mod.normpath(x)
+        return n.lower() if win else n
+    base = norm(cwd)
+    for k in PATH_KEYS:
+        if k not in inp:
+            continue
+        v = inp[k]
+        if not isinstance(v, str) or not v.strip():
+            return False
+        t = norm(v if mod.isabs(v.replace("/", "\\") if win else v) else mod.join(cwd.replace("/", "\\") if win else cwd, v))
+        if t != base and not t.startswith(base.rstrip(sep) + sep):
+            return False
+    return True
+
+
 def _s(v, n):
     return str(v or "")[:n]
 
@@ -477,7 +523,8 @@ def _clean_gate(g: dict) -> dict:
     raw = json.dumps(inp, ensure_ascii=False)
     return {"id": g["id"], "kind": _s(g.get("kind"), 12), "tool": _s(g.get("tool"), 80), "input": inp if len(raw) <= 40000 else {},
             "truncated": bool(g.get("truncated")) or len(raw) > 40000, "session_id": _s(g.get("session_id"), 40),
-            "cwd": _s(g.get("cwd"), 200), "agent": _s(g.get("agent"), 60), "created": float(g.get("created") or 0),
+            "cwd": _s(g.get("cwd"), 200), "cwd_truncated": len(str(g.get("cwd") or "")) > 200,
+            "agent": _s(g.get("agent"), 60), "created": float(g.get("created") or 0),
             "doc": _s(g.get("doc"), 70), "summary": _summary(_s(g.get("tool"), 80), inp), **_card_fields(g)}
 
 
@@ -492,7 +539,7 @@ def _card_fields(g: dict) -> dict:
 
 def _gate_brief(g: dict) -> dict:
     return {k: g[k] for k in ("id", "kind", "tool", "session_id", "session", "summary", "created", "doc", "card_title", "answerable", "tier",
-                                         "cwd", "truncated", "auto") if k in g}
+                                         "cwd", "truncated", "cwd_truncated", "auto") if k in g}
 
 
 def _summary(tool: str, inp: dict) -> str:
