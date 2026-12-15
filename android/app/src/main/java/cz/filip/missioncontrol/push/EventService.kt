@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.IBinder
 import cz.filip.missioncontrol.MainActivity
 import cz.filip.missioncontrol.R
+import cz.filip.missioncontrol.data.Needs
 import cz.filip.missioncontrol.data.Store
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -75,6 +76,8 @@ class EventService : Service() {
         if (worker == null) {
             running = true
             worker = Thread(::loop, "mc-events").apply { start() }
+            // Does this Pi offer Needs? And repeat any tap that was decided before the app was closed.
+            Thread { runCatching { if (Store.token(this) != null) { Needs.probeCapsBlocking(this); Needs.retryPendingBlocking(this) } } }.start()
             // The session widget shows working / waiting, which has no push event: redraw it every 15 s while one is on a home screen.
             Thread {
                 while (running) {
@@ -109,7 +112,8 @@ class EventService : Service() {
             for (base in bases) {
                 if (!running) break
                 val since = sp().getLong("since", -1)
-                val q = if (since < 0) "?wait=0" else "?since=$since&wait=$WAIT_S"
+                val nseq = sp().getLong("needs_seq", -1)
+                val q = (if (since < 0) "?wait=0" else "?since=$since&wait=$WAIT_S") + (if (nseq >= 0) "&needs_seq=$nseq" else "")
                 val local = base == Store.baseUrl(this)
                 var c: HttpURLConnection? = null
                 try {
@@ -130,6 +134,15 @@ class EventService : Service() {
                     }
                     if (events.length() > 0) { cz.filip.missioncontrol.widget.McWidget.refresh(this); cz.filip.missioncontrol.widget.SessionWidget.refresh(this) }
                     sp().edit().putLong("since", body.getLong("last")).apply()
+                    if (body.has("needs_seq") && !body.isNull("needs_seq")) {
+                        val ns = body.optLong("needs_seq", -1)
+                        if (ns >= 0 && ns != sp().getLong("needs_seq", -1)) {
+                            sp().edit().putLong("needs_seq", ns).apply()
+                            Needs.onNeedsSeq(ns)                 // the Needs screen refreshes; the badge data too
+                            Thread { runCatching { Needs.refreshBlocking(this) } }.start()
+                        }
+                    }
+                    if (Needs.client(this).pending.all().isNotEmpty()) Thread { runCatching { Needs.retryPendingBlocking(this) } }.start()
                     status(if (local) "Connected (home)" else "Connected (tunnel)")
                     Store.setPushStatus(this, if (local) "Connected at home" else "Connected through the tunnel")
                     preferRemote = !local

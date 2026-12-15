@@ -37,6 +37,9 @@ object Notifs {
 
     private fun idFor(group: String) = group.hashCode() and 0x7fffffff
 
+    /** Takes a notification away by its group (a Needs card answered elsewhere: "needs:<id>"). */
+    fun cancelGroup(c: Context, group: String) = c.getSystemService(NotificationManager::class.java).cancel(idFor(group))
+
     fun show(c: Context, m: JSONObject) {
         createChannels(c)
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -55,7 +58,11 @@ object Notifs {
                     if (sid.isNotBlank()) putExtra(MainActivity.EXTRA_SESSION, sid)
                     m.optString("doc").takeIf { it.isNotBlank() }?.let { putExtra(MainActivity.EXTRA_DOC, it) }
                     val tab = m.optInt("tab", -1)
-                    if (tab >= 0) putExtra(cz.filip.missioncontrol.widget.McWidget.EXTRA_TAB, tab)
+                    if (m.optBoolean("needs")) {
+                        // A Needs approval/question: open the Needs tab on that card.
+                        putExtra(cz.filip.missioncontrol.widget.McWidget.EXTRA_TAB, cz.filip.missioncontrol.data.Needs.NEEDS_TAB)
+                        m.optString("needs_id").takeIf { it.isNotBlank() }?.let { putExtra(cz.filip.missioncontrol.data.Needs.EXTRA_NEEDS_ID, it) }
+                    } else if (tab >= 0) putExtra(cz.filip.missioncontrol.widget.McWidget.EXTRA_TAB, tab)
                 },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
