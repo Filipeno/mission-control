@@ -134,6 +134,8 @@ def approval_tier(approval: dict, decision: str, option: str, text: str) -> str:
     if decision == "reject":
         return "M" if text else "0"
     if decision == "option":
+        if _risky(str(approval.get("title") or "") + " " + str(approval.get("text") or "")):
+            return "H"
         if text:
             return "M"
         return "H" if _risky(option) else "0"
