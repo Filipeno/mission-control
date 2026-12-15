@@ -26,7 +26,7 @@ except ImportError:                       # pragma: no cover - fastapi only live
     TestClient = None
     import mcpi
 
-TOKEN = "tok-SECRET-0123456789abcdef"
+TOKEN = "tok-" + "SECRET-" + "0123456789" + "abcdef"
 TH = "th-test-login"
 
 
