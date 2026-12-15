@@ -97,6 +97,13 @@ class Classifier(unittest.TestCase):
         self.assertEqual(tiers.approval_tier({"title": "Release v1.2 to GitHub?"}, "approve", "", ""), "H")
         self.assertEqual(tiers.approval_tier(a, "option", "Deploy now", ""), "H")
 
+    def test_approval_option_risky_title(self):
+        # a harmless option label on a risky approval must not skip the fingerprint
+        for title in ("Release v1.2 to GitHub?", "Deploy now?", "Delete old files?"):
+            self.assertEqual(tiers.approval_tier({"title": title}, "option", "Yes", ""), "H", title)
+        self.assertEqual(tiers.approval_tier({"title": "Pick a colour"}, "option", "Red", ""), "0")
+        self.assertEqual(tiers.approval_tier({"title": "Pick a colour"}, "option", "rm -rf /", ""), "H")
+
     def test_new_session_tier(self):
         self.assertEqual(tiers.new_session_tier("default"), "M")
         for m in ("acceptEdits", "auto", "bypassPermissions"):
