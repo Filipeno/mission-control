@@ -12,7 +12,7 @@ Signed strings:
   doc start      "docstart|<doc slug>|<ts>"   (types a request into the boss session, which starts a session for a doc)
 App cards (stage 11a-1): the Claude desktop app's own approval cards come in the snapshot as gates of kind "appcard"
 (id "ac-<request id>"). Allow needs the signature like every gate; Deny is accepted unsigned (one tap), only as deny.
-Never "always". mc-pc clicks the card and reports clicked / refused / "waiting for unlock" (held up to 8 h).
+"Always" (a rule for tool + folder, tier H, signed as "gate|<gid>|allow||always") is allowed here since 2026-12-15: needs_hub.DesktopRules. mc-pc clicks the card and reports clicked / refused / "waiting for unlock" (held up to 8 h).
 Tiers (tiers.py, fingerprint option C): each gate carries "tier" = what its Allow needs ("M" 5-minute window key,
 "H" every-time key). Deny is 0, option picks 0, free text / messages / starts M, auto-approve change and app-card Allow H.
 """
@@ -23,6 +23,7 @@ import threading
 import time
 
 import tiers
+from needs_hub import DesktopRules
 
 SID_RE = re.compile(r"^[0-9a-f-]{36}$")
 GID_RE = re.compile(r"^(?:[0-9]{8}-[0-9]{6}-[0-9a-f]{4}|ac-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
@@ -53,6 +54,9 @@ class SessionsHub:
         self.config = self.load("gate-config.json", {"auto": "readonly", "enabled": True})
         self.card_answers = {}                      # app card gate id -> queue key of Filip's answer (its result = card status)
         self.card_shots = {}                        # gate id -> (jpeg bytes or b"" when the PC was locked, at); any gate kind (11e)
+        self.rules = DesktopRules(load_json, save_json)   # "Always" rules for these gates: tool + folder, until revoked
+        self.auto_gates = {}                        # gate id -> rule id it was auto-allowed by (kept for the view)
+        self.log = lambda kind, text: None          # set by AppState to the System log
 
     # ------------------------------------------------------------ from mc-pc
 
@@ -63,14 +67,23 @@ class SessionsHub:
         gates = [g for g in gates if ids.count(g["id"]) == 1]      # a duplicated id is never shown or answered
         props = [_clean_prop(p) for p in (d.get("proposals") or [])[:30] if isinstance(p, dict) and KEY_RE.match(str(p.get("key", "")))]
         titles = {s["id"]: s["title"] for s in sessions}
-        notify = []
+        notify, auto, queue = [], [], []
         with self.lock:
             for g in gates:
                 g["tier"] = tiers.allow_tier(g)
                 g["session"] = titles.get(g.get("session_id")) or g.get("card_title") or "Claude"
                 if g["id"] not in self.seen:
                     self.seen.add(g["id"])
-                    notify.append(("gate", g))
+                    rule = self._auto_rule(g)
+                    if rule:
+                        self.auto_gates[g["id"]] = rule["id"]
+                        auto.append((g, rule))
+                        queue.append(self._auto_item(g))
+                    else:
+                        notify.append(("gate", g))
+                if g["id"] in self.auto_gates:
+                    g["auto"] = self.auto_gates[g["id"]]
+            self.auto_gates = {k: v for k, v in self.auto_gates.items() if k in {x["id"] for x in gates}}
             for p in props:
                 if p["key"] not in self.seen and p["key"] not in self.hidden:
                     self.seen.add(p["key"])
@@ -88,6 +101,14 @@ class SessionsHub:
             if notify:
                 self.seen = set(list(self.seen)[-500:])
                 self.save("sessions-seen.json", sorted(self.seen))
+        for item in queue:
+            self.claude.enqueue(item)
+        for g, rule in auto:
+            self.rules.touch(rule["id"])
+            self.log("approval", f"Auto-allowed by always-rule {rule['id']}: {g['tool']} in {rule['folder']}")
+            self.deliver({"at": time.time(), "kind": "claude-auto", "cat": "claude", "title": f"{g['session']}: auto-allowed",
+                          "body": g["summary"][:200], "group": f"auto:{g['id']}", "quiet": True, "actions": [],
+                          "sid": g.get("session_id", ""), "gate": g["id"], "rule": rule["id"]})
         for kind, x in notify:
             if kind == "gate":
                 if x["kind"] == "question":
@@ -157,12 +178,18 @@ class SessionsHub:
             raise ValueError("bad answer")
         if gid.startswith(CARD_PREFIX):
             return self._answer_card(token_hash, gid, decision, payload, d)
+        always = d.get("always") is True
         with self.lock:
             peek = next((x for x in self.snap["gates"] if x["id"] == gid), None)
         if not peek:
             raise LookupError("this request is no longer open (answered at the PC?)")
-        # Deny without a note needs no fingerprint; Allow per the gate's tier; an option pick none, free text M (tiers.py).
-        self._verify(token_hash, f"gate|{gid}|{decision}|{payload}", d, tiers.answer_tier(peek, decision, payload))
+        if always:
+            self._check_always(peek, decision, payload)
+            # Always (a rule for this tool + folder) needs the every-time key and is bound into the signed text.
+            self._verify(token_hash, f"gate|{gid}|allow|{payload}|always", d, "H")
+        else:
+            # Deny without a note needs no fingerprint; Allow per the gate's tier; an option pick none, free text M (tiers.py).
+            self._verify(token_hash, f"gate|{gid}|{decision}|{payload}", d, tiers.answer_tier(peek, decision, payload))
         with self.lock:
             g = next((x for x in self.snap["gates"] if x["id"] == gid), None)
             if not g:
@@ -184,13 +211,26 @@ class SessionsHub:
                                          "sid": g.get("session_id"), "text": decision, "kind": "gate"}
             self._trim_results()
         self.claude.enqueue(item)
-        return {"ok": True, "key": item["key"]}
+        out = {"ok": True, "key": item["key"]}
+        if always:
+            out["rule"] = self._make_rule(peek)
+        return out
 
     def _answer_card(self, token_hash: str, gid: str, decision: str, payload: str, d: dict) -> dict:
         """An app card: Allow only with a valid signature; Deny one tap (a signature, if sent, must still be valid)."""
         if decision not in ("allow", "deny") or payload:
             raise ValueError("an app card takes only Allow or Deny")
-        self._verify(token_hash, f"gate|{gid}|{decision}|", d, "H" if decision == "allow" else "0")
+        always = d.get("always") is True
+        peek = None
+        if always:
+            with self.lock:
+                peek = next((x for x in self.snap["gates"] if x["id"] == gid), None)
+            if not peek:
+                raise LookupError("this card is no longer open (answered at the PC?)")
+            self._check_always(peek, decision, payload)
+            self._verify(token_hash, f"gate|{gid}|allow||always", d, "H")
+        else:
+            self._verify(token_hash, f"gate|{gid}|{decision}|", d, "H" if decision == "allow" else "0")
         with self.lock:
             g = next((x for x in self.snap["gates"] if x["id"] == gid), None)
             if not g or g.get("kind") != "appcard":
@@ -207,7 +247,10 @@ class SessionsHub:
             self.card_answers[gid] = item["key"]
             self._trim_results()
         self.claude.enqueue(item)
-        return {"ok": True, "key": item["key"]}
+        out = {"ok": True, "key": item["key"]}
+        if always:
+            out["rule"] = self._make_rule(peek)
+        return out
 
     def card_answer(self, gid: str):
         """Status of Filip's answer to an app card: {decision, ok, detail, at} or None. Call with the lock held."""
@@ -358,7 +401,49 @@ class SessionsHub:
             g = next((x for x in self.snap["gates"] if x["id"] == gid), None)
             return self._card_extras(dict(g)) if g else None
 
+    def _check_always(self, g: dict, decision: str, payload: str) -> None:
+        """Always is a plain Allow of a permission request or an app card, with a known folder, never AskUserQuestion / ExitPlanMode."""
+        if decision != "allow" or payload:
+            raise ValueError("always needs a plain Allow")
+        if not self._can_always(g):
+            raise ValueError(f"always-allow is not available for this request ({g.get('tool') or 'unknown tool'}): "
+                             "it needs an answer every time, or its project folder is unknown")
+
+    @staticmethod
+    def _can_always(g: dict) -> bool:
+        return g.get("kind") in ("permission", "appcard") and bool(g.get("tool")) and not tiers.always_refused(g.get("tool")) \
+            and not g.get("truncated") and bool(g.get("cwd")) and (g.get("kind") != "appcard" or bool(g.get("answerable")))
+
+    def _make_rule(self, g: dict) -> dict:
+        r = self.rules.add(g["tool"], g.get("cwd", ""), "phone", g["kind"])
+        self.log("approval", f"Always-allow rule created from the phone: {g['tool']} in {r['folder']}")
+        return r
+
+    def _auto_rule(self, g: dict):
+        """The desktop rule that auto-allows this new gate, or None. A shell command that is destructive (tier H) or a
+        session start in a non-default mode still asks: a rule covers routine use of the tool, not everything."""
+        if not self._can_always(g):
+            return None
+        if g["kind"] != "appcard" and (g["tool"] in tiers.SHELL_TOOLS or g["tool"] in tiers.MODE_TOOLS) \
+                and tiers.allow_tier(g) == "H":
+            return None
+        return self.rules.match(g["tool"], g.get("cwd", ""), g["kind"])   # same kind only: appcard vs session tool gate
+
+    def _auto_item(self, g: dict) -> dict:
+        """The queue item for mc-pc that answers [g] with Allow (like answer_gate / _answer_card, without a signature)."""
+        if g["kind"] == "appcard":
+            item = {"key": secrets.token_hex(8), "kind": "appcard", "id": g["id"], "card": g["card"], "decision": "allow",
+                    "title": g.get("card_title", ""), "tool": g["tool"], "at": time.time()}
+            self.card_answers[g["id"]] = item["key"]
+        else:
+            item = {"key": secrets.token_hex(8), "kind": "gate", "id": g["id"], "decision": "allow", "at": time.time(), "text": ""}
+        self.results[item["key"]] = {"ok": None, "detail": "auto-allowed by an always-rule", "at": time.time(),
+                                     "sid": g.get("session_id"), "text": "allow", "kind": item["kind"], "gid": g["id"]}
+        self._trim_results()
+        return item
+
     def _card_extras(self, g: dict) -> dict:
+        g["can_always"] = self._can_always(g)
         if g.get("kind") == "appcard":
             g["answer"] = self.card_answer(g["id"])
         sh = self.card_shots.get(g["id"])
@@ -406,7 +491,8 @@ def _card_fields(g: dict) -> dict:
 
 
 def _gate_brief(g: dict) -> dict:
-    return {k: g[k] for k in ("id", "kind", "tool", "session_id", "session", "summary", "created", "doc", "card_title", "answerable", "tier") if k in g}
+    return {k: g[k] for k in ("id", "kind", "tool", "session_id", "session", "summary", "created", "doc", "card_title", "answerable", "tier",
+                                         "cwd", "truncated", "auto") if k in g}
 
 
 def _summary(tool: str, inp: dict) -> str:

@@ -38,6 +38,7 @@ from pathlib import Path
 
 from claude_hub import ClaudeHub, approval_notification
 from sessions_hub import SessionsHub
+from needs_hub import NeedsError, NeedsHub
 from docs_hub import DocsHub
 from todo_hub import TodoHub
 from system_hub import SystemHub
@@ -62,6 +63,8 @@ DEFAULTS = {
     "NTFY_URL": "http://127.0.0.1:2586",   # mc-pi posts here (local, not through the tunnel)
     "NTFY_TOKEN": "",
     "PC_TOKEN": "",
+    # Needs relay to mc-desk (needs_hub.py): empty = off. MCDESK_TOKEN is mc-desk's main token; it stays in this file.
+    "MCDESK_URL": "", "MCDESK_TOKEN": "",
     # stage 6 (System tab). All optional; see mc-pi.env.example.
     "ROBLOX_UNIVERSE": "", "ROBLOX_KEY": "",
     "HA_URL": "", "HA_TOKEN": "", "HA_TEMP": "", "HA_DISK": "", "HA_UPTIME": "",
@@ -325,6 +328,12 @@ class EventStore:
     def __init__(self):
         self.cond = threading.Condition()
         self.events = load_json("app-events.json", [])[-self.KEEP:]
+        self.needs_seq = 0     # bumped by NeedsHub when the Needs list changes: wakes the app's long-poll
+
+    def set_needs_seq(self, n: int) -> None:
+        with self.cond:
+            self.needs_seq = n
+            self.cond.notify_all()
 
     def add(self, msg: dict) -> None:
         with self.cond:
@@ -335,20 +344,21 @@ class EventStore:
             save_json("app-events.json", self.events)
             self.cond.notify_all()
 
-    def wait(self, since, timeout: float) -> dict:
+    def wait(self, since, timeout: float, needs_seq=None) -> dict:
+        """[needs_seq]: the app's last known Needs seq; the call returns early when it differs (old apps send none)."""
         with self.cond:
             last = self.events[-1]["id"] if self.events else 0
             if since is None or since > last:
-                return {"last": last, "events": []}   # first connect: start from now
+                return {"last": last, "events": [], "needs_seq": self.needs_seq}   # first connect: start from now
             deadline = time.monotonic() + timeout
             while True:
                 fresh = [e for e in self.events if e["id"] > since and time.time() - e["at"] < self.MAX_AGE]
                 left = deadline - time.monotonic()
-                if fresh or left <= 0:
+                if fresh or left <= 0 or (needs_seq is not None and self.needs_seq != needs_seq):
                     break
                 self.cond.wait(left)
             last = self.events[-1]["id"] if self.events else 0
-            return {"last": last, "events": fresh[-self.MAX_COUNT:]}
+            return {"last": last, "events": fresh[-self.MAX_COUNT:], "needs_seq": self.needs_seq}
 
 
 class EventForwarder(threading.Thread):
@@ -436,6 +446,9 @@ class AppState:
         self.hosts = HostHub(load_json, save_json, self.deliver, self.claude, cfg,
                              lambda: time.time() - self.helper_at < HELPER_STALE, lambda: self.settings,
                              lambda: in_quiet(self.settings, datetime.now()), self.system.log)
+        self.sessions.log = self.system.log
+        self.needs = NeedsHub(cfg, load_json, save_json, self.deliver, self.claude, self.sessions.rules,
+                              on_seq=self.store.set_needs_seq, log=self.system.log)
         self.loop = LoopHub()
         self.ai = AiHub(load_json, save_json, self.deliver, self.claude, self.todos, self.docs,
                         lambda: self.settings, lambda: in_quiet(self.settings, datetime.now()))
@@ -563,6 +576,7 @@ def make_app(state: AppState):
     async def lifespan(_app):
         state.events = EventForwarder(state)
         state.events.start()
+        state.needs.start()
         threading.Thread(target=status_watcher, args=(state,), daemon=True).start()
         threading.Thread(target=state.system.run, daemon=True).start()
         threading.Thread(target=state.ai.run, daemon=True).start()
@@ -610,7 +624,7 @@ def make_app(state: AppState):
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "service": "mc-pi"}
+        return {"ok": True, "service": "mc-pi", "caps": ["needs"] if state.needs.configured else []}
 
     @app.post("/api/login")
     def login(req: Request, d: dict = Body(default={})):
@@ -741,14 +755,16 @@ def make_app(state: AppState):
         return {"ok": True}
 
     @app.get("/api/events")
-    def events(req: Request, since: str = "", wait: int = 0):
-        """The app's long-poll (also reachable through the tunnel; nothing else is)."""
+    def events(req: Request, since: str = "", wait: int = 0, needs_seq: str = ""):
+        """The app's long-poll (also reachable through the tunnel; nothing else is). The reply carries "needs_seq" (additive);
+        an app that sends its last one back as ?needs_seq= is woken when the Needs list changes."""
         need_app(req)
         try:
             s = int(since) if since else None
+            ns = int(needs_seq) if needs_seq else None
         except ValueError:
             raise HTTPException(400, "bad since")
-        return state.store.wait(s, min(max(wait, 0), 55))
+        return state.store.wait(s, min(max(wait, 0), 55), ns)
 
     @app.get("/api/pc/command")
     def pc_command(req: Request):
@@ -1068,6 +1084,36 @@ def make_app(state: AppState):
             except PcWakerError:
                 pass
         return {"ok": True, "woke_pc": woke}
+
+    # ------------------------------------------------------------ Needs relay to mc-desk (needs_hub.py)
+    def needs_call(req: Request, fn):
+        need_app(req)
+        if not state.needs.configured:
+            return JSONResponse({"error": "not_configured", "detail": "needs relay is not configured"}, status_code=404)
+        try:
+            return fn()
+        except NeedsError as e:
+            return JSONResponse(e.body(), status_code=e.status)
+
+    @app.get("/api/needs")
+    def needs_list(req: Request):
+        return needs_call(req, state.needs.view)
+
+    @app.post("/api/needs/approvals/{aid}/answer")
+    def needs_approval(req: Request, aid: str, d: dict = Body(default={})):
+        return needs_call(req, lambda: state.needs.decide(_hash_token(bearer(req)), "approval", aid, d))
+
+    @app.post("/api/needs/questions/{aid}/answer")
+    def needs_question(req: Request, aid: str, d: dict = Body(default={})):
+        return needs_call(req, lambda: state.needs.decide(_hash_token(bearer(req)), "question", aid, d))
+
+    @app.get("/api/needs/rules")
+    def needs_rules(req: Request):
+        return needs_call(req, state.needs.rules)
+
+    @app.post("/api/needs/rules/{rid}/remove")
+    def needs_rule_remove(req: Request, rid: str, d: dict = Body(default={})):
+        return needs_call(req, lambda: state.needs.remove_rule(_hash_token(bearer(req)), rid, d))
 
     @app.post("/api/ideas")
     async def idea(req: Request):

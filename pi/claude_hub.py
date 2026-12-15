@@ -204,6 +204,11 @@ class ClaudeHub:
                 raise PermissionError("this signed request was already used")
             self.used_sigs[sig_b64] = now
 
+    def release_sig(self, sig_b64: str) -> None:
+        """A relay that decided nothing (mc-desk offline) gives the signature back, so the app can retry with it."""
+        with self.lock:
+            self.used_sigs.pop(sig_b64, None)
+
     def enqueue(self, item: dict) -> None:
         with self.lock:
             self.queue.append(item)
