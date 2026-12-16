@@ -80,6 +80,41 @@ class UsageHttp(unittest.TestCase):
         self.state.helper_at = time.time() - 600
         self.assertEqual(self.c.post("/api/usage/settings", json={"auto_handoff": True}, headers=self.app_h()).status_code, 409)
 
+    def test_switches(self):
+        sw = {"chats": [{"id": "chat-1", "title": "Roblox", "servers": [
+            {"name": "web", "blurb": "browser", "tools": 20, "default_on": False, "permanent": False, "lease_ends": 2e9},
+            {"name": "docs", "blurb": "docs", "tools": 5, "default_on": True, "permanent": True}]}],
+              "log": [{"at": 1.0, "who": "chat:x", "chat": "chat-1", "server": "web", "action": "on", "lease_min": 30},
+                      {"at": 2.0, "who": "daemon", "chat": "chat-1", "server": "web", "action": "expire"}]}
+        self.assertEqual(self.c.get("/api/switches").status_code, 401)
+        self.assertEqual(self.c.post("/api/switches/off", json={}).status_code, 401)
+        v = self.c.get("/api/switches", headers=self.app_h()).json()
+        self.assertFalse(v["known"])
+        # switches arrive with the snapshot (also when the guard file does not exist)
+        self.c.post("/api/pc/usage", json={"exists": False, "switches": sw}, headers=self.pc_h())
+        v = self.c.get("/api/switches", headers=self.app_h()).json()
+        self.assertTrue(v["known"] and v["live"] and v["pc_online"])
+        self.assertEqual([s["name"] for s in v["chats"][0]["servers"]], ["web", "docs"])
+        self.assertEqual(v["chats"][0]["servers"][0]["lease_ends"], 2e9)
+        self.assertEqual([e["action"] for e in v["log"]], ["expire", "on"])            # newest first
+        for bad in ({"chat": "chat-1", "server": "../x"}, {"chat": "", "server": "web"}, {}):
+            self.assertEqual(self.c.post("/api/switches/off", json=bad, headers=self.app_h()).status_code, 400)
+        self.assertEqual(self.c.post("/api/switches/off", json={"chat": "nope", "server": "web"}, headers=self.app_h()).status_code, 409)
+        r = self.c.post("/api/switches/off", json={"chat": "chat-1", "server": "web"}, headers=self.app_h())
+        self.assertEqual(r.status_code, 200, r.text)
+        cmd = self.c.get("/api/pc/command", headers=self.pc_h()).json()
+        item = [i for i in cmd["inbox"] if i["kind"] == "switch-off"][0]
+        self.assertEqual((item["id"], item["name"]), ("chat-1", "web"))
+        v = self.c.get("/api/switches", headers=self.app_h()).json()
+        self.assertEqual([s["name"] for s in v["chats"][0]["servers"]], ["docs"])
+        self.assertEqual(v["change"]["state"], "requested")
+        self.c.post("/api/pc/result", json={"key": item["key"], "ok": False, "detail": "unknown chat"}, headers=self.pc_h())
+        v = self.c.get("/api/switches", headers=self.app_h()).json()
+        self.assertEqual((v["change"]["state"], v["change"]["detail"]), ("failed", "unknown chat"))
+        self.assertEqual(self.c.post("/api/switches/off", json={"chat": "chat-1", "server": "web"}, headers=self.app_h()).status_code, 409)
+        self.state.helper_at = time.time() - 600
+        self.assertEqual(self.c.post("/api/switches/off", json={"chat": "chat-1", "server": "docs"}, headers=self.app_h()).status_code, 409)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -70,6 +70,23 @@ in `usage-notified.json`, so a Pi restart does not repeat them. At most 5 notifi
 - Known limit: the guard and mc-pc could write the same moment; the window is the few milliseconds between re-read and
   replace. If the guard can take a lock or re-read before writing, that closes it.
 
+## Switches (per-chat tool servers)
+Inside the same screen, between the guard settings and the connectors: which tool servers (mc-desk's `tool-catalog.json`,
+switched per chat with the `hub_tools` MCP tool) are on in each running Claude chat, with the catalog blurb, the lease left
+or "permanent", and an **Off** button, then the last changes from `tool-switch.log`. It only takes a tool away, so Off needs
+no fingerprint (like the guard settings). Off applies from the chat's next message: mc-desk restarts the chat with `--resume`.
+- mc-desk adds a `switches` object to the usage snapshot it posts to `/api/pc/usage` (`{chats: [{id, title, servers: [...]}],
+  log: [...]}`, times as unix seconds). The Pi keeps it apart from the guard snapshot, so it still arrives when the guard file
+  is missing. Chats with no server on are left out; `mc-desk` itself (always on) is never listed. Local-model chats are skipped.
+- `GET /api/switches` (app token): `{known, live, pc_online, age_s, chats, log (newest first), change}`. It counts as the
+  screen being open, so the PC reports every ~4 s. `known` false = mc-desk has not sent switches (old PC side): the app hides the section.
+- `POST /api/switches/off` `{chat, server}` (app token; 409 when the PC helper is offline or the server is not on for that chat
+  any more): queues inbox item `switch-off` (`id` = chat, `name` = server). mc-desk calls `UndoTool`: a default-on server gets a
+  permanent off override, any other loses its override; it logs action `undo`, who `phone`, and answers `{ok, detail}` as the
+  item result (`change.state` requested / done / failed). The Pi also drops the server from its copy at once.
+- Leases live in mc-desk memory only. A chat restart or daemon restart reverts leased servers (logged `revert`).
+- Tests: `pi/test_usage_http.py::test_switches`, mc-desk `TestSwitchStateAndUndo`, `TestSwitchOffItem`, Android `SwitchesTest`.
+
 ## Deploying (nothing was deployed from this branch)
 1. PC: nothing to install except pulling the branch: `pc/mc_usage.py` is new, `pc/mc-pc.ps1` changed. Restart the mc-pc task
    (`install-mc-pc.ps1` registers it). An old Pi without the route just logs `usage: ...` once per 5 min.

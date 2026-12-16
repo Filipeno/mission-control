@@ -102,6 +102,38 @@ def clean_snapshot(d):
     }
 
 
+ID_OK = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
+SWITCH_LOG_MAX = 30
+
+
+def clean_switches(d):
+    """mc-desk's per-chat tool switches -> {"chats": [...], "log": [...]}; None when it is not an object.
+
+    chats: [{id, title, servers: [{name, blurb, tools, default_on, permanent, lease_ends (unix s or None)}]}]
+    log:   newest last, [{at, who, chat, server, action, lease_min, permanent}]
+    """
+    if not isinstance(d, dict):
+        return None
+    chats = []
+    for c in (d.get("chats") if isinstance(d.get("chats"), list) else [])[:60]:
+        if not (isinstance(c, dict) and isinstance(c.get("id"), str) and ID_OK.match(c["id"])):
+            continue
+        servers = []
+        for x in (c.get("servers") if isinstance(c.get("servers"), list) else [])[:40]:
+            if isinstance(x, dict) and isinstance(x.get("name"), str) and ID_OK.match(x["name"]):
+                servers.append({"name": x["name"], "blurb": _text(x.get("blurb"), 160), "tools": int(_num(x.get("tools")) or 0),
+                                "default_on": x.get("default_on") is True, "permanent": x.get("permanent") is not False,
+                                "lease_ends": _num(x.get("lease_ends"))})
+        chats.append({"id": c["id"], "title": _text(c.get("title"), 120), "servers": servers})
+    log = []
+    for e in (d.get("log") if isinstance(d.get("log"), list) else [])[-SWITCH_LOG_MAX:]:
+        if isinstance(e, dict) and _num(e.get("at")):
+            log.append({"at": float(e["at"]), "who": _text(e.get("who"), 40), "chat": _text(e.get("chat"), 80),
+                        "server": _text(e.get("server"), 60), "action": _text(e.get("action"), 12),
+                        "lease_min": int(_num(e.get("lease_min")) or 0), "permanent": e.get("permanent") is True})
+    return {"chats": chats, "log": log}
+
+
 def clean_patch(d):
     """Settings change from the app -> the patch for mc-pc (ValueError when bad). Only the known settings."""
     if not isinstance(d, dict):
@@ -142,6 +174,8 @@ class UsageHub:
         self.clock = clock
         self.lock = threading.Lock()
         self.snap, self.snap_at = None, 0.0
+        self.switches, self.switches_at = None, 0.0                                  # mc-desk's per-chat tool switches
+        self.switch_change = {"state": "none", "at": None, "detail": "", "key": None}
         self.watch_at = 0.0
         self.change = {"state": "none", "at": None, "detail": "", "key": None}      # the last settings change
         st = load_json("usage-notified.json", {})
@@ -151,6 +185,10 @@ class UsageHub:
 
     # ------------------------------------------------------------ from the PC
     def on_snapshot(self, d):
+        sw = clean_switches(d.get("switches")) if isinstance(d, dict) else None
+        if sw is not None:
+            with self.lock:
+                self.switches, self.switches_at = sw, self.clock()
         s = clean_snapshot(d)
         if s is None:
             return
@@ -161,6 +199,12 @@ class UsageHub:
 
     def on_result(self, d):
         key = str((d or {}).get("key") or "")
+        if key.startswith("switch-off-"):
+            with self.lock:
+                if self.switch_change["key"] == key:
+                    self.switch_change.update(state="done" if d.get("ok") is True else "failed",
+                                              detail=str(d.get("detail") or "")[:200], at=self.clock())
+            return
         if not key.startswith("usage-set-"):
             return
         ok = d.get("ok") is True
@@ -239,6 +283,42 @@ class UsageHub:
                 "limits": s["limits"], "sessions": sess, "settings": s["settings"],
                 "connectors": {"always_on": s["connectors"]["always_on"], "catalog": catalog, "heavy_tools": HEAVY_TOOLS},
                 "events": list(reversed(s["events"]))[:40], "saved_today": saved_today(s["events"], now)}
+
+    def switches_view(self):
+        """For GET /api/switches. Counts as the app watching, so the PC reports fast while the screen is open."""
+        with self.lock:
+            self.watch_at = self.clock()
+            now = self.clock()
+            sw, ch = self.switches, dict(self.switch_change)
+            age = now - self.switches_at if sw is not None else None
+        if ch["state"] == "requested" and now - float(ch["at"] or 0) > SETTINGS_TTL:
+            ch.update(state="failed", detail="PC did not answer in time")
+        sw = sw or {"chats": [], "log": []}
+        return {"known": age is not None, "live": age is not None and age < SNAP_FRESH, "age_s": age, "change": ch,
+                "chats": sw["chats"], "log": list(reversed(sw["log"]))}
+
+    def request_switch_off(self, d):
+        """Phone Off button: queue a force-off of one tool server for one chat for mc-desk (no fingerprint: it only
+        takes a tool away, like the settings changes). The server must be on for that chat in the last report."""
+        if not isinstance(d, dict):
+            raise ValueError("bad request")
+        chat, server = str(d.get("chat") or ""), str(d.get("server") or "")
+        if not ID_OK.match(chat) or not ID_OK.match(server):
+            raise ValueError("bad chat or server")
+        with self.lock:
+            sw = self.switches
+            c = next((x for x in (sw or {"chats": []})["chats"] if x["id"] == chat), None)
+            if c is None:
+                raise LookupError("This chat has no tool switches on any more")
+            if not any(x["name"] == server for x in c["servers"]):
+                raise LookupError("This tool server is not on for that chat any more")
+            c["servers"] = [x for x in c["servers"] if x["name"] != server]       # shown as off at once
+            sw["chats"] = [x for x in sw["chats"] if x["servers"]]
+            key = "switch-off-" + secrets.token_hex(4)
+            self.switch_change = {"state": "requested", "at": self.clock(), "detail": "", "key": key}
+        self.claude.enqueue({"key": key, "kind": "switch-off", "id": chat, "name": server, "at": self.clock()})
+        self.log("usage", f"tool {server} switched off for a chat from the phone")
+        return {"ok": True, "key": key}
 
     def request_settings(self, d):
         """Queue a settings change for mc-pc; the app's view shows it at once (the PC's next snapshot confirms)."""

@@ -57,6 +57,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.ApiError
+import cz.filip.missioncontrol.data.SwitchChange
+import cz.filip.missioncontrol.data.SwitchesLogic
+import cz.filip.missioncontrol.data.SwitchesView
 import cz.filip.missioncontrol.data.UsageChat
 import cz.filip.missioncontrol.data.UsageConnector
 import cz.filip.missioncontrol.data.UsageLogic
@@ -88,6 +91,7 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     var now by remember { mutableStateOf(nowS()) }
     val busy = remember { mutableStateListOf<String>() }          // "<chat>|<action>" while a request runs
     var connectorPick by remember { mutableStateOf<UsageConnector?>(null) }
+    var switches by remember { mutableStateOf<SwitchesView?>(null) }
 
     suspend fun load() {
         try {
@@ -96,6 +100,11 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             error = null
         } catch (e: ApiError) {
             if (e.code == 401) onLoggedOut() else error = e.message
+        }
+        try { // the Switches section is optional: an older Pi without /api/switches just shows nothing
+            switches = SwitchesLogic.parse(withContext(Dispatchers.IO) { Api.get(ctx, "/api/switches") })
+        } catch (e: ApiError) {
+            if (e.code == 401) onLoggedOut()
         }
     }
 
@@ -137,6 +146,20 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
+    /** The Off button of one tool server in one chat (no fingerprint: it only takes a tool away). */
+    fun switchOff(chatId: String, server: String) {
+        val key = "$chatId|off|$server"
+        if (key in busy) return
+        busy.add(key)
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { Api.post(ctx, "/api/switches/off", JSONObject().put("chat", chatId).put("server", server)) }
+                toast("$server off from the chat's next message")
+            } catch (e: ApiError) { toast(e.message ?: "Failed") }
+            busy.remove(key); load()
+        }
+    }
+
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val v = view
@@ -152,6 +175,7 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         error?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }
         if (v == null) { if (error == null) SkeletonCards(); return@Column }
         if (!v.exists) {
+            SwitchesSection(switches, now, busy, ::switchOff)
             McCard {
                 Text("The usage guard has not reported yet.", color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Text(v.detail.ifBlank { "Switch the PC on and check that the guard writes usage-guard.json." }, color = Mc.Muted, fontSize = 13.sp,
@@ -191,6 +215,9 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             SliderRow("Weekly limit warning", v.settings.limit7d, 30f..100f) { postSettings(JSONObject().put("limit_warn_7d", it)) }
             if (v.changeState == "requested") Text("saving…", color = Mc.Warn, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         }
+
+        // ---- tool switches
+        SwitchesSection(switches, now, busy, ::switchOff)
 
         // ---- connectors
         Label("Connectors")
@@ -240,6 +267,49 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             },
             confirmButton = {}, dismissButton = { TextButton(onClick = { connectorPick = null }) { Text("Cancel", color = Mc.Muted) } },
         )
+    }
+}
+
+/**
+ * Switches: per running chat the tool servers that are on (name, blurb, lease or permanent) with an Off button, then the last changes.
+ * Off applies from the chat's next message (mc-desk restarts the chat with --resume). Hidden while mc-desk has not reported switches.
+ */
+@Composable
+private fun SwitchesSection(sw: SwitchesView?, now: Double, busy: List<String>, onOff: (String, String) -> Unit) {
+    if (sw == null || !sw.known) return
+    Label("Switches")
+    if (sw.changeState == "failed") McCard { Text("Not switched off: ${sw.changeDetail.ifBlank { "the PC did not answer" }}", color = Mc.Bad, fontSize = 13.sp) }
+    if (sw.chats.isEmpty()) Text("No chat has an extra tool server on.", color = Mc.Muted, fontSize = 14.sp)
+    sw.chats.forEach { c ->
+        McCard {
+            Text(c.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            c.servers.forEach { s ->
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.name + if (s.tools > 0) "  ${s.tools}" else "", color = Mc.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        if (s.blurb.isNotBlank()) Text(s.blurb, color = Mc.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(SwitchesLogic.lease(s, now), color = if (s.permanent) Mc.Muted else Mc.Warn, fontSize = 12.sp)
+                    }
+                    val working = "${c.id}|off|${s.name}" in busy
+                    TextButton(onClick = { onOff(c.id, s.name) }, enabled = !working && sw.pcOnline) {
+                        Text(if (working) "…" else "Off", color = if (sw.pcOnline) Mc.Accent else Mc.Muted, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+    if (sw.log.isNotEmpty()) McCard {
+        Label("Last changes")
+        sw.log.take(8).forEach { e -> SwitchLogRow(e, sw) }
+    }
+}
+
+@Composable
+private fun SwitchLogRow(e: SwitchChange, sw: SwitchesView) {
+    Column(Modifier.padding(top = 6.dp)) {
+        Text(SwitchesLogic.describe(e), color = Mc.Text, fontSize = 13.sp)
+        val who = sw.chats.firstOrNull { it.id == e.chat }?.title
+        Text(listOfNotNull(who, clock(e.at)).joinToString("  ·  "), color = Mc.Muted, fontSize = 11.sp)
     }
 }
 
