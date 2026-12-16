@@ -34,3 +34,5 @@
 - Keep changes within the files the goal names, and make any summary or memory note match what the tests actually run and verify. (2026-11-19, 20261119-044822-e04)
 - Edit only the file the goal names; memory and index files like MEMORY.md are not part of a test-writing change unless the goal asks for them. (2026-11-19, 20261119-044822-4f3)
 - Only edit the files the goal names, and keep memory-index or other housekeeping edits out of task branches. (2026-11-19, 20261119-044822-4f3)
+- Check that new test files and their expected strings are written as clean UTF-8, since mojibake in assertions silently encodes wrong expectations. (2026-11-20, 20261119-235951-9e8)
+- Write test files as UTF-8 and use explicit \u escapes for non-ASCII characters so expected strings never end up as mojibake. (2026-11-20, 20261119-235951-9e8)
