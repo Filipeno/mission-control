@@ -234,7 +234,7 @@ private fun App(onLoggedIn: () -> Unit) {
                             if (count > 0) BadgedBox(badge = { Badge { Text("$count") } }) { Icon(tab.icon, contentDescription = null) }
                             else Icon(tab.icon, contentDescription = null)
                         },
-                        label = { Text(tab.title, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                        label = { cz.filip.missioncontrol.ui.CapFontScale { Text(tab.title, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
                         modifier = Modifier.semantics { if (count > 0) contentDescription = "${tab.title}, $count waiting" },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Mc.Accent, selectedTextColor = Mc.Accent,

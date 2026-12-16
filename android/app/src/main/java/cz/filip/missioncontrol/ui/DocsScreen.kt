@@ -1,5 +1,9 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -149,8 +153,10 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             listOf("Lists", "Docs", if (waitingPlans > 0) "Plans · $waitingPlans" else "Plans", "School").forEachIndexed { i, t ->
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (tab == i) Mc.ButtonDark else Color.Transparent)
                     .clickable { tab = i }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                    Text(t, color = if (tab == i) Mc.Text else if (i == 2 && waitingPlans > 0) Mc.Warn else Mc.Muted, fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    CapFontScale {
+                        Text(t, color = if (tab == i) Mc.Text else if (i == 2 && waitingPlans > 0) Mc.Warn else Mc.Muted, fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -368,7 +374,7 @@ private fun Checklist(slug: String, doc: JSONObject, post: (String, JSONObject, 
             post("/finish", JSONObject(), "Sent to Claude", null).invokeOnCompletion { finishing = false }
         }, shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).height(52.dp)) { Text("Finish and send to Claude", fontSize = 16.sp) }
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).heightIn(min = 52.dp)) { Text("Finish and send to Claude", fontSize = 16.sp) }
     }
 
     shotFor?.let {
@@ -421,10 +427,10 @@ private fun ItemRow(id: Int, text: String, it: JSONObject, nComments: Int, setSt
             for ((s, label, fg, bg) in listOf(Quad("pass", "Pass", Mc.Good, Mc.GoodBg), Quad("fail", "Fail", Mc.Bad, Mc.BadBg),
                 Quad("skip", "Skip", Mc.Text, Mc.Chip))) {
                 val on = status == s
-                OutlinedButton(onClick = { setStatus(s); if (s == "fail" && !on) noteOpen = true }, modifier = Modifier.weight(1f).height(46.dp),
+                OutlinedButton(onClick = { setStatus(s); if (s == "fail" && !on) noteOpen = true }, modifier = Modifier.weight(1f).heightIn(min = 46.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (on) fg else Mc.Border),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = if (on) bg else Mc.ButtonDark, contentColor = if (on) fg else Mc.Text)) {
-                    Text(label, fontWeight = FontWeight.SemiBold)
+                    Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -433,7 +439,8 @@ private fun ItemRow(id: Int, text: String, it: JSONObject, nComments: Int, setSt
             OutlinedTextField(value = note, onValueChange = { v -> note = v }, placeholder = { Text("e.g. the button does nothing") },
                 modifier = Modifier.fillMaxWidth(), minLines = 1, maxLines = 5)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 8.dp)) {
             val nShots = it.optJSONArray("shots")?.length() ?: 0
             SmallButton(if (nShots > 0) "$nShots screenshot${if (nShots > 1) "s" else ""}" else "+ Screenshot") { if (nShots > 0) onShots() else onShot() }
             if (nShots > 0) SmallButton("+") { onShot() }
@@ -449,7 +456,8 @@ private data class Quad(val a: String, val b: String, val c: Color, val d: Color
 @Composable
 private fun SmallButton(text: String, onClick: () -> Unit) =
     OutlinedButton(onClick = onClick, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text)) { Text(text, fontSize = 14.sp) }
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text)) { Text(text, fontSize = 14.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
 
 @Composable
 private fun CommentsDialog(list: List<JSONObject>, onDismiss: () -> Unit, onAdd: (String) -> Unit, onResolve: (String) -> Unit, title: String = "Comments") {
@@ -492,7 +500,8 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
         if (kind == "skola" && !doc.optBoolean("has_pdf") && doc.optString("pdf_failed").isNotBlank())
             Text("PDF failed (${doc.optString("file")}): ${doc.optString("pdf_failed")}. The review is below.", color = Mc.Warn, fontSize = 13.sp)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (editing) {
             SmallButton("Save") { post("/text", JSONObject().put("text", draft), "Saved") { dd -> dd.put("text", draft) }; editing = false }
             SmallButton("Cancel") { draft = text; editing = false }

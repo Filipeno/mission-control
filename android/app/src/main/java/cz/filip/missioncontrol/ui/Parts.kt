@@ -1,5 +1,9 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -54,6 +58,16 @@ fun McCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content
     }
 }
 
+/**
+ * Bars with a fixed-size layout (bottom tabs, segment bars) cannot grow with the user's font size, so their text follows the
+ * system font scale only up to [max]. Everything else in the app scales fully.
+ */
+@Composable
+fun CapFontScale(max: Float = 1.0f, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, minOf(d.fontScale, max)), content = content)
+}
+
 @Composable
 fun Label(text: String, color: Color = Mc.Muted) =
     Text(text.uppercase(), color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.em)
@@ -84,8 +98,8 @@ fun SkeletonCards(count: Int = 3) {
 @Composable
 fun Header(title: String) {
     Column {
-        Text("MISSION CONTROL", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.12.em)
-        Text(title, color = Mc.Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        CapFontScale { Text("MISSION CONTROL", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.12.em, maxLines = 1, softWrap = false) }
+        Text(title, color = Mc.Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

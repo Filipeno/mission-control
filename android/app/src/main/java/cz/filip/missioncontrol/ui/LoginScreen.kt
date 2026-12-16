@@ -1,5 +1,6 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -92,7 +93,7 @@ fun LoginScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
                 enabled = !busy && pw.isNotEmpty() && url.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(50.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 50.dp),
             ) { Text(if (busy) "Checking…" else "Log in", fontSize = 16.sp) }
         }
     }

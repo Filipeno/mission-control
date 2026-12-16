@@ -49,3 +49,12 @@ Settings, and installs a newer one after Android's own confirmation. To publish:
 in `android/app/build.gradle.kts`, then run `tools/release.ps1 -Notes "what changed"`.
 
 Release APKs are signed with a debug key, so only updates built on the same machine install over each other.
+
+## UI check before every release
+Phones differ: Filip's runs a larger display size and font than the default emulator. Before releasing any UI change, check the
+screens on the emulator (`adb shell wm density 480` = 360 dp wide on the 1080 px AVD, `wm density 440` = 393 dp,
+`adb shell settings put system font_scale 1.3`), light and dark, with the fake mc-pi (canned data, no real data). The worst case is
+**360 dp + font scale 1.3**. Nothing may overflow, clip or break a word letter by letter.
+Rules in code: a row of buttons or chips is a `FlowRow` (or weighted with `maxLines`), never a bare `Row`; button text is
+`maxLines = 1` (or 2 for two-word labels) with a minimum height, never a fixed height; fixed-size bars (bottom tabs, segment
+bars, the header overline) use `CapFontScale`. Reset the emulator afterwards: `wm density reset`, `settings put system font_scale 1.0`.

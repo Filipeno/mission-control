@@ -4,6 +4,9 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 
@@ -38,6 +42,7 @@ import org.json.JSONObject
  * Wake, Open app on the PC, mode switch, Send PC clipboard. Every key is read with opt* so an older or newer Pi never
  * crashes the Home screen. mc-pi checks every tier again.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HostCard(h: JSONObject, busy: Boolean, onWake: () -> Unit, onChanged: () -> Unit) {
     val ctx = LocalContext.current
@@ -93,7 +98,7 @@ fun HostCard(h: JSONObject, busy: Boolean, onWake: () -> Unit, onChanged: () -> 
             Line("Link", listOfNotNull(net.optString("type").takeIf { it.isNotEmpty() && it != "unknown" }?.replaceFirstChar { it.uppercase() }, speed).joinToString(" · ").ifEmpty { "unknown" },
                 if (slow) Mc.Warn else Mc.Text)
             if (slow) Text("Slow link: under 1 Gbit/s, streams may stutter.", color = Mc.Warn, fontSize = 13.sp)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 4.dp)) {
+            FlowRow(verticalArrangement = Arrangement.spacedBy(2.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 4.dp)) {
                 Dot("Apollo", apollo.optBoolean("service") && apollo.optBoolean("web"))
                 Dot("App stream", apollo.optBoolean("stream_active"))
                 Dot("Monitor stream", h.optBoolean("monitor_stream"))
@@ -119,16 +124,16 @@ fun HostCard(h: JSONObject, busy: Boolean, onWake: () -> Unit, onChanged: () -> 
             onClick = onWake, enabled = !busy && !online && state != "waking" && h.optBoolean("wake_configured", true),
             colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                 disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
-            shape = RoundedCornerShape(14.dp), modifier = Modifier.height(48.dp),
+            shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 48.dp),
         ) {
-            Text(if (online) "Laptop is on" else if (h.optBoolean("wake_configured", true)) "Wake laptop" else "Wake not set up", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (online) "Laptop is on" else if (h.optBoolean("wake_configured", true)) "Wake laptop" else "Wake not set up", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         if (!h.optBoolean("pc_laptop_support")) {
             Text("Open app, modes and clipboard need the PC helper updated (mc-pc).", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         } else if (!h.optBoolean("pc_helper")) {
             Text("PC helper not connected, so the PC actions are off.", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 10.dp)) {
                 Box {
                     ActionButton("Open app", canAct && appList.isNotEmpty()) { menu = true }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Mc.Card) {
@@ -140,7 +145,7 @@ fun HostCard(h: JSONObject, busy: Boolean, onWake: () -> Unit, onChanged: () -> 
                 ActionButton("Clipboard", canAct && online) { send("clip", "", "Send PC clipboard to the laptop", JSONObject()) }
             }
             if (appList.isEmpty()) Text("The PC has not listed any apps yet.", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
                 for ((m, label) in listOf("monitor" to "Monitor", "app" to "App", "own" to "Own", "auto" to "Auto")) {
                     ActionButton(label, canAct) { send("mode", m, "Laptop mode: $label", JSONObject().put("mode", m)) }
                 }
@@ -152,8 +157,8 @@ fun HostCard(h: JSONObject, busy: Boolean, onWake: () -> Unit, onChanged: () -> 
 @Composable
 private fun Line(label: String, value: String, color: Color = Mc.Text) {
     Row(Modifier.padding(top = 4.dp)) {
-        Text(label, color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(end = 10.dp))
-        Text(value, color = color, fontSize = 14.sp)
+        Text(label, color = Mc.Muted, fontSize = 14.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 10.dp))
+        Text(value, color = color, fontSize = 14.sp, modifier = Modifier.weight(1f))
     }
 }
 
@@ -161,7 +166,7 @@ private fun Line(label: String, value: String, color: Color = Mc.Text) {
 private fun Dot(label: String, on: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(9.dp).clip(CircleShape).background(if (on) Mc.Good else Mc.Idle))
-        Text(" $label", color = Mc.Muted, fontSize = 13.sp)
+        Text(" $label", color = Mc.Muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -171,5 +176,5 @@ private fun ActionButton(label: String, enabled: Boolean, onClick: () -> Unit) {
         onClick = onClick, enabled = enabled,
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text, disabledContentColor = Mc.Muted),
         border = BorderStroke(1.dp, Mc.Border), shape = RoundedCornerShape(12.dp),
-    ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+    ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
 }

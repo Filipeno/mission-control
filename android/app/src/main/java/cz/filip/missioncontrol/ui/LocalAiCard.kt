@@ -107,7 +107,7 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave
         Box(Modifier.weight(1f)) { Label("PC mode") }
         val label = pcModeLabel(pc)
         Text(if (pc.optBoolean("known")) label else "$label · stale", color = if (pc.optBoolean("known")) Mc.Text else Mc.Muted,
-            fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
     Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(Mc.Bg)
         .border(1.dp, Mc.Border, RoundedCornerShape(14.dp))) {
@@ -121,11 +121,14 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    if (selected && mode == "gaming" && pc.optBoolean("auto")) "Gaming (auto)" else text,
-                    color = if (selected) Mc.Accent else if (target) Mc.Warn else if (switching) Mc.Idle else Mc.Text,
-                    fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                )
+                CapFontScale {
+                    Text(
+                        if (selected && mode == "gaming" && pc.optBoolean("auto")) "Gaming (auto)" else text,
+                        color = if (selected) Mc.Accent else if (target) Mc.Warn else if (switching) Mc.Idle else Mc.Text,
+                        fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -207,7 +210,11 @@ private fun AutoModeSection(pc: JSONObject, onSave: (JSONObject) -> Unit) {
     HorizontalSeparator()
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.weight(1f)) { Label("Auto mode") }
-        if (saved == "requested") Text("saving…", color = Mc.Warn, fontSize = 12.sp)
+        if (saved == "requested") Text("saving…", color = Mc.Warn, fontSize = 12.sp, maxLines = 1, softWrap = false)
+        Switch(checked = enabled, onCheckedChange = { save(en = it) }, enabled = am != null, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
+    }
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         if (am != null) (listOf(5, 10, 30) + if (idle in listOf(5, 10, 30)) emptyList() else listOf(idle)).forEach { m ->
             val on = idle == m
             Text("$m", color = if (on) Mc.Accent else Mc.Muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
@@ -215,7 +222,6 @@ private fun AutoModeSection(pc: JSONObject, onSave: (JSONObject) -> Unit) {
                     .clickable { if (!on) save(mins = m) }.padding(horizontal = 9.dp, vertical = 4.dp))
         }
         if (am != null) Text("min", color = Mc.Muted, fontSize = 12.sp)
-        Switch(checked = enabled, onCheckedChange = { save(en = it) }, enabled = am != null, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
     }
     if (am == null) { Text("Waiting for the PC to report its auto mode…", color = Mc.Muted, fontSize = 13.sp); return }
     Text("Idle PC + only AI-friendly apps open: AI on; game: Gaming.", color = Mc.Muted, fontSize = 12.sp)
@@ -358,7 +364,7 @@ fun LocalAiCard(active: Boolean, onOpenReport: (String) -> Unit, onOpenThinks: (
             Box(Modifier.size(10.dp).clip(CircleShape).background(stateColor))
             Spacer(Modifier.width(8.dp))
             Text(stateText, color = stateColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            srv.optString("model").takeIf { it.isNotBlank() && it != "null" }?.let { Text("  ·  $it", color = Mc.Text, fontSize = 14.sp) }
+            srv.optString("model").takeIf { it.isNotBlank() && it != "null" }?.let { Text("  ·  $it", color = Mc.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
         }
         if (state == "busy" || state == "idle") {
             val speed = srv.num("tok_s")?.let { "%.1f tok/s".format(it) } ?: "— tok/s"

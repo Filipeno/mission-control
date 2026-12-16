@@ -1,5 +1,8 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -246,18 +249,18 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
                 onClick = onWake, enabled = !busy && !online,
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                     disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
-                shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(52.dp),
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).heightIn(min = 52.dp),
             ) {
                 Icon(PowerIcon, contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
-                Text(if (online) "PC is on" else "Wake PC", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (online) "PC is on" else "Wake PC", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(
                 onClick = onSleep, enabled = !busy && online && pc.optBoolean("helper"),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
-                shape = RoundedCornerShape(14.dp), modifier = Modifier.height(52.dp),
-            ) { Text("Sleep", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 52.dp),
+            ) { Text("Sleep", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
         }
         if (online && !pc.optBoolean("helper")) {
             Text("Sleep needs the PC helper (mc-pc), which is not reporting.", color = Mc.Muted, fontSize = 14.sp,
@@ -320,10 +323,11 @@ private fun AutoSleepTile(a: JSONObject, modifier: Modifier, call: (String, JSON
                             colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
                     }
                     Text("Sleep after idle", color = Mc.Muted, fontSize = 13.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (m in listOf(15, 30, 60, 90)) {
                             FilterChip(selected = m == min, onClick = { call("/api/autosleep", JSONObject().put("idle_min", m)) },
-                                label = { Text("$m min") },
+                                label = { Text("$m min", maxLines = 1, softWrap = false) },
                                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Mc.NavSelected, selectedLabelColor = Mc.Accent))
                         }
                     }

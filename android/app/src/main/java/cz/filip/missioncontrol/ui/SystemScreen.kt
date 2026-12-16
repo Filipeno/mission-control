@@ -456,10 +456,10 @@ private fun SlimeCard(rb: JSONObject?) {
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.NavSelected).padding(horizontal = 12.dp, vertical = 5.dp))
         }
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Stat("${pub.optInt("playing")}", "Playing now")
-            Stat("${pub.optInt("visits")}", if (pub.optInt("visits_today") > 0) "Visits · +${pub.optInt("visits_today")} today" else "Visits")
-            Stat("${pub.optInt("favorites")}", "Favorites")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat("${pub.optInt("playing")}", "Playing now", Modifier.weight(1f))
+            Stat("${pub.optInt("visits")}", if (pub.optInt("visits_today") > 0) "Visits · +${pub.optInt("visits_today")} today" else "Visits", Modifier.weight(1.3f))
+            Stat("${pub.optInt("favorites")}", "Favorites", Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
         HorizontalDivider(color = Mc.Border)
@@ -493,9 +493,9 @@ private fun SlimeCard(rb: JSONObject?) {
 }
 
 @Composable
-private fun Stat(value: String, label: String) {
-    Column {
-        Text(value, color = Mc.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(value, color = Mc.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         Text(label, color = Mc.Muted, fontSize = 13.sp)
     }
 }

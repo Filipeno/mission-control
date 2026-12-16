@@ -1,5 +1,7 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -470,7 +472,8 @@ fun LoopChatScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 OutlinedTextField(value = input, onValueChange = { if (it.length <= 4000) input = it }, maxLines = 4,
                     placeholder = { Text("e.g. explain this error") }, modifier = Modifier.fillMaxWidth())
             }
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Accent,
                     disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted)
                 Button(onClick = ::send, enabled = input.isNotBlank() && available && !answering, shape = RoundedCornerShape(14.dp),
