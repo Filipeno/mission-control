@@ -7,7 +7,7 @@
 # Logins of Codex and Antigravity are read where their CLIs keep them, used in memory for one read-only
 # usage call, and never sent or saved. Only numbers leave the PC.
 # Config: mc-pc.json next to this file (git-ignored). Started by Task Scheduler (install-mc-pc.ps1).
-param([switch]$Test, [switch]$TestRestart, [switch]$TestBitwarden, [switch]$TestLocalAi, [switch]$TestLoop)   # -Test: print usage + report parts once and exit (nothing is sent)
+param([switch]$Test, [switch]$TestRestart, [switch]$TestBitwarden, [switch]$TestLocalAi, [switch]$TestLoop, [switch]$TestUsage)   # -Test: print usage + report parts once and exit (nothing is sent)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $log = Join-Path $here 'mc-pc.log'
@@ -343,6 +343,14 @@ function Handle-Item($it) {
         Start-LaptopJob $it
     } elseif ($it.kind -eq 'localai-report') {
         try { Send-LocalAiReport $it } catch { Send-Result $it.key $false $_.Exception.Message }
+    } elseif ($it.kind -eq 'usage-settings') {
+        # a settings change from the phone's Usage view: mc_usage.py rewrites only the six settings keys of usage-guard.json
+        $py = Get-PythonExe
+        if (-not $py) { Send-Result $it.key $false 'python not found on the PC'; return }
+        $env:MC_ITEM = ConvertTo-Json $it.patch -Depth 4 -Compress; $env:MC_HUB = $Hub
+        try { $r = (& $py -I (Join-Path $here 'mc_usage.py') settings-write 2>$null | Out-String) | ConvertFrom-Json } catch { $r = @{ ok = $false; detail = $_.Exception.Message } } finally { Remove-Item Env:MC_ITEM,Env:MC_HUB -ErrorAction SilentlyContinue }
+        Write-Log "usage settings from the phone: $($r.ok) $($r.detail)"
+        Send-Result $it.key ([bool]$r.ok) "$($r.detail)"
     } elseif ($it.kind -eq 'rc-queue') {
         $py = (Get-Command python -ErrorAction SilentlyContinue).Source
         if (-not $py) { Send-Result $it.key $false 'python not found on the PC'; return }
@@ -576,6 +584,7 @@ $script:sessionsAt = [datetime]::MinValue
 
 $script:modeJob = $null      # the pc-mode.ps1 run started from the phone: @{ key; proc; out; mode; model; started }
 $script:nextLocalAi = Get-Date
+$script:nextUsageGuard = Get-Date
 function Get-PythonExe { (Get-Command python -ErrorAction SilentlyContinue).Source }
 
 function Get-PcModeReport {
@@ -599,6 +608,15 @@ function Send-LocalAi {
     $text = Get-LocalAiJson
     if (-not $text) { return }
     Api 'Post' '/api/pc/localai' ([byte[]]$utf8.GetBytes($text)) | Out-Null
+}
+
+function Send-Usage {
+    # usage-guard.json (mc_usage.py: times as unix seconds, six settings, no other part editable) -> /api/pc/usage
+    $py = Get-PythonExe; if (-not $py) { return }
+    $env:MC_HUB = $Hub
+    try { $text = (& $py -I (Join-Path $here 'mc_usage.py') snapshot 2>$null | Out-String) } finally { Remove-Item Env:MC_HUB -ErrorAction SilentlyContinue }
+    if ($LASTEXITCODE -ne 0 -or -not $text.Trim()) { return }
+    Api 'Post' '/api/pc/usage' ([byte[]]$utf8.GetBytes($text)) | Out-Null
 }
 
 function Start-ModeSwitch($it) {
@@ -1182,6 +1200,7 @@ if ($Test) {
     exit
 }
 if ($TestLocalAi) { Get-LocalAiJson; exit }
+if ($TestUsage) { $env:MC_HUB = $Hub; & (Get-PythonExe) -I (Join-Path $here 'mc_usage.py') snapshot; exit }   # prints what would be sent (nothing is sent)
 if ($TestLoop) { $env:MC_HUB = $Hub; & (Get-PythonExe) -I (Join-Path $here 'mc_loop.py') test; exit }
 if ($TestBitwarden) { Open-Bitwarden -DryRun | ConvertTo-Json -Compress; exit }
 if ($TestRestart) { Restart-ClaudeApp -DryRun | ConvertTo-Json -Compress; exit }
@@ -1214,6 +1233,11 @@ while ($true) {
             try { Send-LocalAi } catch { Write-Log "localai: $($_.Exception.Message)" }
             $script:nextLocalAi = (Get-Date).AddSeconds(4)
         }
+        if ((Get-Date) -ge $script:nextUsageGuard) {
+            # every 30 s (the Pi watches it for new flags even when the phone is closed), every 4 s while the Usage view is open
+            try { Send-Usage; $script:nextUsageGuard = (Get-Date).AddSeconds($(if ($reply.usage_watch) { 4 } else { 30 })) }
+            catch { Write-Log "usage: $($_.Exception.Message)"; $script:nextUsageGuard = (Get-Date).AddMinutes(5) }
+        }
         try { Send-CardShots } catch { Write-Log "appcard screenshot: $($_.Exception.Message)" }
         if ((Get-Date) -ge $script:nextFolders) { try { Send-Folders; $script:nextFolders = (Get-Date).AddMinutes(5) } catch { Write-Log "folders: $($_.Exception.Message)"; $script:nextFolders = (Get-Date).AddMinutes(1) } }
         try { Sync-Plans } catch { Write-Log "plans sync: $($_.Exception.Message)" }
@@ -1242,5 +1266,5 @@ while ($true) {
         if ($_.ErrorDetails.Message) { $msg += ' ' + $_.ErrorDetails.Message.Substring(0, [Math]::Min(300, $_.ErrorDetails.Message.Length)) }
         if ($msg -ne $lastError) { Write-Log "error: $msg"; $lastError = $msg }
     }
-    Start-Sleep -Milliseconds $(if ($reply.watch -or $reply.ai_watch -or $script:modeJob -or $script:laptopJob) { 1000 } else { 4000 })   # faster while the phone has a session or the Local AI card open
+    Start-Sleep -Milliseconds $(if ($reply.watch -or $reply.ai_watch -or $reply.usage_watch -or $script:modeJob -or $script:laptopJob) { 1000 } else { 4000 })   # faster while the phone has a session or the Local AI card open
 }

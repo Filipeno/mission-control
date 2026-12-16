@@ -303,6 +303,23 @@ class SessionsHub:
         self._verify(token_hash, f"msg|{sid}|{text}", d, "M")
         return self._type(sid, text, "message")
 
+    def find_live(self, uid: str):
+        """The running Claude Desktop session (local, typeable) that a PC-side id names: its session id, its "local_..." id
+        or that id without the prefix (the usage guard may use any of them). None when it is not running / not typeable."""
+        uid = str(uid or "")
+        if not uid:
+            return None
+        with self.lock:
+            fresh = time.time() - self.snap["at"] < FRESH
+            for s in self.snap["sessions"] if fresh else []:
+                if s["kind"] == "desktop" and s["local"] and uid in (s["id"], s["local"], s["local"].removeprefix("local_")):
+                    return dict(s)
+        return None
+
+    def type_text(self, sid: str, text: str, kind: str = "message") -> dict:
+        """Types [text] into a running session. The caller has already checked the phone's signature."""
+        return self._type(sid, text[:4000], kind)
+
     def start_proposal(self, token_hash: str, key: str, d: dict) -> dict:
         if not KEY_RE.match(key) or key.startswith("offer-"):
             raise ValueError("this card can only be answered in Claude Desktop or the Claude app")
