@@ -1551,6 +1551,21 @@ def make_app(state: AppState):
             raise HTTPException(409, "PC helper not connected (is the PC on?)")
         return usage_call(lambda: state.usage.request_action(_hash_token(bearer(req)), d))
 
+    # ------------------------------------------------------------ per-chat tool switches (shown in the Usage screen)
+    @app.get("/api/switches")
+    def switches_view(req: Request):
+        need_app(req)
+        v = state.usage.switches_view()
+        v["pc_online"] = time.time() - state.helper_at < HELPER_STALE
+        return v
+
+    @app.post("/api/switches/off")
+    def switches_off(req: Request, d: dict = Body(default={})):
+        need_app(req)
+        if time.time() - state.helper_at > HELPER_STALE:
+            raise HTTPException(409, "PC helper not connected (is the PC on?)")
+        return usage_call(lambda: state.usage.request_switch_off(d))
+
     # ------------------------------------------------------------ the laptop as a second host
     @app.post("/api/host/report")
     async def host_report(req: Request):
