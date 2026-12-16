@@ -41,7 +41,7 @@ Status key: **done** = works and was verified; **partial** = some of it exists; 
 | Peer link laptop, hand-off, lease | partial (Stage 4) | `internal/peer/` |
 | Live swap of daemon exe | done 2026-12-15 | `mc-desk/WORKLOG.md` |
 | Codex / Gemini adapters | partial or not verified (Stage 5 went to Muse) | `internal/chats/agent.go`, `WORKLOG.md` 2026-12-10 |
-| Mission Control cutover from mc-pc (Stage 3) | **not done** (mc-pc still runs) | `docs/PLAN.md` Stage 3, `pc/mc-pc.ps1` |
+| Mission Control cutover from mc-pc (Stage 3) | **done 2026-12-09** (mc-desk `mcpi.mode=live`, mc-pc task disabled); loose ends and retirement: `docs/cutover-plan.md` | `docs/PLAN.md` Stage 3, `pc/mc-pc.ps1` |
 | Scheduler for always-on scripts (Stage 6), project advisor (11), TikTok (12), self-improve (13), class notes (14) | planned only | `docs/PLAN.md` |
 
 ## 3. Gap table: Claude Desktop Code tab features
