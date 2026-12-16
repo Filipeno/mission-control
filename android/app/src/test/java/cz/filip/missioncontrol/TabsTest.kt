@@ -20,6 +20,7 @@ class TabsTest {
         assertEquals(Tabs.BOARD, Tabs.fromPi(2)!!.tab); assertEquals(Tabs.BOARD_DOCS, Tabs.fromPi(2)!!.board)   // docs
         assertEquals(Tabs.SYSTEMS, Tabs.fromPi(3)!!.tab); assertEquals(Tabs.SYS_HARDWARE, Tabs.fromPi(3)!!.systems)
         assertEquals(Tabs.BOARD, Tabs.fromPi(4)!!.tab); assertEquals(Tabs.BOARD_TODO, Tabs.fromPi(4)!!.board)   // to-do, not Systems
+        assertEquals(Tabs.SYSTEMS, Tabs.fromPi(5)!!.tab); assertEquals(Tabs.SYS_USAGE, Tabs.fromPi(5)!!.systems)   // usage guard warning
         assertNull(Tabs.fromPi(-1)); assertNull(Tabs.fromPi(9))
     }
 

@@ -45,6 +45,7 @@ from system_hub import SystemHub
 from health_hub import HealthHub
 from localai_hub import LocalAiHub
 from loop_hub import Busy, Limited, LoopHub
+from usage_hub import UsageHub
 from ai_hub import AiHub
 from launch_hub import LaunchHub, MAX_UPLOAD
 from host_hub import HostError, HostHub, parse_body
@@ -450,6 +451,7 @@ class AppState:
         self.needs = NeedsHub(cfg, load_json, save_json, self.deliver, self.claude, self.sessions.rules,
                               on_seq=self.store.set_needs_seq, log=self.system.log)
         self.loop = LoopHub()
+        self.usage = UsageHub(load_json, save_json, self.deliver, self.claude, self.sessions, self.system.log)
         self.ai = AiHub(load_json, save_json, self.deliver, self.claude, self.todos, self.docs,
                         lambda: self.settings, lambda: in_quiet(self.settings, datetime.now()))
 
@@ -775,6 +777,8 @@ def make_app(state: AppState):
             out["digest"] = True
         if state.localai.watching():
             out["ai_watch"] = True
+        if state.usage.watching():
+            out["usage_watch"] = True
         loop_req, chat_req = state.loop.pc_requests(), state.loop.pc_chat_requests()
         if loop_req:
             out["loop_req"] = loop_req
@@ -900,6 +904,7 @@ def make_app(state: AppState):
         state.health.on_result(d)
         state.ai.on_result(d)
         state.localai.on_result(d)
+        state.usage.on_result(d)
         state.hosts.on_result(d)
         return {"ok": True}
 
@@ -1505,6 +1510,46 @@ def make_app(state: AppState):
         except ValueError as e:
             raise HTTPException(400, str(e))
         return {"ok": True}
+
+    # ------------------------------------------------------------ usage view (pi/usage_hub.py, pc/mc_usage.py)
+    @app.post("/api/pc/usage")
+    def pc_usage(req: Request, d: dict = Body(default={})):
+        need_pc(req)
+        state.helper_at = time.time()
+        state.usage.on_snapshot(d)
+        return {"ok": True}
+
+    def usage_call(fn):
+        try:
+            return fn()
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except LookupError as e:
+            raise HTTPException(409, str(e))
+        except (ValueError, TypeError) as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/usage")
+    def usage_view(req: Request):
+        need_app(req)
+        v = state.usage.view()
+        v["pc_online"] = time.time() - state.helper_at < HELPER_STALE
+        v["has_key"] = state.claude.has_key(_hash_token(bearer(req)))
+        return v
+
+    @app.post("/api/usage/settings")
+    def usage_settings(req: Request, d: dict = Body(default={})):
+        need_app(req)
+        if time.time() - state.helper_at > HELPER_STALE:
+            raise HTTPException(409, "PC helper not connected (is the PC on?)")
+        return usage_call(lambda: state.usage.request_settings(d))
+
+    @app.post("/api/usage/action")
+    def usage_action(req: Request, d: dict = Body(default={})):
+        need_app(req)
+        if time.time() - state.helper_at > HELPER_STALE:
+            raise HTTPException(409, "PC helper not connected (is the PC on?)")
+        return usage_call(lambda: state.usage.request_action(_hash_token(bearer(req)), d))
 
     # ------------------------------------------------------------ the laptop as a second host
     @app.post("/api/host/report")

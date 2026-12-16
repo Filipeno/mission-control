@@ -20,15 +20,16 @@ fun BoardScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLogged
     }
 }
 
-/** Systems = Devices (PC, laptop, room, lights, Pi) | Hardware (system health, local AI) | Always-allow rules. */
+/** Systems = Devices (PC, laptop, room, lights, Pi) | Hardware (system health, local AI) | Always-allow rules | Usage (Claude usage guard). */
 @Composable
 fun SystemsScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
-        SegmentBar(listOf("Devices", "Hardware", "Always-allow"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
+        SegmentBar(listOf("Devices", "Hardware", "Always-allow", "Usage"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
         val m = Modifier.weight(1f)
         when (seg) {
             Tabs.SYS_HARDWARE -> SystemScreen(onSettings, onLoggedOut, m)
             Tabs.SYS_RULES -> RulesScreen(onLoggedOut, m)
+            Tabs.SYS_USAGE -> UsageScreen(onLoggedOut, m)
             else -> HomeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = m, section = HomeSection.Devices)
         }
     }

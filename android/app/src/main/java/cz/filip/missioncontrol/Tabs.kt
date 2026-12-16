@@ -21,13 +21,14 @@ object Tabs {
     const val SYS_DEVICES = 0
     const val SYS_HARDWARE = 1
     const val SYS_RULES = 2
+    const val SYS_USAGE = 3
 
     /** A tab plus (for Board) the segment to show; -1 = leave the segment as it is. */
     class Dest(val tab: Int, val board: Int = -1, val systems: Int = -1)
 
     /**
      * mc-pi (still the pre-regroup layout) puts a raw `tab` int into notification events:
-     * 0 Home, 1 Claude (approvals, helper news), 2 Docs, 3 System, 4 To-do. Mapped here and only here.
+     * 0 Home, 1 Claude (approvals, helper news), 2 Docs, 3 System, 4 To-do, 5 Usage guard warnings. Mapped here and only here.
      */
     fun fromPi(t: Int): Dest? = when (t) {
         0 -> Dest(OVERVIEW)
@@ -35,6 +36,7 @@ object Tabs {
         2 -> Dest(BOARD, board = BOARD_DOCS)
         3 -> Dest(SYSTEMS, systems = SYS_HARDWARE)
         4 -> Dest(BOARD, board = BOARD_TODO)
+        5 -> Dest(SYSTEMS, systems = SYS_USAGE)
         else -> null
     }
 
