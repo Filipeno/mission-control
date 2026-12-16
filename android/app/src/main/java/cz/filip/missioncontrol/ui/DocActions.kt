@@ -1,5 +1,7 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -152,7 +154,8 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
         text = { Text("You have ${ids.size} open comment${if (ids.size > 1) "s" else ""} on this plan. Approving takes the plan as it is and the comments are not sent.") },
         confirmButton = { TextButton(onClick = { askApprove = false; rejectWith("") }) { Text("Send as changes") } },
         dismissButton = {
-            Row {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow {
                 TextButton(onClick = { askApprove = false; send("allow", "", "Approve plan: $title".take(60), emptyList()) }) { Text("Approve anyway") }
                 TextButton(onClick = { askApprove = false }) { Text("Cancel") }
             }

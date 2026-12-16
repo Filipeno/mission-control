@@ -130,7 +130,7 @@ class SessionWidget : GlanceAppWidget() {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     (if (s.optBoolean("pinned")) "PINNED · " else "LATEST · ") + label.uppercase(),
-                    style = TextStyle(color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    style = TextStyle(color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold), maxLines = 1,
                     modifier = GlanceModifier.defaultWeight(),
                 )
                 if (stale) Text("as of " + SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(at)), style = TextStyle(color = cWarn, fontSize = 11.sp))
@@ -148,12 +148,12 @@ class SessionWidget : GlanceAppWidget() {
                     Box(
                         GlanceModifier.defaultWeight().background(ImageProvider(R.drawable.w_btn_accent)).padding(vertical = 9.dp)
                             .clickable(answer(c, gate, "allow")), contentAlignment = Alignment.Center,
-                    ) { Text("Allow", style = TextStyle(color = cOnAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)) }
+                    ) { Text("Allow", maxLines = 1, style = TextStyle(color = cOnAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)) }
                     Spacer(GlanceModifier.width(8.dp))
                     Box(
                         GlanceModifier.defaultWeight().background(ImageProvider(R.drawable.w_btn_dark)).padding(vertical = 9.dp)
                             .clickable(answer(c, gate, "deny")), contentAlignment = Alignment.Center,
-                    ) { Text("Deny", style = TextStyle(color = cText, fontSize = 14.sp, fontWeight = FontWeight.Bold)) }
+                    ) { Text("Deny", maxLines = 1, style = TextStyle(color = cText, fontSize = 14.sp, fontWeight = FontWeight.Bold)) }
                 }
             } else if (asks != null) {
                 Spacer(GlanceModifier.height(6.dp))

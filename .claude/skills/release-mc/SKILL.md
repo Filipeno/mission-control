@@ -8,6 +8,7 @@ disable-model-invocation: true
 
 Run this skill only when a Mission Control release is requested.
 
+0. If the release changes UI, check it at 360 dp + font scale 1.3 + large display first (README, "UI check before every release").
 1. Read `android/app/build.gradle.kts` and record `versionCode` and `versionName`.
 2. Bump both version fields in that file according to the requested release version.
 3. From `android/`, build the public APK with the repository command:

@@ -39,9 +39,11 @@ fun SegmentBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mo
                         .semantics { role = Role.Tab; this.selected = i == selected }.padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(t, color = if (i == selected) Mc.Text else Mc.Muted, fontSize = 14.sp,
-                        fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    CapFontScale {
+                        Text(t, color = if (i == selected) Mc.Text else Mc.Muted, fontSize = 14.sp,
+                            fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1,
+                            softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    }
                 }
             }
         }

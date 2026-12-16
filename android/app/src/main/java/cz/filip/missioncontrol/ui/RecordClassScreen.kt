@@ -1,5 +1,7 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -312,7 +314,7 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     onClick = { startWithPerm() },
                     colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
                     Text("Start recording", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -325,17 +327,17 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         },
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).height(52.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
-                        Text(if (status == RecordStatus.RECORDING) "Pause" else "Resume", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (status == RecordStatus.RECORDING) "Pause" else "Resume", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = { RecordService.stop(ctx) },
                         colors = ButtonDefaults.buttonColors(containerColor = Mc.Bad, contentColor = Mc.OnBad),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).height(52.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
-                        Text("Stop & queue", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Stop & queue", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
             }

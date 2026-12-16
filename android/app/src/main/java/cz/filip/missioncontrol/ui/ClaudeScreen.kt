@@ -1,5 +1,9 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -327,7 +331,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
 
 @Composable
 private fun Chip(text: String, fg: Color, bg: Color, modifier: Modifier = Modifier) =
-    Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+    Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
         modifier = modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 12.dp, vertical = 6.dp))
 
 @Composable
@@ -369,7 +373,7 @@ private fun HelperQuestionCard(q: JSONObject, onSend: (String) -> Unit) {
             OutlinedTextField(value = text, onValueChange = { if (it.length <= 1000) text = it }, minLines = 2, placeholder = { Text("e.g. yes, go ahead") }, supportingText = { Text("Max 1000 characters") },
                 modifier = Modifier.fillMaxWidth())
             Button(onClick = { onSend(text.trim()); text = "" }, enabled = text.isNotBlank(), shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(46.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 46.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
                 Text("Send answer", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -405,21 +409,21 @@ private fun ApprovalCard(a: JSONObject, busy: Boolean, onAnswer: (String, String
         Spacer(Modifier.height(12.dp))
         if (busy) { Text("Waiting for fingerprint…", color = Mc.Muted, fontSize = 14.sp); return@McCard }
         if (options.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.take(3).forEach { o -> DarkButton(o, Modifier.weight(1f)) { onAnswer("option", o) } }
-                DarkButton("Reply", Modifier.weight(1f), onClick = onReply)
-            }
-            if (options.size > 3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                options.drop(3).forEach { o -> DarkButton(o, Modifier.weight(1f)) { onAnswer("option", o) } }
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { o -> DarkButton(o) { onAnswer("option", o) } }
+                DarkButton("Reply", onClick = onReply)
             }
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onAnswer("approve", "") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1.6f).height(50.dp),
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onAnswer("approve", "") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 50.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
-                    Text("Approve", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Approve", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
-                DarkButton("Reject", Modifier.weight(1f), outlined = true) { onAnswer("reject", "") }
-                DarkButton("Reply", Modifier.weight(1f), onClick = onReply)
+                DarkButton("Reject", outlined = true) { onAnswer("reject", "") }
+                DarkButton("Reply", onClick = onReply)
             }
         }
     }
@@ -427,10 +431,11 @@ private fun ApprovalCard(a: JSONObject, busy: Boolean, onAnswer: (String, String
 
 @Composable
 private fun DarkButton(text: String, modifier: Modifier = Modifier, color: Color = Mc.Text, outlined: Boolean = false, onClick: () -> Unit) =
-    OutlinedButton(onClick = onClick, modifier = modifier.height(50.dp), shape = RoundedCornerShape(14.dp),
+    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = if (outlined) Color.Transparent else Mc.ButtonDark, contentColor = color),
         border = androidx.compose.foundation.BorderStroke(1.dp, if (outlined) Mc.NavIdle else Mc.Border)) {
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 
 private val day = SimpleDateFormat("d MMM", Locale.ENGLISH)
@@ -491,8 +496,9 @@ private fun UsageCard(usage: JSONObject, parked: JSONObject) {
                 val pct = w.optDouble("used_pct").takeIf { !it.isNaN() }
                 val reset = w.optDouble("resets_at").takeIf { !it.isNaN() }
                 val color = when { (pct ?: 0.0) >= 100 -> Mc.Bad; (pct ?: 0.0) >= 80 -> Mc.Warn; else -> Mc.Accent }
-                Row(Modifier.padding(top = 8.dp)) {
-                    Text(windowLabel(w), color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(windowLabel(w), color = Mc.Muted, fontSize = 14.sp, maxLines = 1, softWrap = false)
                     Text(listOfNotNull(pct?.let { "${it.toInt()}%" }, reset?.let { "resets ${backAt(it)}" }).joinToString(" · "),
                         color = if (color == Mc.Accent) Mc.Text else color, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
                 }
@@ -623,7 +629,7 @@ private fun IdeaDock(audioMode: Boolean) {
 
     Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Idea for Claude's inbox…") },
+        OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Idea for Claude's inbox…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             maxLines = 4, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
         val recording = recorder != null
         IconButton(onClick = { mic() }, modifier = Modifier.size(50.dp).clip(RoundedCornerShape(14.dp))

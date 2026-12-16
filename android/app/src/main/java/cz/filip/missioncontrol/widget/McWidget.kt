@@ -150,7 +150,7 @@ class McWidget : GlanceAppWidget() {
                     Text("PC", style = TextStyle(color = cMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold))
                     Text(
                         if (online) "Awake" else if (st.waking) "Waking…" else "Asleep",
-                        style = TextStyle(color = cText, fontSize = if (large) 24.sp else 20.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = cText, fontSize = if (large) 24.sp else 20.sp, fontWeight = FontWeight.Bold), maxLines = 1,
                     )
                 }
                 Box(
@@ -161,7 +161,7 @@ class McWidget : GlanceAppWidget() {
                 ) {
                     Text(
                         if (online) "Sleep" else "Wake",
-                        style = TextStyle(color = if (online) cText else cOnAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = if (online) cText else cOnAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1,
                     )
                 }
             }
@@ -169,7 +169,7 @@ class McWidget : GlanceAppWidget() {
             if (large) {
                 Row(GlanceModifier.fillMaxWidth()) {
                     Tile(
-                        c, "CLAUDE", "${cl?.optInt("working") ?: 0} working", "${cl?.optInt("waiting") ?: 0} need you",
+                        c, "CLAUDE", "${cl?.optInt("working") ?: 0}", "working · ${cl?.optInt("waiting") ?: 0} need you",
                         cText, tab = Tabs.CHATS, mod = GlanceModifier.defaultWeight(),
                     )
                     Spacer(GlanceModifier.width(8.dp))
@@ -203,9 +203,9 @@ class McWidget : GlanceAppWidget() {
         mod: GlanceModifier = GlanceModifier,
     ) {
         Column(mod.background(ImageProvider(R.drawable.w_tile)).padding(10.dp).clickable(open(c, tab))) {
-            Text(label, style = TextStyle(color = cMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold))
-            Text(value, style = TextStyle(color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold))
-            Text(sub, style = TextStyle(color = cMuted, fontSize = 11.sp), maxLines = 1)
+            Text(label, style = TextStyle(color = cMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(value, style = TextStyle(color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(sub, style = TextStyle(color = cMuted, fontSize = 11.sp), maxLines = 2)
         }
     }
 }

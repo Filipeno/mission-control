@@ -1,5 +1,7 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
@@ -221,7 +223,7 @@ fun TodoScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
 
 @Composable
 private fun Chip(text: String, color: Color) =
-    Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+    Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).padding(horizontal = 10.dp, vertical = 4.dp))
 
 @Composable
@@ -314,7 +316,7 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
             }
             if (hasChecklist) Button(onClick = { checklist = true }, shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
-                modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Open the checklist", fontSize = 16.sp) }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Open the checklist", fontSize = 16.sp) }
             if (photos.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 photos.forEach { f -> Box(Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).clickable { viewPhoto = f }) { TodoPhoto(id, f, fill = true) } }
             }
@@ -332,14 +334,16 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
                 onClosed("cant")
             }, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Warn),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Warn),
-                modifier = Modifier.weight(1f).height(54.dp)) { Text("Can't do it", fontSize = 16.sp) }
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 54.dp)) { Text("Can't do it", fontSize = 16.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             Button(enabled = !closing, onClick = {
                 closing = true
                 send("/api/todos/$id/result", JSONObject().put("status", "done").put("note", note ?: ""))
                 onClosed("done")
             }, shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
-                modifier = Modifier.weight(1f).height(54.dp)) { Text("Done", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 54.dp)) { Text("Done", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
         }
     }
 
@@ -367,4 +371,5 @@ private fun TodoPhoto(id: String, file: String, fill: Boolean) {
 @Composable
 private fun SmallBtn(text: String, onClick: () -> Unit) =
     OutlinedButton(onClick = onClick, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text)) { Text(text, fontSize = 14.sp) }
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text)) { Text(text, fontSize = 14.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
