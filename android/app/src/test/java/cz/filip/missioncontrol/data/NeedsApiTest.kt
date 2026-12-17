@@ -146,24 +146,24 @@ class NeedsApiTest {
         assertTrue(Regex("[A-Za-z0-9_-]{36}").matches(java.util.UUID.randomUUID().toString()))   // the default id source
     }
 
-    @Test fun networkErrorKeepsTapAndRetryReusesBodySigAndId() {
+    @Test fun networkErrorKeepsTapAndRetryReusesBodyAndId() {
         val e = Env(); val c = e.client()
-        val tap = (c.prepareApproval(approval(), "allow") as NeedsResult.Ok).value.finish("SIG1")
+        val tap = (c.prepareApproval(approval(), "allow") as NeedsResult.Ok).value.finish(null)   // tier 0: no fingerprint, no sig
         e.t.script.addLast(IOException("down")); e.t.script.addLast(reply(503, """{"error":"mc_offline"}"""))
         assertTrue(c.send(tap) is NeedsResult.Offline)
         assertEquals(1, e.store().all().size)                      // persisted before/through the failure
         assertTrue(c.retryPending()[0].second is NeedsResult.Offline)
-        e.now += 600                                               // time moves on; the retry must not re-sign
+        e.now += 600                                               // time moves on; the retry repeats the same bytes
         assertTrue(c.retryPending()[0].second is NeedsResult.Ok)
         assertEquals(0, e.store().all().size)                      // cleared on success
         assertEquals(3, e.t.sent.size); assertEquals(1, e.t.sent.map { it.third }.toSet().size)   // identical bytes each time
-        assertTrue(e.t.sent[0].third!!.contains("\"sig\":\"SIG1\""))
+        assertFalse(e.t.sent[0].third!!.contains("\"sig\""))
     }
 
     @Test fun persistedBeforeSendAndSurvivesRestart() {
         val e = Env()
         val c1 = e.client()
-        val tap = (c1.prepareApproval(approval(), "allow") as NeedsResult.Ok).value.finish("SIG1")
+        val tap = (c1.prepareApproval(approval(), "allow") as NeedsResult.Ok).value.finish(null)   // tier 0: no fingerprint, no sig
         var seenBeforeRequest = -1
         val probing = object : NeedsTransport {
             override fun send(method: String, path: String, bodyText: String?): RawReply { seenBeforeRequest = e.store().all().size; throw IOException("killed") }
@@ -174,7 +174,7 @@ class NeedsApiTest {
         val c2 = e.client()
         assertEquals(1, c2.pending.all().size)
         val before = c2.pending.all()[0]
-        assertEquals(tap.body, before.body); assertEquals("SIG1", before.sig); assertEquals(tap.mutationId, before.mutationId); assertEquals(tap.ts, before.ts)
+        assertEquals(tap.body, before.body); assertNull(before.sig); assertEquals(tap.mutationId, before.mutationId); assertEquals(tap.ts, before.ts)
         e.t.script.addLast(reply(200, """{"ok":true,"id":"a1","action":"allow","version":2,"tier":"M"}"""))
         assertTrue(c2.retryPending()[0].second is NeedsResult.Ok)
         assertEquals(tap.body, e.t.sent.single().third); assertEquals(0, c2.pending.all().size)
