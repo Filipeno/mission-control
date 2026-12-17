@@ -210,3 +210,10 @@ def needs_tier(item: dict, action: str, always: bool = False, text: str = "", an
 
 def new_session_tier(permission: str) -> str:
     return "M" if permission == "default" else "H"
+
+
+def new_chat_tier() -> str:
+    """Starting an mc-desk chat from the phone (desk_hub.py): always H. It creates a writer chat in a chosen
+    folder with an arbitrary first message, like a new session in a non-default permission mode; the 5-minute
+    window key is never enough, whatever the engine."""
+    return "H"

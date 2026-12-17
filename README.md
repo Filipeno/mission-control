@@ -27,7 +27,8 @@ decides how strong it must be (`pi/tiers.py`):
 - **0, no fingerprint:** any Deny without a note, picking an offered option in a question.
 - **M, 5-minute window:** routine Allow, plan approval, free-text answers, messages, starting a session in the default
   mode. One fingerprint (or PIN) opens a 5-minute window; a second KeyStore key signs without a prompt inside it.
-- **H, every time:** changing auto-approve, a new session in any other permission mode, "Allow once" on a Claude app
+- **H, every time:** changing auto-approve, a new session in any other permission mode, starting a new mc-desk chat
+  (any engine: `docs/desk-chats.md`), "Allow once" on a Claude app
   card, key changes, and Bash / PowerShell commands that look destructive (rm/del -r, git push or force,
   deploy / publish / release, `curl | sh`, registry, money, ssh). Unknown tools and unreadable commands are H as well.
 

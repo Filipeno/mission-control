@@ -109,6 +109,9 @@ class Classifier(unittest.TestCase):
         for m in ("acceptEdits", "auto", "bypassPermissions"):
             self.assertEqual(tiers.new_session_tier(m), "H")
 
+    def test_new_chat_tier_is_h(self):
+        self.assertEqual(tiers.new_chat_tier(), "H")   # a writer chat + arbitrary first message: every time
+
 
 class NeedsTiers(unittest.TestCase):
     """mc-desk Needs answers (tiers.needs_tier): item = fresh hub_needs row."""

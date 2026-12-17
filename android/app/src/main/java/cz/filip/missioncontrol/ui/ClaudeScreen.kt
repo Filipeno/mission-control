@@ -115,7 +115,7 @@ object LegacyNeeds {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                  section: ClaudeSection = ClaudeSection.Chats, newNeedsCount: Int = 0,
@@ -133,6 +133,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     var openSid by remember { mutableStateOf<String?>(null) }
     var gateConfig by remember { mutableStateOf(false) }
     var newSheet by remember { mutableStateOf(false) }
+    var newChatSheet by remember { mutableStateOf(false) }
     var answered by remember { mutableStateOf(setOf<String>()) }     // approvals answered on this phone, hidden at once
 
     suspend fun load() {
@@ -249,12 +250,22 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     if (section == ClaudeSection.Chats) {
                         val working = live?.optJSONArray("sessions").objects().count { it.optString("state") == "working" }
                         Chip("$working working", Mc.Accent, Mc.NavSelected, Modifier.padding(bottom = 8.dp))
-                        IconButton(onClick = { newSheet = true }, modifier = Modifier.padding(bottom = 2.dp).size(48.dp)) {
-                            Icon(Icons.Filled.Add, contentDescription = "New session", tint = Mc.Accent)
-                        }
                     }
                     IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
+                    }
+                }
+                if (section == ClaudeSection.Chats) {
+                    // Two different starts, labelled as such: a chat on the PC (any engine) vs a Claude Code session.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { newChatSheet = true }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = Mc.OnAccent)
+                            Text("New chat", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        OutlinedButton(onClick = { newSheet = true }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                            Text("New session", fontSize = 15.sp, maxLines = 1)
+                        }
                     }
                 }
                 if (section == ClaudeSection.Needs) top()
@@ -316,6 +327,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         )
     }
     if (newSheet) NewSessionSheet { newSheet = false; scope.launch { load() } }
+    if (newChatSheet) NewChatSheet(onClose = { newChatSheet = false }, onStarted = { scope.launch { load() } })
     if (gateConfig) GateConfigDialog(live?.optJSONObject("gate_config")?.optString("auto") ?: "none",
         live?.optBoolean("has_key") == true) { gateConfig = false; scope.launch { load() } }
     bigPicture?.let { (id, n) ->

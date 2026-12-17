@@ -1,0 +1,265 @@
+package cz.filip.missioncontrol.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
+import cz.filip.missioncontrol.data.Desk
+import cz.filip.missioncontrol.data.DeskChat
+import cz.filip.missioncontrol.data.DeskChatRequest
+import cz.filip.missioncontrol.data.DeskEngine
+import cz.filip.missioncontrol.data.DeskEngines
+import cz.filip.missioncontrol.data.DeskResult
+import kotlinx.coroutines.launch
+
+private const val MAX_FIRST_MESSAGE = 8000
+private const val MAX_TITLE = 120
+private const val MAX_FOLDER = 260
+
+/** One engine as a tappable card; an unavailable engine is greyed, says why, and cannot be picked. */
+@Composable
+private fun EngineCard(e: DeskEngine, selected: Boolean, onPick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (selected) Mc.Chip else Mc.Card)
+            .border(if (selected) 2.dp else 1.dp, if (selected) Mc.Accent else Mc.Border, shape)
+            .then(if (e.available) Modifier.clickable { onPick() } else Modifier)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(e.label, color = if (e.available) Mc.Text else Mc.Muted, fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (e.goodFor.isNotBlank()) Text(e.goodFor, color = Mc.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!e.available) Text(e.reason.ifBlank { "Not available right now." }, color = Mc.Warn, fontSize = 13.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * "New chat" bottom sheet in the Chats tab: starts a chat on the PC (mc-desk, any engine) through the Pi proxy.
+ * Not the same as "New session" (a Claude Code session the main session starts). Tier H: a fingerprint every time.
+ * [onStarted] runs after a chat was created (refresh the list); the sheet then closes itself.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf<DeskEngines?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    var engineId by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    var effort by remember { mutableStateOf("") }
+    var folder by remember { mutableStateOf("") }
+    var folderTouched by remember { mutableStateOf(false) }
+    var title by remember { mutableStateOf("") }
+    var firstMessage by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(reload) {
+        loaded = null; loadError = null
+        when (val r = Desk.fetchEngines(ctx)) {
+            is DeskResult.Ok -> {
+                loaded = r.value
+                // Preselect once per load: the first available engine, its default model, the first allowed folder.
+                val first = r.value.engines.firstOrNull { it.available }
+                if (first != null && engineId.isEmpty()) {
+                    engineId = first.id; model = first.preselectedModel(); effort = ""
+                    if (!folderTouched) folder = if (first.id == DeskChat.LOCAL_ENGINE) "" else r.value.folderRoots.firstOrNull() ?: ""
+                }
+            }
+            is DeskResult.NotConfigured ->
+                loadError = "New chats are not set up yet: the Pi has no mc-desk relay configured."
+            is DeskResult.Unauthorized -> loadError = "The login has expired. Log in again in Settings."
+            is DeskResult.Offline -> loadError = r.message
+            is DeskResult.Cancelled -> loadError = r.reason
+            is DeskResult.Error -> loadError = r.detail.ifBlank { "The Pi refused: ${r.code} (${r.status})" }
+        }
+    }
+
+    val data = loaded
+    val engine = data?.engine(engineId)
+    val request = DeskChatRequest(engineId, model, folder, title, firstMessage, effort).normalized()
+    val problem = if (data == null) "Loading engines…" else DeskChat.validate(request, engine, data.folderRoots)
+    // The folder problem is shown under the field; "write a first message" is not nagged about before typing.
+    val folderProblem = if (data == null || engine == null) null else DeskChat.folderProblem(engineId, request.folder, data.folderRoots)
+
+    fun pickEngine(e: DeskEngine) {
+        if (!e.available || busy) return
+        engineId = e.id; model = e.preselectedModel(); effort = ""; error = null
+        if (!folderTouched) folder = when {
+            e.id == DeskChat.LOCAL_ENGINE -> ""
+            folder.isBlank() -> data?.folderRoots?.firstOrNull() ?: ""
+            else -> folder
+        }
+    }
+
+    fun start() {
+        if (busy || problem != null) return
+        val act = ctx as? FragmentActivity
+        if (act == null) { error = "No activity to ask for a fingerprint."; return }
+        busy = true; error = null          // instant feedback; the button stays busy through prompt + request
+        val summary = "Start chat · ${engine?.label ?: engineId}" +
+            (if (request.folder.isNotBlank()) " · ${request.folder}" else "")
+        scope.launch {
+            val r = Desk.createChat(act, request, summary.take(60))
+            busy = false
+            when (r) {
+                is DeskResult.Ok -> {
+                    Toast.makeText(ctx, "Chat started${if (r.value.title.isNotBlank()) ": ${r.value.title}" else ""}", Toast.LENGTH_LONG).show()
+                    onStarted(); onClose()
+                }
+                is DeskResult.Cancelled -> error = r.reason
+                is DeskResult.NotConfigured -> error = "New chats are not set up yet: the Pi has no mc-desk relay configured."
+                is DeskResult.Unauthorized -> error = "The login has expired. Log in again in Settings."
+                // A lost answer is not proof nothing started: the request may have reached the PC.
+                is DeskResult.Offline -> error = "${r.message} The chat may still have started; check the Chats list before trying again."
+                is DeskResult.Error -> error = when {
+                    r.status >= 500 -> "${r.detail.ifBlank { "The Pi answered ${r.status} (${r.code})." }} The chat may still have started; check the Chats list before trying again."
+                    else -> r.detail.ifBlank { "Not started: ${r.code} (${r.status})" }
+                }
+            }
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("NEW CHAT", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("Starts a chat on the PC in a project folder, with the engine you pick. Needs your fingerprint.",
+                color = Mc.Muted, fontSize = 13.sp)
+            when {
+                data == null && loadError == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Mc.Accent, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Loading engines…", color = Mc.Muted, fontSize = 14.sp, maxLines = 1)
+                }
+                loadError != null -> {
+                    Text(loadError!!, color = Mc.Bad, fontSize = 14.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { reload++ }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                            Text("Try again", maxLines = 1)
+                        }
+                    }
+                }
+                data != null -> {
+                    if (data.engines.isEmpty()) Text("The PC sent no engines.", color = Mc.Warn, fontSize = 14.sp)
+                    Text("Engine", color = Mc.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    data.engines.forEach { e -> EngineCard(e, e.id == engineId) { pickEngine(e) } }
+                    if (engine != null && engine.models.isNotEmpty()) {
+                        Choice("Model", engine.models.map { m ->
+                            m.id to (m.label + when (m.loaded) { true -> " · loaded"; false -> " · not loaded"; null -> "" })
+                        }, model) { if (!busy) model = it }
+                    }
+                    if (engine != null && engine.efforts.isNotEmpty()) {
+                        Choice("Effort", listOf("" to "Default") + engine.efforts.map { it to it.replaceFirstChar { c -> c.uppercase() } },
+                            effort) { if (!busy) effort = it }
+                    }
+                    Text("Folder", color = Mc.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (data.folderRoots.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            data.folderRoots.forEach { root ->
+                                val sel = request.folder.equals(root, ignoreCase = true)
+                                Text(root, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                                        .background(if (sel) Mc.Accent else Mc.Card)
+                                        .clickable(enabled = !busy) { folder = root; folderTouched = true }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp))
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = folder,
+                        onValueChange = { if (it.length <= MAX_FOLDER) { folder = it; folderTouched = true } },
+                        label = { Text(if (engineId == DeskChat.LOCAL_ENGINE) "Folder (optional)" else "Folder", maxLines = 1) },
+                        placeholder = { Text(data.folderRoots.firstOrNull()?.let { "$it\\my-project" } ?: "D:\\projekty\\my-project", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingText = {
+                            Text(folderProblem ?: if (engineId == DeskChat.LOCAL_ENGINE && folder.isBlank())
+                                "Empty: the local chat uses its fixed folder on the PC."
+                            else "Inside ${data.folderRoots.joinToString(" or ").ifBlank { "an allowed folder" }}.",
+                                color = if (folderProblem != null) Mc.Bad else Mc.Muted)
+                        },
+                        isError = folderProblem != null,
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { if (it.length <= MAX_TITLE) title = it },
+                        label = { Text("Title (optional)", maxLines = 1) },
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = firstMessage,
+                        onValueChange = { if (it.length <= MAX_FIRST_MESSAGE) firstMessage = it },
+                        label = { Text("First message", maxLines = 1) },
+                        minLines = 4, maxLines = 10, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    )
+                    error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }
+                    Button(
+                        enabled = !busy && problem == null, onClick = { start() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(Modifier.size(18.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Text(if (busy) "Starting…" else "Start chat (fingerprint)", fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (problem != null && !busy && firstMessage.isNotBlank())
+                        Text(problem, color = Mc.Muted, fontSize = 13.sp)
+                }
+            }
+            TextButton(enabled = !busy, onClick = onClose) { Text("Cancel", maxLines = 1) }
+        }
+    }
+}

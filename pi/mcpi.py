@@ -39,6 +39,7 @@ from pathlib import Path
 from claude_hub import ClaudeHub, approval_notification
 from sessions_hub import SessionsHub
 from needs_hub import NeedsError, NeedsHub
+from desk_hub import DeskHub
 from docs_hub import DocsHub
 from todo_hub import TodoHub
 from system_hub import SystemHub
@@ -64,7 +65,7 @@ DEFAULTS = {
     "NTFY_URL": "http://127.0.0.1:2586",   # mc-pi posts here (local, not through the tunnel)
     "NTFY_TOKEN": "",
     "PC_TOKEN": "",
-    # Needs relay to mc-desk (needs_hub.py): empty = off. MCDESK_TOKEN is mc-desk's main token; it stays in this file.
+    # Needs + New chat relays to mc-desk (needs_hub.py, desk_hub.py): empty = off. MCDESK_TOKEN is mc-desk's main token; it stays in this file.
     "MCDESK_URL": "", "MCDESK_TOKEN": "",
     # stage 6 (System tab). All optional; see mc-pi.env.example.
     "ROBLOX_UNIVERSE": "", "ROBLOX_KEY": "",
@@ -450,6 +451,7 @@ class AppState:
         self.sessions.log = self.system.log
         self.needs = NeedsHub(cfg, load_json, save_json, self.deliver, self.claude, self.sessions.rules,
                               on_seq=self.store.set_needs_seq, log=self.system.log)
+        self.desk = DeskHub(cfg, self.claude, log=self.system.log)   # New chat relay (desk_hub.py), same MCDESK_* pair
         self.loop = LoopHub()
         self.usage = UsageHub(load_json, save_json, self.deliver, self.claude, self.sessions, self.system.log)
         self.ai = AiHub(load_json, save_json, self.deliver, self.claude, self.todos, self.docs,
@@ -1119,6 +1121,27 @@ def make_app(state: AppState):
     @app.post("/api/needs/rules/{rid}/remove")
     def needs_rule_remove(req: Request, rid: str, d: dict = Body(default={})):
         return needs_call(req, lambda: state.needs.remove_rule(_hash_token(bearer(req)), rid, d))
+
+    # ------------------------------------------------------------ New chat relay to mc-desk (desk_hub.py)
+    def desk_call(req: Request, fn):
+        need_app(req)
+        if not state.desk.configured:
+            return JSONResponse({"error": "not_configured", "detail": "desk relay is not configured"}, status_code=404)
+        try:
+            return fn()
+        except NeedsError as e:
+            return JSONResponse(e.body(), status_code=e.status)
+
+    @app.get("/api/desk/engines")
+    def desk_engines(req: Request):
+        return desk_call(req, state.desk.engines)
+
+    @app.post("/api/desk/chats")
+    def desk_chats(req: Request, d: dict = Body(default={})):
+        def create():
+            status, chat = state.desk.create_chat(_hash_token(bearer(req)), d)
+            return JSONResponse(chat, status_code=status)
+        return desk_call(req, create)
 
     @app.post("/api/ideas")
     async def idea(req: Request):

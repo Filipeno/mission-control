@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.filip.missioncontrol.data.Api
@@ -65,7 +66,7 @@ internal fun Choice(label: String, options: List<Pair<String, String>>, value: S
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (id, text) ->
             val sel = id == value
-            Text(text, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp,
+            Text(text, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) Mc.Accent else Mc.Card).clickable { onPick(id) }
                     .padding(horizontal = 12.dp, vertical = 8.dp))
         }
