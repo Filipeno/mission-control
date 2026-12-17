@@ -53,7 +53,7 @@ class DeskApiTest {
         // A default_model that is not offered falls back to the first offered model.
         val odd = DeskParse.engines(JSONObject("""{"engines":[{"id":"x","available":true,
             "models":[{"id":"a"}],"default_model":"gone"}]}""")).engines[0]
-        assertEquals("a", odd.label); assertEquals("a", odd.models[0].label); assertEquals("a", odd.preselectedModel())
+        assertEquals("x", odd.label); assertEquals("a", odd.models[0].label); assertEquals("a", odd.preselectedModel())
         assertEquals(emptyList<String>(), DeskParse.engines(JSONObject("{}")).folderRoots)
     }
 
