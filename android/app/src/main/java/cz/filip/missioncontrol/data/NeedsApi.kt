@@ -248,7 +248,7 @@ object NeedsSigning {
     fun needsText(id: String, action: String, always: Boolean, expectedVersion: Int, mutationId: String, ts: Long, content: Map<String, Any?>): String =
         "needs|$id|$action|${if (always) 1 else 0}|$expectedVersion|$mutationId|$ts|${contentHash(content)}"
 
-    /** `gate|<gid>|allow||always|<ts>` (desktop gate Always, tier H). */
+    /** `gate|<gid>|allow||always|<ts>` (desktop gate Always, no fingerprint). */
     fun gateAlwaysText(gid: String, ts: Long): String = "gate|$gid|allow||always|$ts"
 }
 
@@ -324,7 +324,7 @@ class NeedsClient(
 
     // ---- taps. One fresh mutation_id per prepare* call (= per tap).
 
-    /** Allow / deny (with optional [text]) / always-allow. [always] means decision "allow" + Always (tier H). */
+    /** Allow / deny (with optional [text]) / always-allow. No fingerprint for any of them (Filip 2026-12-17). */
     fun prepareApproval(need: ApprovalNeed, decision: String, always: Boolean = false, text: String = ""): NeedsResult<Prepared> {
         if (decision != "allow" && decision != "deny") return NeedsResult.Invalid("bad_args", "decision must be allow or deny")
         if (need.informational || need.tiers == null) return NeedsResult.Invalid("informational", "answered on the PC / phone gate")
@@ -335,12 +335,7 @@ class NeedsClient(
             if (need.tiers.always == null) return NeedsResult.Invalid("always_not_allowed", "mc-pi does not offer always for this request")
         }
         val t = text.codePointLimit(1000)
-        val tier = when {
-            always -> "H"                                   // Always is H, whatever the list says
-            decision == "allow" -> need.tiers.allow
-            t.isEmpty() -> need.tiers.deny
-            else -> need.tiers.denyText
-        }.let(::safeTier)
+        val tier = "0"                                      // approval answers need no fingerprint, Always included
         val ts = nowSec(); val mid = newId()
         val signed = NeedsSigning.needsText(need.approvalId, decision, always, need.version, mid, ts, NeedsSigning.approvalContent(t))
         val title = (if (always) "Always allow " else if (decision == "allow") "Allow " else "Deny ") + need.tool
@@ -356,7 +351,7 @@ class NeedsClient(
 
     /**
      * Answer a question card. [answers]: question text -> chosen labels (one for single select; several for multi select).
-     * [other]: question text -> free text (tier M). [skip]: skip the whole card (answers/other are then ignored).
+     * [other]: question text -> free text. [skip]: skip the whole card (answers/other are then ignored).
      */
     fun prepareQuestion(need: QuestionNeed, answers: Map<String, List<String>>, other: Map<String, String> = emptyMap(), skip: Boolean = false): NeedsResult<Prepared> {
         if (need.informational || need.tiers == null) return NeedsResult.Invalid("informational", "answered on the PC / phone gate")
@@ -366,7 +361,7 @@ class NeedsClient(
         val oth = if (skip) emptyMap() else other.filterValues { it.isNotEmpty() }
         if (!skip && ans.isEmpty() && oth.isEmpty()) return NeedsResult.Invalid("bad_answer", "no answers")
         val action = if (skip) "skip" else "answer"
-        val tier = safeTier(if (skip) need.tiers.skip else if (oth.isNotEmpty()) need.tiers.other else need.tiers.answer)
+        val tier = "0"                                      // question answers need no fingerprint either
         val ts = nowSec(); val mid = newId()
         val signed = NeedsSigning.needsText(need.approvalId, action, false, need.version, mid, ts, NeedsSigning.questionContent(ans, oth, skip))
         return NeedsResult.Ok(Prepared(tier, signed, if (skip) "Skip question" else "Answer question") { sig ->
@@ -381,20 +376,20 @@ class NeedsClient(
         })
     }
 
-    /** Remove an always-allow rule (tier M, expected_version 0). */
+    /** Remove an always-allow rule (no fingerprint, expected_version 0). */
     fun prepareRemoveRule(rid: String): Prepared {
         val ts = nowSec(); val mid = newId()
         val signed = NeedsSigning.needsText(rid, "remove", false, 0, mid, ts, NeedsSigning.removeContent)
-        return Prepared("M", signed, "Remove always-allow rule") { sig ->
+        return Prepared("0", signed, "Remove always-allow rule") { sig ->
             val b = JSONObject().put("mutation_id", mid).put("ts", ts).put("sig", sig)
             PendingTap("/api/needs/rules/$rid/remove", b.toString(), sig, ts, mid, rid, "remove")
         }
     }
 
-    /** Always-allow for a Claude Desktop app gate (tier H). No mutation_id exists for gates, so it is sent once and not queued. */
+    /** Always-allow for a Claude Desktop app gate (no fingerprint). No mutation_id exists for gates, so it is sent once and not queued. */
     fun prepareGateAlways(gid: String): Prepared {
         val ts = nowSec()
-        return Prepared("H", NeedsSigning.gateAlwaysText(gid, ts), "Always allow") { sig ->
+        return Prepared("0", NeedsSigning.gateAlwaysText(gid, ts), "Always allow") { sig ->
             val b = JSONObject().put("decision", "allow").put("always", true).put("ts", ts).put("sig", sig)
             PendingTap("/api/gate/$gid/answer", b.toString(), sig, ts, "", gid, "gate-always", persist = false)
         }
@@ -414,7 +409,6 @@ class NeedsClient(
     /** Repeats every queued tap (after a restart, or when the network is back). Returns what each one got. */
     fun retryPending(): List<Pair<PendingTap, NeedsResult<JSONObject>>> = pending.all().map { it to send(it) }
 
-    private fun safeTier(t: String?) = if (t == "0" || t == "M" || t == "H") t else "H"
 
     private fun String.codePointLimit(n: Int): String =
         if (codePointCount(0, length) <= n) this else substring(0, offsetByCodePoints(0, n))

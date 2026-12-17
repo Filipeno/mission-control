@@ -135,29 +135,13 @@ fun signedPostEx(ctx: Context, title: String, msg: String, path: String, body: J
     }
 }
 
-/** Mirrors mc-pi's tiers.answer_tier (mc-pi checks it again): Deny 0 (with a note M), Allow the gate's tier, option picks 0, free text M. */
+/** Mirrors mc-pi's tiers.answer_tier (mc-pi checks it again): answering an approval needs no
+ * fingerprint (Filip 2026-12-17) - allow, deny and answer are all tier "0". */
 fun gateTier(g: JSONObject?, decision: String, payload: String): String = when (decision) {
-    "deny" -> if (payload.isEmpty()) "0" else "M"
-    "allow" -> g?.optString("tier")?.takeIf { it == "M" || it == "H" } ?: "H"
-    "answer" -> if (onlyPicks(g, payload)) "0" else "M"
+    "allow", "deny", "answer" -> "0"
     else -> "H"
 }
 
-private fun onlyPicks(g: JSONObject?, payload: String): Boolean {
-    val answers = runCatching { JSONObject(payload) }.getOrNull() ?: return false
-    if (answers.length() == 0) return false
-    val qs = g?.optJSONObject("input")?.optJSONArray("questions") ?: return false
-    val labels = (0 until qs.length()).mapNotNull { qs.optJSONObject(it) }.associate { q ->
-        q.optString("question") to (0 until (q.optJSONArray("options")?.length() ?: 0)).map { i ->
-            q.optJSONArray("options")!!.let { o -> o.optJSONObject(i)?.optString("label") ?: o.optString(i) }
-        }.toSet()
-    }
-    return answers.keys().asSequence().all { k ->
-        val offered = labels[k] ?: return@all false
-        val a = answers.optString(k)
-        a in offered || a.split(",").all { it.trim() in offered }
-    }
-}
 
 /** Unix seconds -> "now", "5 min ago", "3 h ago", else the clock. */
 fun sinceText(t: Double): String {
@@ -346,14 +330,14 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     Text("● Claude is working…", color = Mc.Accent.copy(alpha = a), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
                 }
                 d.optJSONArray("gates").objs().filter { it.optString("kind") == "appcard" }.forEach { g ->
-                    // App card: Allow needs the fingerprint, Deny is one tap. It stays on screen to show what the PC did.
+                    // App card: Allow and Deny are one tap, no fingerprint. It stays on screen to show what the PC did.
                     val gid = g.optString("id")
                     val label = "Claude app card · ${toolShort(g.optString("tool"))}"
                     AppCardGate(g, busy, onAlways = { busy = true; scope.launch { gateAlwaysTap(ctx, gid); busy = false; load() } }, onAllow = {
                         busy = true
                         signedPostEx(ctx, "Allow once: $label", "gate|$gid|allow|", "/api/gate/$gid/answer",
                             JSONObject().put("decision", "allow").put("payload", ""), hasKey,
-                            onSigned = { busy = false; Toast.makeText(ctx, "Sent to the PC", Toast.LENGTH_SHORT).show() }, tier = "H") { err ->
+                            onSigned = { busy = false; Toast.makeText(ctx, "Sent to the PC", Toast.LENGTH_SHORT).show() }, tier = "0") { err ->
                             busy = false
                             if (err != null) Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show()
                             scope.launch { load() }

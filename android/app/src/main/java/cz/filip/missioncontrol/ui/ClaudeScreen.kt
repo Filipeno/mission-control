@@ -75,11 +75,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.ApiError
-import cz.filip.missioncontrol.data.Signer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -159,66 +157,22 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     }
 
     fun answer(a: JSONObject, decision: String, option: String = "", text: String = "") {
-        val act = ctx as? FragmentActivity ?: return
         val id = a.getString("id")
         val ts = System.currentTimeMillis() / 1000
-        val msg = "$id|$decision|$option|$text|$ts"
         busy = id
-        // Fingerprint option C: the Pi says what each answer needs (missing = an old Pi: always the fingerprint).
-        val t = a.optJSONObject("tiers")
-        val tier = when {
-            t == null -> "H"
-            decision == "option" && text.isEmpty() -> a.optJSONArray("options")?.let { o -> (0 until o.length()).firstOrNull { o.optString(it) == option } }
-                ?.let { t.optJSONArray("options")?.optString(it) } ?: "H"
-            decision == "reject" -> if (text.isEmpty()) t.optString("reject", "H") else t.optString("reject_text", "H")
-            else -> t.optString(decision, "H")
-        }.takeIf { it in setOf("0", "M", "H") } ?: "H"
-        if (tier == "0") {
-            busy = null
-            answered = answered + id
-            scope.launch {
-                try {
-                    val r = withContext(Dispatchers.IO) {
-                        Api.post(ctx, "/api/approvals/$id/answer", JSONObject().put("decision", decision).put("option", option).put("text", text).put("ts", ts))
-                    }
-                    Toast.makeText(ctx, if (r.optBoolean("woke_pc")) "Sent. Waking the PC…" else "Sent", Toast.LENGTH_SHORT).show()
-                } catch (e: ApiError) {
-                    answered = answered - id
-                    Toast.makeText(ctx, "Not sent: ${e.message}", Toast.LENGTH_LONG).show()
-                } finally { load() }
-            }
-            return
-        }
+        // Answering an approval needs no fingerprint (Filip 2026-12-17; mc-pi tiers.py agrees).
+        busy = null
+        answered = answered + id
         scope.launch {
             try {
-                if (data?.optBoolean("has_key") != true || Signer.needsRegister(ctx)) withContext(Dispatchers.IO) { Signer.register(ctx) }
-            } catch (e: Exception) {
-                Toast.makeText(ctx, "Could not register the fingerprint key: ${e.message}", Toast.LENGTH_LONG).show()
-                busy = null; return@launch
-            }
-            Signer.sign(act, a.optString("title"), msg, tier) { sig, err ->
-                if (sig == null) { busy = null; err?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }; return@sign }
-                // Fingerprint done: the card disappears now, the answer travels in the background.
-                busy = null
-                answered = answered + id
-                Toast.makeText(ctx, "Sent", Toast.LENGTH_SHORT).show()
-                scope.launch {
-                    try {
-                        val r = withContext(Dispatchers.IO) {
-                            Api.post(ctx, "/api/approvals/$id/answer", JSONObject().put("decision", decision)
-                                .put("option", option).put("text", text).put("ts", ts).put("sig", sig))
-                        }
-                        if (r.optBoolean("woke_pc")) Toast.makeText(ctx, "Waking the PC…", Toast.LENGTH_SHORT).show()
-                    } catch (e: ApiError) {
-                        answered = answered - id      // not delivered: the card comes back
-                        if (e.code == 403 && tier == "M") Signer.forgetWindowKey(ctx)
-                        if (e.code == 403 && e.message?.contains("key") == true) runCatching { withContext(Dispatchers.IO) { Signer.register(ctx) } }
-                        Toast.makeText(ctx, "Not sent: ${e.message}", Toast.LENGTH_LONG).show()
-                    } finally {
-                        load()
-                    }
+                val r = withContext(Dispatchers.IO) {
+                    Api.post(ctx, "/api/approvals/$id/answer", JSONObject().put("decision", decision).put("option", option).put("text", text).put("ts", ts))
                 }
-            }
+                Toast.makeText(ctx, if (r.optBoolean("woke_pc")) "Sent. Waking the PC…" else "Sent", Toast.LENGTH_SHORT).show()
+            } catch (e: ApiError) {
+                answered = answered - id
+                Toast.makeText(ctx, "Not sent: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally { load() }
         }
     }
 
@@ -419,7 +373,7 @@ private fun ApprovalCard(a: JSONObject, busy: Boolean, onAnswer: (String, String
             }
         }
         Spacer(Modifier.height(12.dp))
-        if (busy) { Text("Waiting for fingerprint…", color = Mc.Muted, fontSize = 14.sp); return@McCard }
+        if (busy) { Text("Sending…", color = Mc.Muted, fontSize = 14.sp); return@McCard }
         if (options.isNotEmpty()) {
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

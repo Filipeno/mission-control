@@ -11,7 +11,7 @@ What the app gets (all behind the app bearer token):
   POST /api/needs/questions/{id}/answer    {answers, other, skip, expected_version, mutation_id, ts, sig}
   GET  /api/needs/rules                    mc-desk rules + desktop rules ("source": "mc-desk" | "desktop")
   POST /api/needs/rules/{rid}/remove       {mutation_id, ts, sig}
-Signed message (fingerprint tiers in tiers.needs_tier):
+Signed message (tiers.needs_tier is "0" for every answer since Filip 2026-12-17: no fingerprint, ts/sig optional; a signature, if sent, must still be valid):
   needs|<id>|<action>|<always 0/1>|<expected_version>|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of the content>
   content: {"text": ..} approve/deny, {"answers": .., "other": .., "skip": bool} question, {} remove; canonical JSON =
   sorted keys, separators (",", ":"), UTF-8, no ASCII escaping (content_hash). Recomputed from the received body.
@@ -363,11 +363,11 @@ class NeedsHub:
         it = dict(item)
         if self._decidable(item):
             if item.get("kind") == KIND_QUESTION:
-                it["tiers"] = {"answer": "0", "other": "M", "skip": "0"}
+                it["tiers"] = {"answer": "0", "other": "0", "skip": "0"}
             else:
                 can = (not tiers.always_refused(item.get("tool"))) and bool(str(item.get("folder") or "").strip())
-                it["tiers"] = {"allow": tiers.needs_tier(item, "allow"), "deny": "0", "deny_text": "M",
-                               "always": "H" if can else None}
+                it["tiers"] = {"allow": tiers.needs_tier(item, "allow"), "deny": "0", "deny_text": "0",
+                               "always": "0" if can else None}
         return it
 
     # ------------------------------------------------------------ mutation_id results (10 minutes)

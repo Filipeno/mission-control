@@ -273,7 +273,7 @@ class ClaudeHub:
 
 def _tiers(a: dict) -> dict:
     """What each answer to this approval needs (the app follows it; answer() checks it): see tiers.approval_tier."""
-    return {"approve": tiers.approval_tier(a, "approve", "", ""), "reject": "0", "reject_text": "M", "reply": "M",
+    return {"approve": tiers.approval_tier(a, "approve", "", ""), "reject": "0", "reject_text": "0", "reply": "0",
             "options": [tiers.approval_tier(a, "option", o, "") for o in a.get("options") or []]}
 
 

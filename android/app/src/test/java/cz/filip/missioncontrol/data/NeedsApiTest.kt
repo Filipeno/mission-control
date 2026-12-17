@@ -22,14 +22,14 @@ private fun reply(status: Int, json: String) = RawReply(status, JSONObject(json)
 private const val SAMPLE = """{"items":[
  {"id":"approval:a1","approval_id":"a1","kind":"approval","version":1,"tool":"Bash","folder":"D:\\proj","chat_id":"c1","chat_title":"Chat 1",
   "input":"{\"command\":\"ls\"}","informational":false,"source":"daemon","created_at":"2026-12-15T12:00:00Z","risk_tier":null,
-  "tiers":{"allow":"M","deny":"0","deny_text":"M","always":"H"}},
+  "tiers":{"allow":"0","deny":"0","deny_text":"0","always":"0"}},
  {"id":"approval:p1","approval_id":"p1","kind":"approval","version":3,"tool":"ExitPlanMode","folder":"D:\\proj","informational":false,"source":"daemon",
-  "tiers":{"allow":"M","deny":"0","deny_text":"M","always":null}},
+  "tiers":{"allow":"0","deny":"0","deny_text":"0","always":null}},
  {"id":"approval:g1","approval_id":"g1","kind":"approval","version":1,"tool":"Bash","informational":true,"source":"gate"},
  {"id":"approval:q1","approval_id":"q1","kind":"question","version":1,"tool":"AskUserQuestion","folder":"D:\\proj","informational":false,"source":"daemon",
   "questions":[{"question":"Colour?","header":"c","multiSelect":false,"options":[{"label":"Red","description":""},{"label":"Blue","description":"b"}]},
                {"question":"Extras?","header":"e","multiSelect":true,"options":[{"label":"A","description":""},{"label":"B","description":""}]}],
-  "tiers":{"answer":"0","other":"M","skip":"0"}}],
+  "tiers":{"answer":"0","other":"0","skip":"0"}}],
  "seq":5,"epoch":1000,"needs_seq":7,"mc_online":false,"age_s":42,"cached":true,"counts":{"approval":3,"question":1},"total":4,"truncated":false,
  "sources":{"daemon":3},"error":"relay_auth"}"""
 
@@ -51,13 +51,13 @@ class NeedsApiTest {
         assertEquals(4, s.total); assertEquals(3, s.counts["approval"]); assertEquals("relay_auth", s.error)
         assertEquals(4, s.items.size)
         val a = s.items[0] as ApprovalNeed
-        assertEquals("a1", a.approvalId); assertEquals("D:\\proj", a.folder); assertEquals("M", a.tiers!!.allow)
-        assertEquals("0", a.tiers!!.deny); assertEquals("H", a.tiers!!.always); assertTrue(a.canAlways)
+        assertEquals("a1", a.approvalId); assertEquals("D:\\proj", a.folder); assertEquals("0", a.tiers!!.allow)
+        assertEquals("0", a.tiers!!.deny); assertEquals("0", a.tiers!!.always); assertTrue(a.canAlways)
         assertFalse((s.items[1] as ApprovalNeed).canAlways)
         assertTrue(s.items[2].informational); assertNull((s.items[2] as ApprovalNeed).tiers)
         val q = s.items[3] as QuestionNeed
         assertEquals(2, q.questions.size); assertTrue(q.questions[1].multiSelect); assertEquals("Blue", q.questions[0].options[1].label)
-        assertEquals("M", q.tiers!!.other)
+        assertEquals("0", q.tiers!!.other)
         val r = NeedsParse.rules(JSONObject("""{"rules":[{"id":"ab12","source":"mc-desk","tool":"Bash","folder":"D:\\p","created_at":"x","created_by":"phone","last_used_at":null,"use_count":3},
             {"id":"d-9","source":"desktop","tool":"Read","folder":"D:\\p"}],"mc_online":true,"cached":false,"age_s":1}"""))
         assertEquals(listOf("mc-desk", "desktop"), r.rules.map { it.source }); assertNull(r.rules[0].lastUsedAt); assertEquals(3, r.rules[0].useCount)
@@ -95,19 +95,19 @@ class NeedsApiTest {
     @Test fun preparedTextsUseTheRightActionsAndTiers() {
         val e = Env(); val c = e.client()
         val allow = (c.prepareApproval(approval(), "allow") as NeedsResult.Ok).value
-        assertEquals("M", allow.tier); assertTrue(allow.signedText.startsWith("needs|a1|allow|0|1|mutation-id-1|1700000000|"))
+        assertEquals("0", allow.tier); assertFalse(allow.needsSignature); assertTrue(allow.signedText.startsWith("needs|a1|allow|0|1|mutation-id-1|1700000000|"))
         val deny = (c.prepareApproval(approval(), "deny") as NeedsResult.Ok).value
         assertEquals("0", deny.tier); assertFalse(deny.needsSignature)
-        assertEquals("M", (c.prepareApproval(approval(), "deny", text = "no") as NeedsResult.Ok).value.tier)
+        assertEquals("0", (c.prepareApproval(approval(), "deny", text = "no") as NeedsResult.Ok).value.tier)
         val always = (c.prepareApproval(approval(), "allow", always = true) as NeedsResult.Ok).value
-        assertEquals("H", always.tier); assertTrue(always.signedText.startsWith("needs|a1|allow|1|1|"))
+        assertEquals("0", always.tier); assertFalse(always.needsSignature); assertTrue(always.signedText.startsWith("needs|a1|allow|1|1|"))
         val ans = (c.prepareQuestion(question(), mapOf("Colour?" to listOf("Red"))) as NeedsResult.Ok).value
         assertEquals("0", ans.tier); assertTrue(ans.signedText.startsWith("needs|q1|answer|0|1|"))
-        assertEquals("M", (c.prepareQuestion(question(), emptyMap(), mapOf("Extras?" to "x")) as NeedsResult.Ok).value.tier)
+        assertEquals("0", (c.prepareQuestion(question(), emptyMap(), mapOf("Extras?" to "x")) as NeedsResult.Ok).value.tier)
         val skip = (c.prepareQuestion(question(), emptyMap(), skip = true) as NeedsResult.Ok).value
         assertEquals("0", skip.tier); assertTrue(skip.signedText.startsWith("needs|q1|skip|0|1|"))
-        val rm = c.prepareRemoveRule("d-9"); assertEquals("M", rm.tier); assertTrue(rm.signedText.startsWith("needs|d-9|remove|0|0|"))
-        val g = c.prepareGateAlways("g9"); assertEquals("H", g.tier); assertEquals("gate|g9|allow||always|1700000000", g.signedText)
+        val rm = c.prepareRemoveRule("d-9"); assertEquals("0", rm.tier); assertFalse(rm.needsSignature); assertTrue(rm.signedText.startsWith("needs|d-9|remove|0|0|"))
+        val g = c.prepareGateAlways("g9"); assertEquals("0", g.tier); assertFalse(g.needsSignature); assertEquals("gate|g9|allow||always|1700000000", g.signedText)
     }
 
     @Test fun bodiesMatchSignedContent() {
@@ -129,9 +129,9 @@ class NeedsApiTest {
         val c = Env().client()
         val plan = c.prepareApproval(approval(1), "allow", always = true)
         assertEquals("always_not_allowed", (plan as NeedsResult.Invalid).code)
-        val askTool = ApprovalNeed("approval:x", "x", 1, "AskUserQuestion", "D:\\p", "", "", "", false, "", "", ApprovalTiers("M", "0", "M", "H"))
+        val askTool = ApprovalNeed("approval:x", "x", 1, "AskUserQuestion", "D:\\p", "", "", "", false, "", "", ApprovalTiers("0", "0", "0", "0"))
         assertEquals("always_not_allowed", (c.prepareApproval(askTool, "allow", always = true) as NeedsResult.Invalid).code)
-        val noFolder = ApprovalNeed("approval:x", "x", 1, "Bash", "", "", "", "", false, "", "", ApprovalTiers("M", "0", "M", "H"))
+        val noFolder = ApprovalNeed("approval:x", "x", 1, "Bash", "", "", "", "", false, "", "", ApprovalTiers("0", "0", "0", "0"))
         assertEquals("always_needs_folder", (c.prepareApproval(noFolder, "allow", always = true) as NeedsResult.Invalid).code)
         assertEquals("bad_args", (c.prepareApproval(approval(), "deny", always = true) as NeedsResult.Invalid).code)
         assertTrue(c.prepareApproval(approval(2), "allow") is NeedsResult.Invalid)     // informational gate row

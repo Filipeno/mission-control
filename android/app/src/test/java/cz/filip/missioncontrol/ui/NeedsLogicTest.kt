@@ -13,13 +13,13 @@ import org.junit.Test
 class NeedsLogicTest {
     private val snap = NeedsParse.snapshot(JSONObject("""{"items":[
       {"id":"approval:a1","kind":"approval","approval_id":"a1","version":2,"tool":"Bash","folder":"D:\\p","chat_title":"One","created_at":"2026-12-15T10:00:00Z","input":"ls",
-       "tiers":{"allow":"M","deny":"0","deny_text":"M","always":"H"}},
+       "tiers":{"allow":"0","deny":"0","deny_text":"0","always":"0"}},
       {"id":"approval:a2","kind":"approval","approval_id":"a2","version":1,"tool":"Edit","folder":"D:\\p","chat_title":"Two","created_at":"2026-12-15T11:00:00Z","input":"x",
-       "tiers":{"allow":"M","deny":"0","deny_text":"M","always":"H"}},
+       "tiers":{"allow":"0","deny":"0","deny_text":"0","always":"0"}},
       {"id":"approval:q1","kind":"question","approval_id":"q1","version":1,"tool":"AskUserQuestion","chat_title":"Q","created_at":"2026-12-15T09:00:00Z",
        "questions":[{"question":"Which?","header":"H","multiSelect":false,"options":[{"label":"A","description":"a"},{"label":"B","description":"b"}]},
                     {"question":"Many?","header":"H2","multiSelect":true,"options":[{"label":"X","description":""},{"label":"Y","description":""}]}],
-       "tiers":{"answer":"0","other":"M","skip":"0"}},
+       "tiers":{"answer":"0","other":"0","skip":"0"}},
       {"id":"gate:g1","kind":"approval","approval_id":"g1","tool":"Bash","informational":true,"created_at":"2026-12-15T08:00:00Z"}
     ],"total":9,"mc_online":false,"age_s":420,"cached":true,"error":"mc_offline","counts":{"approval":3,"question":1}}"""))
 
@@ -48,9 +48,9 @@ class NeedsLogicTest {
         assertTrue(a1.canAlways)
         val q = snap.items[2] as QuestionNeed
         assertEquals(2, q.questions.size)
-        val ask = NeedsParse.need(JSONObject("""{"id":"approval:z","kind":"approval","tool":"AskUserQuestion","folder":"D:\\p","tiers":{"allow":"M","deny":"0","deny_text":"M","always":"H"}}""")) as ApprovalNeed
+        val ask = NeedsParse.need(JSONObject("""{"id":"approval:z","kind":"approval","tool":"AskUserQuestion","folder":"D:\\p","tiers":{"allow":"0","deny":"0","deny_text":"0","always":"0"}}""")) as ApprovalNeed
         assertFalse(ask.canAlways)
-        val nofolder = NeedsParse.need(JSONObject("""{"id":"approval:y","kind":"approval","tool":"Bash","tiers":{"allow":"M","deny":"0","deny_text":"M","always":"H"}}""")) as ApprovalNeed
+        val nofolder = NeedsParse.need(JSONObject("""{"id":"approval:y","kind":"approval","tool":"Bash","tiers":{"allow":"0","deny":"0","deny_text":"0","always":"0"}}""")) as ApprovalNeed
         assertFalse(nofolder.canAlways)
     }
 

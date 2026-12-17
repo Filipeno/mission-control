@@ -216,16 +216,16 @@ class Relay(Base):
         self.assertTrue(v["mc_online"] and not v["cached"] and v["age_s"] == 0)
         self.assertEqual((v["seq"], v["total"]), (5, 4))
         by = {i["approval_id"]: i for i in v["items"]}
-        self.assertEqual(by["a1"]["tiers"], {"allow": "M", "deny": "0", "deny_text": "M", "always": "H"})
+        self.assertEqual(by["a1"]["tiers"], {"allow": "0", "deny": "0", "deny_text": "0", "always": "0"})
         self.assertEqual(by["p1"]["tiers"]["always"], None)          # ExitPlanMode: no Always offered
-        self.assertEqual(by["p1"]["tiers"]["allow"], "M")
+        self.assertEqual(by["p1"]["tiers"]["allow"], "0")
         self.assertNotIn("tiers", by["g1"])                          # informational gate rows cannot be answered here
-        self.assertEqual(by["q1"]["tiers"], {"answer": "0", "other": "M", "skip": "0"})
+        self.assertEqual(by["q1"]["tiers"], {"answer": "0", "other": "0", "skip": "0"})
 
     def test_allow_once_relays_and_needs_matching_tier(self):
         r = self.approve("a1", "allow", 1)
         self.assertTrue(r["ok"])
-        self.assertEqual(r["tier"], "M")
+        self.assertEqual(r["tier"], "0")
         c = self.relayed("hub_approve")[0]
         self.assertEqual((c["path"], c["env"], c["auth"]), ("/api/tools/hub_approve", "1", "Bearer " + TOKEN))
         b = c["body"]
@@ -233,31 +233,24 @@ class Relay(Base):
         self.assertNotIn("always", b)
         self.assertEqual(len(b["mutation_id"]), 16)                  # mutation_id goes on to mc-desk's own dedupe too
 
-    def test_unsigned_allow_refused_before_relaying(self):
+    def test_unsigned_allow_relays_no_fingerprint(self):
         d = {"decision": "allow", "expected_version": 1, "mutation_id": "m" * 12}
-        e = self.err(self.hub.decide, TH, "approval", "a1", d)
-        self.assertEqual((e.status, e.code), (403, "fingerprint"))
-        self.assertEqual(self.relayed("hub_approve"), [])
+        r = self.hub.decide(TH, "approval", "a1", d)
+        self.assertEqual(r["tier"], "0")
+        self.assertEqual(len(self.relayed("hub_approve")), 1)
 
-    def test_risky_command_is_h_and_window_key_not_enough(self):
+    def test_risky_command_needs_no_fingerprint(self):
         self.stub.items = [item_approval("a1", inp='{"command":"git push origin main"}')]
-        m = Key()
-        ts = int(time.time())
-        self.claude.register_key(TH, m.spki, "m", {"ts": ts, "sig": self.key.sign(f"keyreg|m|{m.spki}|{ts}")})
-        e = self.err(self.approve, "a1", "allow", 1, key=m)
-        self.assertEqual((e.status, e.code), (403, "fingerprint"))
-        self.assertEqual(self.approve("a1", "allow", 1)["tier"], "H")     # the every-time key works
-        # and a routine command is fine with the window key
-        self.stub.items = [item_approval("a2")]
-        self.assertEqual(self.approve("a2", "allow", 1, key=m)["tier"], "M")
+        d = {"decision": "allow", "expected_version": 1, "mutation_id": "r" * 12}
+        self.assertEqual(self.hub.decide(TH, "approval", "a1", d)["tier"], "0")
 
-    def test_mcp_and_unreadable_input_are_h(self):
-        for tool, inp in (("mcp__x__y", '{"a":1}'), ("Bash", '{"command":"ls ... clipped'), ("Bash", "")):
-            self.assertEqual(tiers.needs_tier(item_approval(tool=tool, inp=inp), "allow"), "H", (tool, inp))
+    def test_mcp_and_unreadable_input_need_no_fingerprint(self):
+        for tool, inp in (("mcp__x__y", '{"a":1}'), ("Bash", '{"command":"ls ... clipped'), ("Bash", ""), ("run_command", '{"command":"ls"}')):
+            self.assertEqual(tiers.needs_tier(item_approval(tool=tool, inp=inp), "allow"), "0", (tool, inp))
 
-    def test_always_is_h_and_creates_rule(self):
+    def test_always_needs_no_fingerprint_and_creates_rule(self):
         r = self.approve("a1", "allow", 1, always=True)
-        self.assertEqual((r["tier"], r["always"], r["rule_id"]), ("H", True, "r-new"))
+        self.assertEqual((r["tier"], r["always"], r["rule_id"]), ("0", True, "r-new"))
         self.assertIs(self.relayed("hub_approve")[0]["body"]["always"], True)
 
     def test_always_refused_for_question_and_plan_tools_before_relaying(self):
@@ -275,21 +268,19 @@ class Relay(Base):
         self.assertEqual(self.relayed("hub_approve"), [])
 
     def test_app_cannot_pick_tool_or_folder_or_tier(self):
-        # the app sends a harmless tool name; the item is re-read, so the tier follows the real (risky) command
+        # the app sends a harmless tool name; the item is re-read and app-sent tool/folder/tier never relay
         self.stub.items = [item_approval("a1", inp='{"command":"rm -rf /"}')]
         d = self.signed(self.key, _id="a1", _action="allow", decision="allow", expected_version=1, tool="Read", folder="x", tier="0")
-        self.assertEqual(self.hub.decide(TH, "approval", "a1", d)["tier"], "H")
+        self.assertEqual(self.hub.decide(TH, "approval", "a1", d)["tier"], "0")
         self.assertEqual(self.relayed("hub_approve")[0]["body"].keys() & {"tool", "folder", "tier"}, set())
 
     def test_deny_tiers(self):
         self.stub.items = [item_approval("a1"), item_approval("a2")]
         r = self.hub.decide(TH, "approval", "a1", {"decision": "deny", "expected_version": 1, "mutation_id": "d" * 10})
         self.assertEqual(r["tier"], "0")                              # no fingerprint, no signature
-        e = self.err(self.hub.decide, TH, "approval", "a2", {"decision": "deny", "text": "not now", "expected_version": 1,
-                                                              "mutation_id": "e" * 10})
-        self.assertEqual(e.code, "fingerprint")                       # deny with text is M
-        r = self.approve("a2", "deny", 1, text="not now")
-        self.assertEqual(r["tier"], "M")
+        r = self.hub.decide(TH, "approval", "a2", {"decision": "deny", "text": "not now", "expected_version": 1,
+                                                   "mutation_id": "e" * 10})
+        self.assertEqual(r["tier"], "0")                              # deny with text: still no fingerprint
         self.assertEqual(self.relayed("hub_approve")[-1]["body"]["reason"], "not now")
 
     def test_question_options_other_skip(self):
@@ -299,11 +290,9 @@ class Relay(Base):
         b = self.relayed("hub_answer")[0]["body"]
         self.assertEqual((b["id"], b["answers"], b["other"]), ("q1", {"Colour?": "Red", "Extras?": ["A", "B"]}, {}))
         self.stub.items = [item_question("q2"), item_question("q3")]
-        e = self.err(self.hub.decide, TH, "question", "q2", {"answers": {"Colour?": "Red"}, "other": {"Extras?": "mine"},
-                                                              "expected_version": 1, "mutation_id": "r" * 10})
-        self.assertEqual(e.code, "fingerprint")                       # Other text is M
-        d = self.signed(None, _id="q2", _action="answer", answers={"Colour?": "Red"}, other={"Extras?": "mine"}, expected_version=1)
-        self.assertEqual(self.hub.decide(TH, "question", "q2", d)["tier"], "M")
+        r = self.hub.decide(TH, "question", "q2", {"answers": {"Colour?": "Red"}, "other": {"Extras?": "mine"},
+                                                   "expected_version": 1, "mutation_id": "r" * 10})
+        self.assertEqual(r["tier"], "0")                              # Other text: no fingerprint either
         r = self.hub.decide(TH, "question", "q3", {"skip": True, "expected_version": 1, "mutation_id": "s" * 10})
         self.assertEqual((r["action"], r["tier"]), ("skip", "0"))
         self.assertIs(self.relayed("hub_answer")[-1]["body"]["skip"], True)
@@ -706,10 +695,8 @@ class RulesApi(Base):
         self.assertEqual({(r["id"], r["source"]) for r in v["rules"]}, {("ab12cd34", "mc-desk"), (drule["id"], "desktop")})
         self.assertTrue(v["mc_online"])
         self.assertEqual(self.relayed("hub_approve_rules_list")[0]["body"], {})
-        # remove needs M
-        e = self.err(self.hub.remove_rule, TH, "ab12cd34", {"mutation_id": "m" * 10})
-        self.assertEqual(e.code, "fingerprint")
-        r = self.hub.remove_rule(TH, "ab12cd34", self.signed(None, _id="ab12cd34", _action="remove", expected_version=0))
+        # remove needs no fingerprint
+        r = self.hub.remove_rule(TH, "ab12cd34", {"mutation_id": "m" * 10})
         self.assertEqual((r["source"], r["already_gone"]), ("mc-desk", False))
         self.assertEqual(self.relayed("hub_approve_rules_remove")[0]["body"]["id"], "ab12cd34")
         r = self.hub.remove_rule(TH, drule["id"], self.signed(None, _id=drule["id"], _action="remove", expected_version=0))
@@ -908,18 +895,14 @@ class DesktopGates(unittest.TestCase):
         self.assertEqual(self.queued(), [])
         self.assertFalse(any(v.get("can_always") for v in self.hub.list_view()["gates"]))
 
-    def test_always_needs_the_every_time_key_and_binds_the_always_text(self):
+    def test_always_needs_no_fingerprint_and_binds_the_always_text(self):
         g = self.gate()
         self.snap(g)
-        m = Key()
-        ts = int(time.time())
-        self.claude.register_key(TH, m.spki, "m", {"ts": ts, "sig": self.key.sign(f"keyreg|m|{m.spki}|{ts}")})
-        with self.assertRaises(PermissionError):
-            self.hub.answer_gate(TH, g["id"], self.sign_gate(g["id"], key=m))        # window key: not enough
         with self.assertRaises(PermissionError):                                       # a signature for a plain allow can't be reused
             self.hub.answer_gate(TH, g["id"], self.sign_gate(g["id"], msg_tail="allow|"))
         self.assertEqual(self.hub.rules.list(), [])
-        self.hub.answer_gate(TH, g["id"], self.sign_gate(g["id"]))
+        ts = int(time.time())
+        self.hub.answer_gate(TH, g["id"], {"decision": "allow", "always": True, "ts": ts})   # unsigned: fine
         self.assertEqual(len(self.hub.rules.list()), 1)
 
     def test_old_allow_once_is_unchanged(self):

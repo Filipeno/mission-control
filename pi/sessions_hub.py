@@ -12,9 +12,10 @@ Signed strings:
   doc start      "docstart|<doc slug>|<ts>"   (types a request into the boss session, which starts a session for a doc)
 App cards (stage 11a-1): the Claude desktop app's own approval cards come in the snapshot as gates of kind "appcard"
 (id "ac-<request id>"). Allow needs the signature like every gate; Deny is accepted unsigned (one tap), only as deny.
-"Always" (a rule for tool + folder, tier H, signed as "gate|<gid>|allow||always") is allowed here since 2026-12-15: needs_hub.DesktopRules. mc-pc clicks the card and reports clicked / refused / "waiting for unlock" (held up to 8 h).
-Tiers (tiers.py, fingerprint option C): each gate carries "tier" = what its Allow needs ("M" 5-minute window key,
-"H" every-time key). Deny is 0, option picks 0, free text / messages / starts M, auto-approve change and app-card Allow H.
+"Always" (a rule for tool + folder, signed as "gate|<gid>|allow||always") is allowed here since 2026-12-15: needs_hub.DesktopRules. mc-pc clicks the card and reports clicked / refused / "waiting for unlock" (held up to 8 h).
+Tiers (tiers.py): answering an approval needs no fingerprint (Filip 2026-12-17) - each gate carries
+"tier" = "0" for its Allow, and deny / answer / always / app-card answers are 0 too. Messages and
+session starts stay M, auto-approve change stays H.
 """
 import json
 import ntpath
@@ -187,10 +188,10 @@ class SessionsHub:
             raise LookupError("this request is no longer open (answered at the PC?)")
         if always:
             self._check_always(peek, decision, payload)
-            # Always (a rule for this tool + folder) needs the every-time key and is bound into the signed text.
-            self._verify(token_hash, f"gate|{gid}|allow|{payload}|always", d, "H")
+            # Always (a rule for this tool + folder) is bound into the signed text; no fingerprint (tiers.py).
+            self._verify(token_hash, f"gate|{gid}|allow|{payload}|always", d, "0")
         else:
-            # Deny without a note needs no fingerprint; Allow per the gate's tier; an option pick none, free text M (tiers.py).
+            # No approval answer needs a fingerprint (tiers.py, Filip 2026-12-17).
             self._verify(token_hash, f"gate|{gid}|{decision}|{payload}", d, tiers.answer_tier(peek, decision, payload))
         with self.lock:
             g = next((x for x in self.snap["gates"] if x["id"] == gid), None)
@@ -219,7 +220,7 @@ class SessionsHub:
         return out
 
     def _answer_card(self, token_hash: str, gid: str, decision: str, payload: str, d: dict) -> dict:
-        """An app card: Allow only with a valid signature; Deny one tap (a signature, if sent, must still be valid)."""
+        """An app card: Allow and Deny are one tap, no fingerprint (a signature, if sent, must still be valid)."""
         if decision not in ("allow", "deny") or payload:
             raise ValueError("an app card takes only Allow or Deny")
         always = d.get("always") is True
@@ -230,9 +231,9 @@ class SessionsHub:
             if not peek:
                 raise LookupError("this card is no longer open (answered at the PC?)")
             self._check_always(peek, decision, payload)
-            self._verify(token_hash, f"gate|{gid}|allow||always", d, "H")
+            self._verify(token_hash, f"gate|{gid}|allow||always", d, "0")
         else:
-            self._verify(token_hash, f"gate|{gid}|{decision}|", d, "H" if decision == "allow" else "0")
+            self._verify(token_hash, f"gate|{gid}|{decision}|", d, "0")
         with self.lock:
             g = next((x for x in self.snap["gates"] if x["id"] == gid), None)
             if not g or g.get("kind") != "appcard":
@@ -454,10 +455,10 @@ class SessionsHub:
         if tool in tiers.SHELL_TOOLS or tool in tiers.MODE_TOOLS:
             if is_card and (not g.get("input_found") or not inp):
                 return None
-            probe = dict(g, kind="permission", input=inp)           # an app card's own tier is always H: judge its input
+            probe = dict(g, kind="permission", input=inp)           # judge the input's risk, not the fingerprint tier (0)
             if tool in tiers.SHELL_TOOLS and not str(inp.get("command") or "").strip():
                 return None
-            if tiers.allow_tier(probe) == "H":
+            if tiers.risk_tier(probe) == "H":
                 return None
         elif is_card and tool in PATH_TOOLS and not g.get("input_found"):
             return None

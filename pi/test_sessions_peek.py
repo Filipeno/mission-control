@@ -92,12 +92,10 @@ class Peek(unittest.TestCase):
             {"id": Q, "kind": "question", "tool": "AskUserQuestion", "input": {"questions": [{"question": "?"}]}, "session_id": SID}]})
         self.assertTrue(h.answer_gate("t", HK, {"decision": "deny"})["ok"])         # one tap, no signature
         self.assertEqual(h.claude.verified, 0)
-        with self.assertRaises(PermissionError):
-            h.answer_gate("t", HK, {"decision": "allow"})                              # Allow always needs the fingerprint
-        with self.assertRaises(PermissionError):
-            h.answer_gate("t", HK, {"decision": "deny", "payload": "because"})         # a note is signed
+        self.assertTrue(h.answer_gate("t", HK, {"decision": "allow"})["ok"])            # no fingerprint for approvals (2026-12-17)
+        self.assertTrue(h.answer_gate("t", HK, {"decision": "deny", "payload": "because"})["ok"])
         n = h.claude.verified
-        self.assertTrue(h.answer_gate("t", Q, {"decision": "deny"})["ok"])          # option C: any Deny is one tap
+        self.assertTrue(h.answer_gate("t", Q, {"decision": "deny"})["ok"])          # any Deny is one tap
         self.assertEqual(h.claude.verified, n)
 
     def test_no_sessions_or_stale(self):

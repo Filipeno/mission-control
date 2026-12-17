@@ -1,14 +1,24 @@
-"""How strongly an answer from the phone must be confirmed (Filip's decision 2026-11-19, option C).
+"""How strongly an answer from the phone must be confirmed.
+
+Filip's decision 2026-12-17 supersedes option C (2026-11-19) for approvals:
+answering an approval needs NO fingerprint, whatever the tool or command.
+That covers phone-gate allow/deny/answer/always, Claude app cards, plans,
+ai-hub approval approve/reject/option/reply, and mc-desk Needs
+allow/deny/skip/answer/always/rule-remove: all tier "0" below. The app
+bearer token still gates every route, and a signature, if sent, must still
+be valid.
 
 Tiers:
   "0"  no fingerprint (a signature, if sent, must still be valid)
   "M"  the 5-minute window key (or the every-time key): one fingerprint opens a 5-minute window on the phone
   "H"  the every-time key: a fingerprint for this one answer
 
-H always: change auto-approve, a new session in a non-default (or bypass) permission mode, key registration,
-"Allow once" on a Claude app card, and Bash / PowerShell commands that match a destructive pattern
-(rm/del -r, git push / force, deploy / publish / release, curl | sh, registry, money). When unsure: H.
-Deny is 0 (a deny that carries text is M). Question option picks are 0, free text M.
+Unchanged (not approval answers): change auto-approve (H), a new session
+(M default mode, else H), starting an mc-desk chat (H), loading a local
+model (H), key registration (H), and messages typed into a session (M).
+The destructive-pattern classifier below is retained as risk_tier so an
+always-allow rule still never auto-allows a destructive command; it no
+longer raises an approval answer's fingerprint tier.
 """
 import json
 import re
@@ -74,8 +84,10 @@ def command_tier(command: str) -> str:
     return "H" if destructive(c) else "M"
 
 
-def allow_tier(gate: dict) -> str:
-    """The tier for allowing a phone-gate (permission or plan; app cards are always H)."""
+def risk_tier(gate: dict) -> str:
+    """How risky allowing this gate looks (the pre-2026-12-17 allow tier). NOT a fingerprint tier any
+    more: sessions_hub._auto_rule uses it so an always-allow rule never silently auto-allows a
+    destructive shell command or a non-default permission mode."""
     kind, tool = gate.get("kind"), str(gate.get("tool") or "")
     inp = gate.get("input") if isinstance(gate.get("input"), dict) else {}
     if kind == "appcard":
@@ -94,65 +106,28 @@ def allow_tier(gate: dict) -> str:
     return "H"                                  # an MCP or unknown tool: unsure
 
 
-def answer_tier(gate: dict, decision: str, payload: str) -> str:
-    """The tier of one answer to a phone-gate (decision allow | deny | answer)."""
-    if decision == "deny":
-        return "M" if payload else "0"
-    if decision == "allow":
-        return allow_tier(gate)
-    if decision == "answer":
-        return question_tier(gate, payload)
-    return "H"
-
-
-def question_tier(gate: dict, payload: str) -> str:
-    """0 when every answer is one (or, for multi-select, several comma-joined) of the offered option labels, else M."""
-    try:
-        answers = json.loads(payload)
-    except ValueError:
-        return "M"
-    if not isinstance(answers, dict) or not answers:
-        return "M"
-    qs = (gate.get("input") or {}).get("questions") or []
-    labels = {}
-    for q in qs if isinstance(qs, list) else []:
-        if isinstance(q, dict):
-            labels[str(q.get("question", ""))] = {str((o or {}).get("label", "")) if isinstance(o, dict) else str(o)
-                                                  for o in (q.get("options") or [])}
-    for question, answer in answers.items():
-        offered = labels.get(str(question))
-        if not offered:
-            return "M"
-        a = str(answer)
-        if a not in offered and not all(p.strip() in offered for p in a.split(",")):
-            return "M"
+def allow_tier(gate: dict) -> str:
+    """Allowing a phone-gate (permission, plan or app card): no fingerprint (Filip 2026-12-17)."""
     return "0"
 
+def answer_tier(gate: dict, decision: str, payload: str) -> str:
+    """One answer to a phone-gate (allow | deny | answer): no fingerprint. Unknown decisions stay H."""
+    return "0" if decision in ("allow", "deny", "answer") else "H"
+
+def question_tier(gate: dict, payload: str) -> str:
+    """Answering a question, option pick or free text: no fingerprint."""
+    return "0"
 
 def approval_tier(approval: dict, decision: str, option: str, text: str) -> str:
-    """The tier of an answer to an ai-hub approval (Claude tab): approve | reject | option | reply."""
-    if decision == "reject":
-        return "M" if text else "0"
-    if decision == "option":
-        if _risky(str(approval.get("title") or "") + " " + str(approval.get("text") or "")):
-            return "H"
-        if text:
-            return "M"
-        return "H" if _risky(option) else "0"
-    if decision == "reply":
-        return "M"
-    if decision == "approve":
-        what = " ".join(str(approval.get(k) or "") for k in ("title", "text")) + " " + (text or "")
-        return "H" if _risky(what) else "M"
-    return "H"
-
+    """One answer to an ai-hub approval (approve | reject | option | reply): no fingerprint."""
+    return "0" if decision in ("approve", "reject", "option", "reply") else "H"
 
 def _risky(text: str) -> bool:
     return bool(destructive(text) or WORDS.search(text or ""))
 
 
 # ---- mc-desk Needs (needs_hub.py): approvals + AskUserQuestion cards answered from the phone ----
-# "Always allow" (a rule: tool + folder, until revoked) is never offered for these; it is also H whatever the tool.
+# "Always allow" (a rule: tool + folder, until revoked) is never offered for these tools.
 NEVER_ALWAYS = ("AskUserQuestion", "ExitPlanMode")
 
 
@@ -176,37 +151,10 @@ def _item_gate(item: dict) -> dict:
 
 
 def needs_tier(item: dict, action: str, always: bool = False, text: str = "", answers=None, other=None) -> str:
-    """Fingerprint tier of one Needs answer. [item] is the item re-read from a fresh hub_needs (never app-sent data).
-    allow: as a phone-gate allow (shell command / routine tool M, MCP or unknown H, ExitPlanMode M); always: H;
-    deny 0 (with text M); question option picks and skip 0, free text (other) M; rule remove M."""
-    if always:
-        return "H"
-    if action == "allow":
-        return allow_tier(_item_gate(item))
-    if action == "deny":
-        return "M" if str(text or "").strip() else "0"
-    if action == "skip":
-        return "0"
-    if action == "remove":
-        return "M"
-    if action == "answer":
-        if any(str(v or "").strip() for v in (other or {}).values()):
-            return "M"
-        labels = {}
-        for q in item.get("questions") or []:
-            if isinstance(q, dict):
-                labels[str(q.get("question", ""))] = {str((o or {}).get("label", "")) for o in q.get("options") or []
-                                                      if isinstance(o, dict)}
-        if not isinstance(answers, dict) or not answers:
-            return "M"
-        for question, a in answers.items():
-            offered = labels.get(str(question))
-            picks = a if isinstance(a, list) else [a]
-            if not offered or not all(str(p) in offered for p in picks):
-                return "M"
-        return "0"
-    return "H"
-
+    """One mc-desk Needs answer (allow | deny | skip | answer | remove, incl. always): no fingerprint.
+    [item] is still the item re-read from a fresh hub_needs (never app-sent data); it just no longer
+    changes the tier. Unknown actions stay H."""
+    return "0" if action in ("allow", "deny", "skip", "answer", "remove") else "H"
 
 def new_session_tier(permission: str) -> str:
     return "M" if permission == "default" else "H"

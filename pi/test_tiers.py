@@ -1,4 +1,4 @@
-"""Fingerprint option C: tier classifier, the two key slots in ClaudeHub, and the replay fix in ClaudeHub.answer.
+"""Approval answers need no fingerprint (Filip 2026-12-17): tier classifier, key slots, replay fix.
 Signatures are real ECDSA P-256 (a tiny test-only signer on top of p256's curve maths)."""
 import base64
 import hashlib
@@ -66,43 +66,43 @@ class Classifier(unittest.TestCase):
             self.assertEqual(tiers.command_tier(c), "M", c)
 
     def test_allow_tier_by_tool(self):
-        self.assertEqual(tiers.allow_tier(gate("Bash", {"command": "ls"})), "M")
-        self.assertEqual(tiers.allow_tier(gate("Bash", {"command": "git push"})), "H")
-        self.assertEqual(tiers.allow_tier(gate("Bash", {"command": "ls"}, truncated=True)), "H")    # unsure
-        self.assertEqual(tiers.allow_tier(gate("Bash", {})), "H")                                   # no command: unsure
-        self.assertEqual(tiers.allow_tier(gate("Edit", {"file_path": "x.py"})), "M")
-        self.assertEqual(tiers.allow_tier(gate("mcp__some__tool", {"a": 1})), "H")                  # unknown tool
-        self.assertEqual(tiers.allow_tier(gate("ExitPlanMode", {"plan": "release it"}, kind="plan")), "M")
-        self.assertEqual(tiers.allow_tier(gate("x", kind="appcard")), "H")
-        self.assertEqual(tiers.allow_tier(gate("mcp__ccd_session__start_session", {"permission_mode": "default", "prompt": "fix"})), "M")
-        self.assertEqual(tiers.allow_tier(gate("mcp__ccd_session__start_session", {"permission_mode": "bypassPermissions"})), "H")
-        self.assertEqual(tiers.allow_tier(gate("mcp__ccd_session__set_session_permission_mode", {"mode": "acceptEdits"})), "H")
+        # Risk classifier (always-rule auto-allow guard) keeps the old values...
+        self.assertEqual(tiers.risk_tier(gate("Bash", {"command": "ls"})), "M")
+        self.assertEqual(tiers.risk_tier(gate("Bash", {"command": "git push"})), "H")
+        self.assertEqual(tiers.risk_tier(gate("Bash", {"command": "ls"}, truncated=True)), "H")
+        self.assertEqual(tiers.risk_tier(gate("mcp__some__tool", {"a": 1})), "H")
+        self.assertEqual(tiers.risk_tier(gate("x", kind="appcard")), "H")
+        # ...but answering needs no fingerprint, whatever the tool/command.
+        for g in (gate("Bash", {"command": "git push"}), gate("Edit", {"file_path": "x.py"}),
+                  gate("mcp__some__tool", {"a": 1}), gate("ExitPlanMode", {"plan": "release it"}, kind="plan"),
+                  gate("x", kind="appcard"), gate("run_command", {"command": "rm -rf /"})):
+            self.assertEqual(tiers.allow_tier(g), "0", g)
 
     def test_questions_and_denies(self):
         q = gate("AskUserQuestion", {"questions": [{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]}]}, kind="question")
         self.assertEqual(tiers.answer_tier(q, "answer", json.dumps({"Which?": "A"})), "0")
         self.assertEqual(tiers.answer_tier(q, "answer", json.dumps({"Which?": "A, B"})), "0")     # multi-select
-        self.assertEqual(tiers.answer_tier(q, "answer", json.dumps({"Which?": "something else"})), "M")
-        self.assertEqual(tiers.answer_tier(q, "answer", json.dumps({"Other?": "A"})), "M")
-        self.assertEqual(tiers.answer_tier(q, "answer", "not json"), "M")
+        self.assertEqual(tiers.answer_tier(q, "answer", json.dumps({"Which?": "something else"})), "0")
+        self.assertEqual(tiers.answer_tier(q, "answer", json.dumps({"Other?": "A"})), "0")
+        self.assertEqual(tiers.answer_tier(q, "answer", "not json"), "0")
         self.assertEqual(tiers.answer_tier(q, "deny", ""), "0")
-        self.assertEqual(tiers.answer_tier(q, "deny", "line 3: no"), "M")
+        self.assertEqual(tiers.answer_tier(q, "deny", "line 3: no"), "0")
 
     def test_approval_tier(self):
         a = {"title": "Pick a colour", "text": "red or blue?"}
         self.assertEqual(tiers.approval_tier(a, "option", "red", ""), "0")
-        self.assertEqual(tiers.approval_tier(a, "reply", "", "green"), "M")
+        self.assertEqual(tiers.approval_tier(a, "reply", "", "green"), "0")
         self.assertEqual(tiers.approval_tier(a, "reject", "", ""), "0")
-        self.assertEqual(tiers.approval_tier(a, "approve", "", ""), "M")
-        self.assertEqual(tiers.approval_tier({"title": "Release v1.2 to GitHub?"}, "approve", "", ""), "H")
-        self.assertEqual(tiers.approval_tier(a, "option", "Deploy now", ""), "H")
+        self.assertEqual(tiers.approval_tier(a, "approve", "", ""), "0")
+        self.assertEqual(tiers.approval_tier({"title": "Release v1.2 to GitHub?"}, "approve", "", ""), "0")
+        self.assertEqual(tiers.approval_tier(a, "option", "Deploy now", ""), "0")
 
     def test_approval_option_risky_title(self):
-        # a harmless option label on a risky approval must not skip the fingerprint
+        # approval answers need no fingerprint, risky title or not
         for title in ("Release v1.2 to GitHub?", "Deploy now?", "Delete old files?"):
-            self.assertEqual(tiers.approval_tier({"title": title}, "option", "Yes", ""), "H", title)
+            self.assertEqual(tiers.approval_tier({"title": title}, "option", "Yes", ""), "0", title)
         self.assertEqual(tiers.approval_tier({"title": "Pick a colour"}, "option", "Red", ""), "0")
-        self.assertEqual(tiers.approval_tier({"title": "Pick a colour"}, "option", "rm -rf /", ""), "H")
+        self.assertEqual(tiers.approval_tier({"title": "Pick a colour"}, "option", "rm -rf /", ""), "0")
 
     def test_new_session_tier(self):
         self.assertEqual(tiers.new_session_tier("default"), "M")
@@ -125,21 +125,21 @@ class NeedsTiers(unittest.TestCase):
     def test_table(self):
         q = {"questions": [{"question": "C?", "options": [{"label": "Red"}, {"label": "Blue"}]}]}
         rows = [
-            (self.item(), "allow", False, "", None, None, "M"),
-            (self.item(inp='{"command":"git push"}'), "allow", False, "", None, None, "H"),
-            (self.item("mcp__x__y", "{}"), "allow", False, "", None, None, "H"),
-            (self.item("Bash", "{clipped"), "allow", False, "", None, None, "H"),
-            (self.item("ExitPlanMode", '{"plan":"x"}'), "allow", False, "", None, None, "M"),
-            (self.item(), "allow", True, "", None, None, "H"),                      # Always is H ...
-            (self.item("Read", "{}"), "allow", True, "", None, None, "H"),          # ... even for a routine tool
+            (self.item(), "allow", False, "", None, None, "0"),
+            (self.item(inp='{"command":"git push"}'), "allow", False, "", None, None, "0"),
+            (self.item("mcp__x__y", "{}"), "allow", False, "", None, None, "0"),
+            (self.item("Bash", "{clipped"), "allow", False, "", None, None, "0"),
+            (self.item("ExitPlanMode", '{"plan":"x"}'), "allow", False, "", None, None, "0"),
+            (self.item(), "allow", True, "", None, None, "0"),                      # Always is H ...
+            (self.item("Read", "{}"), "allow", True, "", None, None, "0"),          # ... even for a routine tool
             (self.item(), "deny", False, "", None, None, "0"),
-            (self.item(), "deny", False, "no thanks", None, None, "M"),
+            (self.item(), "deny", False, "no thanks", None, None, "0"),
             (q, "answer", False, "", {"C?": "Red"}, {}, "0"),
             (q, "answer", False, "", {"C?": ["Red", "Blue"]}, {}, "0"),
-            (q, "answer", False, "", {"C?": "Green"}, {}, "M"),
-            (q, "answer", False, "", {}, {"C?": "my own"}, "M"),
+            (q, "answer", False, "", {"C?": "Green"}, {}, "0"),
+            (q, "answer", False, "", {}, {"C?": "my own"}, "0"),
             (q, "skip", False, "", None, None, "0"),
-            ({}, "remove", False, "", None, None, "M"),
+            ({}, "remove", False, "", None, None, "0"),
         ]
         for item, action, always, text, answers, other, want in rows:
             self.assertEqual(tiers.needs_tier(item, action, always, text, answers, other), want, (action, always, text))
@@ -231,27 +231,22 @@ class Keys(unittest.TestCase):
             self.c.answer("th", a1, d)                                # the same signature does not work twice
 
     def test_answer_tiers(self):
-        self.c.register_key("th", self.m.spki, "m", self.proof("m", self.m.spki))
+        # No fingerprint for any approval answer, risky title included.
         a1, a2, a3 = "20261119-120000-aaa1", "20261119-120000-aaa2", "20261119-120000-aaa3"
         self.c.on_report({"approvals": [{"id": a1, "title": "Pick", "options": ["A", "B"]},
                                         {"id": a2, "title": "Publish the release?", "options": []},
                                         {"id": a3, "title": "Rename it?", "options": []}]})
-        self.assertEqual(self.c.answer("th", a1, self.answer(a1, None, "option", "A"))["option"], "A")     # tier 0
-        with self.assertRaises(PermissionError):
-            self.c.answer("th", a2, self.answer(a2, self.m, "approve"))                                   # H needed
-        self.assertEqual(self.c.approvals[a2]["status"], "pending")
-        self.c.answer("th", a2, self.answer(a2, self.h, "approve"))
-        with self.assertRaises(PermissionError):
-            self.c.answer("th", a3, self.answer(a3, None, "approve"))
-        self.assertEqual(self.c.answer("th", a3, self.answer(a3, self.m, "approve"))["decision"], "approve")
+        self.assertEqual(self.c.answer("th", a1, self.answer(a1, None, "option", "A"))["option"], "A")
+        self.assertEqual(self.c.answer("th", a2, self.answer(a2, None, "approve"))["decision"], "approve")
+        self.assertEqual(self.c.answer("th", a3, self.answer(a3, None, "reject", text="no"))["decision"], "reject")
 
     def test_view_tells_the_app(self):
         self.c.on_report({"approvals": [{"id": "20261119-120000-aaa4", "title": "Which?", "options": ["Keep", "Deploy now"]},
                                         {"id": "20261119-120000-aaa5", "title": "Push to GitHub?", "options": []}]})
         t = {a["id"]: a["tiers"] for a in self.c.view()["approvals"]}
-        self.assertEqual(t["20261119-120000-aaa4"]["options"], ["0", "H"])
-        self.assertEqual(t["20261119-120000-aaa4"]["approve"], "M")
-        self.assertEqual(t["20261119-120000-aaa5"]["approve"], "H")
+        self.assertEqual(t["20261119-120000-aaa4"]["options"], ["0", "0"])
+        self.assertEqual(t["20261119-120000-aaa4"]["approve"], "0")
+        self.assertEqual(t["20261119-120000-aaa5"]["approve"], "0")
 
 
 class Gates(unittest.TestCase):
@@ -292,26 +287,20 @@ class Gates(unittest.TestCase):
 
     def test_tiers_shown(self):
         t = {g["id"]: g["tier"] for g in self.s.list_view()["gates"]}
-        self.assertEqual(t, {self.ids["ls"]: "M", self.ids["push"]: "H", self.ids["q"]: "M", self.ids["card"]: "H"})
-        self.assertEqual({e["gate"]: e["tier"] for e in self.ev}[self.ids["push"]], "H")      # the notification knows too
+        self.assertEqual(t, {self.ids["ls"]: "0", self.ids["push"]: "0", self.ids["q"]: "0", self.ids["card"]: "0"})
+        self.assertEqual({e["gate"]: e["tier"] for e in self.ev}[self.ids["push"]], "0")      # the notification knows too
 
     def test_allow_by_tier(self):
-        self.assertTrue(self.ans("ls", "allow", self.m)["ok"])
-        with self.assertRaises(PermissionError):
-            self.ans("push", "allow", self.m)
-        self.assertTrue(self.ans("push", "allow", self.h)["ok"])
-        with self.assertRaises(PermissionError):
-            self.ans("card", "allow", self.m)
-        self.assertTrue(self.ans("card", "allow", self.h)["ok"])
+        # Unsigned allows work for routine, destructive and app-card gates alike.
+        self.assertTrue(self.ans("ls", "allow")["ok"])
+        self.assertTrue(self.ans("push", "allow")["ok"])
+        self.assertTrue(self.ans("card", "allow")["ok"])
 
     def test_pick_free_and_deny(self):
         self.assertTrue(self.ans("q", "answer", payload=json.dumps({"Which?": "B"}))["ok"])
-        with self.assertRaises(PermissionError):
-            self.ans("q", "answer", payload=json.dumps({"Which?": "my own words"}))
-        self.assertTrue(self.ans("q", "answer", self.m, payload=json.dumps({"Which?": "my own words"}))["ok"])
+        self.assertTrue(self.ans("q", "answer", payload=json.dumps({"Which?": "my own words"}))["ok"])
         self.assertTrue(self.ans("push", "deny")["ok"])
-        with self.assertRaises(PermissionError):
-            self.ans("ls", "deny", payload="not now")
+        self.assertTrue(self.ans("ls", "deny", payload="not now")["ok"])
 
     def test_config_and_messages(self):
         ts = int(time.time())
