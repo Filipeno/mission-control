@@ -49,9 +49,15 @@ import cz.filip.missioncontrol.data.Desk
 import cz.filip.missioncontrol.data.DeskChat
 import cz.filip.missioncontrol.data.DeskChatRequest
 import cz.filip.missioncontrol.data.DeskEngine
+import cz.filip.missioncontrol.data.DeskModel
+import cz.filip.missioncontrol.data.DeskModels
 import cz.filip.missioncontrol.data.DeskEngines
+import cz.filip.missioncontrol.data.DeskLoad
 import cz.filip.missioncontrol.data.DeskResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private const val MAX_FIRST_MESSAGE = 8000
 private const val MAX_TITLE = 120
@@ -77,6 +83,41 @@ private fun EngineCard(e: DeskEngine, selected: Boolean, onPick: () -> Unit) {
     }
 }
 
+/** Facts about the picked local model: registry note/ctx/spec/speeds plus bench notes when the PC sent any. */
+@Composable
+private fun LocalModelInfo(m: DeskModel) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Mc.Card)
+            .border(1.dp, Mc.Border, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(m.label + if (m.loaded == true) " \u00b7 loaded" else "", color = Mc.Text, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold)
+        if (m.note.isNotBlank()) Text(m.note, color = Mc.Muted, fontSize = 13.sp)
+        m.ctx?.let { Text("Context: ${String.format(Locale.US, "%,d", it)} tokens", color = Mc.Muted, fontSize = 13.sp) }
+        m.spec?.let { Text("Speculative decoding: ${if (it) "yes" else "no"}", color = Mc.Muted, fontSize = 13.sp) }
+        if (m.tokS.isNotEmpty()) {
+            val names = listOf("short", "mid", "long")
+            val parts = m.tokS.mapIndexed { i, v ->
+                DeskModels.tokSText(v) + (names.getOrNull(i)?.let { " $it" } ?: "")
+            }
+            Text("Speed: ${parts.joinToString(" / ")} tok/s", color = Mc.Muted, fontSize = 13.sp)
+        }
+        m.bench?.let { b ->
+            if (b.goodFor.isNotBlank()) Text("Good for: ${b.goodFor}", color = Mc.Muted, fontSize = 13.sp)
+            if (b.speedNotes.isNotBlank()) Text(b.speedNotes, color = Mc.Muted, fontSize = 13.sp)
+            b.tests.forEach { t ->
+                val line = listOf(t.name, t.result).filter { it.isNotBlank() }.joinToString(": ") +
+                    (if (t.date.isNotBlank()) " (${t.date})" else "") +
+                    (if (t.note.isNotBlank()) " \u2014 ${t.note}" else "")
+                Text("\u2022 $line", color = Mc.Muted, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
 /**
  * "New chat" bottom sheet in the Chats tab: starts a chat on the PC (mc-desk, any engine) through the Pi proxy.
  * Not the same as "New session" (a Claude Code session the main session starts). Tier H: a fingerprint every time.
@@ -99,12 +140,17 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
     var firstMessage by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // The local model being loaded right now (fingerprint + poll); non-null blocks Start and a second load.
+    var loadingModel by remember { mutableStateOf<String?>(null) }
+    var modelLoadError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(reload) {
-        loaded = null; loadError = null
+        // A refresh after a model load keeps the form (and every typed field/selection) on screen;
+        // only the first load blanks it. Preselect runs only when nothing is picked yet.
+        if (loaded == null) loadError = null
         when (val r = Desk.fetchEngines(ctx)) {
             is DeskResult.Ok -> {
-                loaded = r.value
+                loaded = r.value; loadError = null; loadingModel = null
                 // Preselect once per load: the first available engine, its default model, the first allowed folder.
                 val first = r.value.engines.firstOrNull { it.available }
                 if (first != null && engineId.isEmpty()) {
@@ -113,11 +159,18 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                 }
             }
             is DeskResult.NotConfigured ->
-                loadError = "New chats are not set up yet: the Pi has no mc-desk relay configured."
-            is DeskResult.Unauthorized -> loadError = "The login has expired. Log in again in Settings."
-            is DeskResult.Offline -> loadError = r.message
-            is DeskResult.Cancelled -> loadError = r.reason
-            is DeskResult.Error -> loadError = r.detail.ifBlank { "The Pi refused: ${r.code} (${r.status})" }
+                if (loaded == null) loadError = "New chats are not set up yet: the Pi has no mc-desk relay configured."
+                else { error = "New chats are not set up yet: the Pi has no mc-desk relay configured."; loadingModel = null }
+            is DeskResult.Unauthorized ->
+                if (loaded == null) loadError = "The login has expired. Log in again in Settings."
+                else { error = "The login has expired. Log in again in Settings."; loadingModel = null }
+            is DeskResult.Offline -> { if (loaded == null) loadError = r.message else error = r.message; loadingModel = null }
+            is DeskResult.Cancelled -> { if (loaded == null) loadError = r.reason else error = r.reason; loadingModel = null }
+            is DeskResult.Error -> {
+                val msg = r.detail.ifBlank { "The Pi refused: ${r.code} (${r.status})" }
+                if (loaded == null) loadError = msg else error = msg
+                loadingModel = null
+            }
         }
     }
 
@@ -127,10 +180,14 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
     val problem = if (data == null) "Loading engines…" else DeskChat.validate(request, engine, data.folderRoots)
     // The folder problem is shown under the field; "write a first message" is not nagged about before typing.
     val folderProblem = if (data == null || engine == null) null else DeskChat.folderProblem(engineId, request.folder, data.folderRoots)
+    val anyBusy = busy || loadingModel != null
+    val selectedModel = engine?.models?.firstOrNull { it.id == model }
+    val loadProblem = DeskChat.localLoadProblem(engine, model)
 
     fun pickEngine(e: DeskEngine) {
-        if (!e.available || busy) return
-        engineId = e.id; model = e.preselectedModel(); effort = ""; error = null
+        // Read the state itself, not the captured anyBusy: a second tap can land before recomposition.
+        if (!e.available || busy || loadingModel != null) return
+        engineId = e.id; model = e.preselectedModel(); effort = ""; error = null; modelLoadError = null
         if (!folderTouched) folder = when {
             e.id == DeskChat.LOCAL_ENGINE -> ""
             folder.isBlank() -> data?.folderRoots?.firstOrNull() ?: ""
@@ -139,29 +196,97 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
     }
 
     fun start() {
-        if (busy || problem != null) return
+        if (busy || loadingModel != null || problem != null) return
         val act = ctx as? FragmentActivity
         if (act == null) { error = "No activity to ask for a fingerprint."; return }
         busy = true; error = null          // instant feedback; the button stays busy through prompt + request
         val summary = "Start chat · ${engine?.label ?: engineId}" +
             (if (request.folder.isNotBlank()) " · ${request.folder}" else "")
         scope.launch {
-            val r = Desk.createChat(act, request, summary.take(60))
-            busy = false
-            when (r) {
-                is DeskResult.Ok -> {
-                    Toast.makeText(ctx, "Chat started${if (r.value.title.isNotBlank()) ": ${r.value.title}" else ""}", Toast.LENGTH_LONG).show()
-                    onStarted(); onClose()
+            try {
+                when (val r = Desk.createChat(act, request, summary.take(60))) {
+                    is DeskResult.Ok -> {
+                        Toast.makeText(ctx, "Chat started${if (r.value.title.isNotBlank()) ": ${r.value.title}" else ""}", Toast.LENGTH_LONG).show()
+                        onStarted(); onClose()
+                    }
+                    is DeskResult.Cancelled -> error = r.reason
+                    is DeskResult.NotConfigured -> error = "New chats are not set up yet: the Pi has no mc-desk relay configured."
+                    is DeskResult.Unauthorized -> error = "The login has expired. Log in again in Settings."
+                    // A lost answer is not proof nothing started: the request may have reached the PC.
+                    is DeskResult.Offline -> error = "${r.message} The chat may still have started; check the Chats list before trying again."
+                    is DeskResult.Error -> error = when {
+                        r.status >= 500 -> "${r.detail.ifBlank { "The Pi answered ${r.status} (${r.code})." }} The chat may still have started; check the Chats list before trying again."
+                        else -> r.detail.ifBlank { "Not started: ${r.code} (${r.status})" }
+                    }
                 }
-                is DeskResult.Cancelled -> error = r.reason
-                is DeskResult.NotConfigured -> error = "New chats are not set up yet: the Pi has no mc-desk relay configured."
-                is DeskResult.Unauthorized -> error = "The login has expired. Log in again in Settings."
-                // A lost answer is not proof nothing started: the request may have reached the PC.
-                is DeskResult.Offline -> error = "${r.message} The chat may still have started; check the Chats list before trying again."
-                is DeskResult.Error -> error = when {
-                    r.status >= 500 -> "${r.detail.ifBlank { "The Pi answered ${r.status} (${r.code})." }} The chat may still have started; check the Chats list before trying again."
-                    else -> r.detail.ifBlank { "Not started: ${r.code} (${r.status})" }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = "Could not start the chat: ${e.message}"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    // Explicit Load step for a not-loaded local model: fingerprint (tier H), then poll until loaded/failed.
+    fun loadModel() {
+        val m = selectedModel ?: return
+        if (busy || loadingModel != null || loadProblem == null) return
+        val act = ctx as? FragmentActivity
+        if (act == null) { modelLoadError = "No activity to ask for a fingerprint."; return }
+        loadingModel = m.id; modelLoadError = null; error = null   // instant pending state on the button
+        scope.launch {
+            var refreshPending = false
+            try {
+                when (val r = Desk.loadLocalModel(act, m.id, "Load model \u00b7 ${m.label}".take(60))) {
+                    is DeskResult.Ok -> when {
+                        DeskLoad.isLoadedFor(r.value, m.id) -> { refreshPending = true; reload++ }
+                        DeskLoad.isFailedFor(r.value, m.id) ->
+                            modelLoadError = r.value.error.ifBlank { "Loading ${m.label} failed on the PC." }
+                        else -> {
+                            // loading/idle: poll ~2 s, cap ~5 min. A lost poll is not a failed load; keep going.
+                            var lastProblem: String? = null
+                            var done = false
+                            var polls = 0
+                            while (!done && polls < 150) {
+                                delay(2000); polls++
+                                when (val st = Desk.fetchLoadStatus(ctx)) {
+                                    is DeskResult.Ok -> when {
+                                        // Loaded first: another model's failure does not matter when ours is loaded.
+                                        DeskLoad.isLoadedFor(st.value, m.id) -> { refreshPending = true; reload++; done = true }
+                                        DeskLoad.isFailedFor(st.value, m.id) -> {
+                                            modelLoadError = st.value.error.ifBlank { "Loading ${m.label} failed on the PC." }
+                                            done = true
+                                        }
+                                        else -> lastProblem = null
+                                    }
+                                    is DeskResult.Offline -> lastProblem = st.message
+                                    is DeskResult.Error -> lastProblem = st.detail.ifBlank { "The Pi refused: ${st.code} (${st.status})" }
+                                    is DeskResult.Unauthorized -> { modelLoadError = "The login has expired. Log in again in Settings."; done = true }
+                                    is DeskResult.NotConfigured -> { modelLoadError = "New chats are not set up yet: the Pi has no mc-desk relay configured."; done = true }
+                                    is DeskResult.Cancelled -> { modelLoadError = st.reason; done = true }
+                                }
+                            }
+                            if (!done) modelLoadError = "Still loading ${m.label} after 5 minutes" +
+                                (lastProblem?.let { " (last check: $it)" } ?: "") + ". Check the PC, then try again."
+                        }
+                    }
+                    is DeskResult.Cancelled -> modelLoadError = r.reason
+                    is DeskResult.NotConfigured -> modelLoadError = "New chats are not set up yet: the Pi has no mc-desk relay configured."
+                    is DeskResult.Unauthorized -> modelLoadError = "The login has expired. Log in again in Settings."
+                    is DeskResult.Offline -> modelLoadError = "${r.message} The load may still have started; wait a bit, then try again."
+                    is DeskResult.Error -> modelLoadError = r.detail.ifBlank { "Not loaded: ${r.code} (${r.status})" }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // An unexpected throw must not leave the sheet busy forever with no way to retry.
+                modelLoadError = "Could not load ${m.label}: ${e.message}"
+            } finally {
+                // On success loadingModel stays set until the engines refresh returns (no double load,
+                // Start stays gated on the stale not-loaded row); every other exit clears it for a retry.
+                if (!refreshPending && loadingModel == m.id) loadingModel = null
             }
         }
     }
@@ -193,14 +318,52 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                     if (data.engines.isEmpty()) Text("The PC sent no engines.", color = Mc.Warn, fontSize = 14.sp)
                     Text("Engine", color = Mc.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     data.engines.forEach { e -> EngineCard(e, e.id == engineId) { pickEngine(e) } }
-                    if (engine != null && engine.models.isNotEmpty()) {
+                    if (engine != null && engine.models.isNotEmpty() && engine.id == DeskChat.LOCAL_ENGINE) {
+                        Text("Model", color = Mc.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DeskModels.sortedModels(engine.models).forEach { m ->
+                                val sel = m.id == model
+                                val speed = DeskModels.speedText(m)
+                                val text = m.label +
+                                    (if (speed.isNotBlank()) " \u00b7 $speed" else "") +
+                                    (if (m.loaded == true) " \u00b7 loaded" else "")
+                                Text(text, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                                        .background(if (sel) Mc.Accent else Mc.Card)
+                                        .clickable(enabled = !anyBusy) {
+                                            if (!busy && loadingModel == null) { model = m.id; modelLoadError = null }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp))
+                            }
+                        }
+                        selectedModel?.let { LocalModelInfo(it) }
+                        if (loadProblem != null) selectedModel?.let { sel ->
+                            OutlinedButton(
+                                enabled = !anyBusy, onClick = { loadModel() },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                            ) {
+                                if (loadingModel == sel.id) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), color = Mc.Accent, strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                Text(
+                                    if (loadingModel == sel.id) "Loading ${sel.label}\u2026"
+                                    else "Load ${sel.label} (fingerprint)",
+                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            modelLoadError?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }
+                        }
+                    } else if (engine != null && engine.models.isNotEmpty()) {
                         Choice("Model", engine.models.map { m ->
-                            m.id to (m.label + when (m.loaded) { true -> " · loaded"; false -> " · not loaded"; null -> "" })
-                        }, model) { if (!busy) model = it }
+                            m.id to (m.label + when (m.loaded) { true -> " \u00b7 loaded"; false -> " \u00b7 not loaded"; null -> "" })
+                        }, model) { if (!busy && loadingModel == null) model = it }
                     }
                     if (engine != null && engine.efforts.isNotEmpty()) {
                         Choice("Effort", listOf("" to "Default") + engine.efforts.map { it to it.replaceFirstChar { c -> c.uppercase() } },
-                            effort) { if (!busy) effort = it }
+                            effort) { if (!busy && loadingModel == null) effort = it }
                     }
                     Text("Folder", color = Mc.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     if (data.folderRoots.isNotEmpty()) {
@@ -211,7 +374,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.clip(RoundedCornerShape(10.dp))
                                         .background(if (sel) Mc.Accent else Mc.Card)
-                                        .clickable(enabled = !busy) { folder = root; folderTouched = true }
+                                        .clickable(enabled = !anyBusy) { folder = root; folderTouched = true }
                                         .padding(horizontal = 12.dp, vertical = 8.dp))
                             }
                         }
@@ -244,7 +407,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                     )
                     error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }
                     Button(
-                        enabled = !busy && problem == null, onClick = { start() },
+                        enabled = !anyBusy && problem == null, onClick = { start() },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                     ) {
@@ -255,7 +418,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                         Text(if (busy) "Starting…" else "Start chat (fingerprint)", fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (problem != null && !busy && firstMessage.isNotBlank())
+                    if (problem != null && !anyBusy && firstMessage.isNotBlank())
                         Text(problem, color = Mc.Muted, fontSize = 13.sp)
                 }
             }

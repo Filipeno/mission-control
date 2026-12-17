@@ -1,5 +1,6 @@
 package cz.filip.missioncontrol.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -22,8 +23,12 @@ private const val ENGINES = """{"engines":[
  {"id":"claude","label":"Claude","good_for":"Hard coding","available":true,"reason":"",
   "models":[{"id":"sonnet","label":"Sonnet"},{"id":"opus","label":"Opus","loaded":null}],
   "efforts":["low","medium","high"],"default_model":"sonnet"},
- {"id":"local","label":"Local","available":true,
-  "models":[{"id":"qwen","label":"Qwen","loaded":true},{"id":"llama","label":"Llama","loaded":false}],
+ {"id":"local","label":"Local","available":true,"loaded_id":"qwen",
+  "models":[{"id":"qwen","label":"Qwen3.6-35B abliterated","loaded":true,"note":"best coder/agent",
+             "tok_s":[32,40,36],"ctx":32768,"spec":false,"tuned":true,
+             "bench":{"tests":[{"name":"coding","result":"pass","note":"fast","date":"2026-12-17"}],
+                      "speed_notes":"steady","good_for":"coding"}},
+            {"id":"llama","label":"Llama","loaded":false}],
   "efforts":[],"default_model":"qwen"},
  {"id":"codex","label":"Codex","good_for":"Second opinion","available":false,"reason":"codex is not signed in",
   "models":[],"efforts":["low"],"default_model":""},
@@ -46,6 +51,18 @@ class DeskApiTest {
         val local = d.engine("local")!!
         assertEquals("", local.goodFor); assertEquals("", local.reason)   // missing fields default, no crash
         assertEquals(true, local.models[0].loaded); assertEquals(false, local.models[1].loaded)
+        assertEquals("qwen", local.loadedId); assertEquals("", claude.loadedId)
+        val qwen = local.models[0]
+        assertEquals("best coder/agent", qwen.note)
+        assertEquals(listOf(32.0, 40.0, 36.0), qwen.tokS)
+        assertEquals(32768, qwen.ctx); assertEquals(false, qwen.spec); assertEquals(true, qwen.tuned)
+        assertEquals("coding", qwen.bench!!.goodFor); assertEquals("steady", qwen.bench!!.speedNotes)
+        assertEquals(1, qwen.bench!!.tests.size)
+        assertEquals("coding", qwen.bench!!.tests[0].name); assertEquals("pass", qwen.bench!!.tests[0].result)
+        assertEquals("fast", qwen.bench!!.tests[0].note); assertEquals("2026-12-17", qwen.bench!!.tests[0].date)
+        val llama = local.models[1]                                        // bare model: every new field defaults
+        assertEquals("", llama.note); assertEquals(emptyList<Double>(), llama.tokS)
+        assertNull(llama.ctx); assertNull(llama.spec); assertNull(llama.tuned); assertNull(llama.bench)
         val codex = d.engine("codex")!!
         assertFalse(codex.available); assertEquals("codex is not signed in", codex.reason)
         assertEquals("", codex.preselectedModel())          // no models, no default
@@ -118,7 +135,14 @@ class DeskApiTest {
         fun req(engine: String, model: String, folder: String, msg: String = "hi", effort: String = "") =
             DeskChatRequest(engine, model, folder, "", msg, effort)
         assertNull(DeskChat.validate(req("claude", "sonnet", "D:\\projekty\\x"), d.engine("claude"), d.folderRoots))
-        assertNull(DeskChat.validate(req("local", "qwen", ""), d.engine("local"), d.folderRoots))
+        assertNull(DeskChat.validate(req("local", "qwen", ""), d.engine("local"), d.folderRoots))   // qwen is loaded
+        // A not-loaded local model cannot start: the sheet must offer the explicit Load step first.
+        assertEquals("Load Llama first.", DeskChat.validate(req("local", "llama", ""), d.engine("local"), d.folderRoots))
+        assertEquals("Load Llama first.", DeskChat.localLoadProblem(d.engine("local"), "llama"))
+        assertNull(DeskChat.localLoadProblem(d.engine("local"), "qwen"))        // loaded
+        assertNull(DeskChat.localLoadProblem(d.engine("local"), "gone"))        // unknown model: validate's model check speaks
+        assertNull(DeskChat.localLoadProblem(d.engine("claude"), "sonnet"))     // only the local engine
+        assertNull(DeskChat.localLoadProblem(null, "llama"))
         assertNull(DeskChat.validate(req("claude", "opus", "D:\\projekty", effort = "high"), d.engine("claude"), d.folderRoots))
         assertNotNull(DeskChat.validate(req("codex", "", "D:\\projekty\\x"), d.engine("codex"), d.folderRoots))  // unavailable
         assertEquals("codex is not signed in",
@@ -129,6 +153,148 @@ class DeskApiTest {
         assertNotNull(DeskChat.validate(req("claude", "sonnet", "C:\\x"), d.engine("claude"), d.folderRoots))
         assertNotNull(DeskChat.validate(req("claude", "sonnet", "D:\\projekty\\x"), null, d.folderRoots))
         assertNotNull(DeskChat.validate(req("claude", "sonnet", "D:\\projekty\\x"), d.engine("local"), d.folderRoots))
+    }
+
+    @Test fun parsesWrongTypedModelFieldsSafely() {
+        val e = DeskParse.engines(JSONObject("""{"engines":[{"id":"local","available":true,"loaded_id":42,
+            "models":[
+             {"id":"a","label":"A","loaded":"true","note":123,"tok_s":"fast","ctx":"32768","spec":"yes","tuned":1,"bench":"no"},
+             {"id":"b","label":"B","loaded":false,"tok_s":[32,"x",null,26.5,-1,0],"ctx":16384.0,"spec":true,
+              "bench":{"tests":"no","speed_notes":7,"good_for":"chat"}},
+             {"id":"c","label":"C","bench":{"tests":[{"name":"t"}],"speed_notes":"","good_for":""}},
+             {"id":"d","label":"D","bench":{}}]}]}""")).engines[0]
+        assertEquals("", e.loadedId)                       // wrong-typed loaded_id is absent, not "42"
+        val a = e.models[0]
+        assertNull(a.loaded); assertEquals("", a.note); assertEquals(emptyList<Double>(), a.tokS)
+        assertNull(a.ctx); assertNull(a.spec); assertNull(a.tuned); assertNull(a.bench)
+        val b = e.models[1]
+        assertEquals(emptyList<Double>(), b.tokS)          // one bad entry: whole list absent, positions never shift
+        assertEquals(16384, b.ctx); assertEquals(true, b.spec)
+        assertEquals("chat", b.bench!!.goodFor); assertEquals("", b.bench!!.speedNotes)
+        assertEquals(emptyList<DeskBenchTest>(), b.bench!!.tests)
+        assertEquals(1, e.models[2].bench!!.tests.size)    // a test with only a name still counts
+        assertEquals("", e.models[2].bench!!.tests[0].result)
+        assertNull(e.models[3].bench)                      // an empty bench object is no bench
+        // Loaded unknown (old mc-pi) still gates Start: the Load step is offered instead.
+        assertEquals("Load A first.", DeskChat.localLoadProblem(e, "a"))
+    }
+
+    @Test fun modelSortAndSpeedText() {
+        fun m(id: String, label: String, loaded: Boolean? = false, tuned: Boolean? = null, tokS: List<Double> = emptyList()) =
+            DeskModel(id, label, loaded, tokS = tokS, tuned = tuned)
+        val sorted = DeskModels.sortedModels(listOf(
+            m("slow", "Slow", tuned = true, tokS = listOf(8.5, 7.3, 5.4)),
+            m("untuned-fast", "Untuned", tuned = false, tokS = listOf(99.0)),
+            m("loaded", "Loaded", loaded = true, tuned = true, tokS = listOf(10.0)),
+            m("fast", "Fast", tuned = true, tokS = listOf(47.0, 45.0, 43.0)),
+            m("unknown", "Unknown", tuned = null),
+            m("beta", "Beta", tuned = true, tokS = listOf(32.0)),
+            m("alpha", "Alpha", tuned = true, tokS = listOf(32.0)),
+        ))
+        // Loaded first; then tuned by speed (label breaks the 32 tie); untuned/unknown last by speed.
+        assertEquals(listOf("loaded", "fast", "alpha", "beta", "slow", "untuned-fast", "unknown"), sorted.map { it.id })
+        assertEquals("32/26/20 tok/s", DeskModels.speedText(m("x", "X", tokS = listOf(32.0, 26.0, 20.0))))
+        assertEquals("8.5/7.3/5.4 tok/s", DeskModels.speedText(m("x", "X", tokS = listOf(8.5, 7.3, 5.4))))
+        assertEquals("47 tok/s", DeskModels.speedText(m("x", "X", tokS = listOf(47.0))))
+        assertEquals("", DeskModels.speedText(m("x", "X")))
+    }
+
+    @Test fun localLoadSigningBodyAndClient() {
+        // Vector: sha256 of canonical {"model":"qwen36"}, computed with Python like the desk-chat vectors.
+        assertEquals(
+            "98e7bb5d16ec7c2a3f75e8034b4a5c43afbce0b162f6cb6350ad3952e49e0326",
+            NeedsSigning.contentHash(DeskLoad.content("qwen36")),
+        )
+        assertEquals(
+            "desk-local-load|mid-12345678|1700000000|98e7bb5d16ec7c2a3f75e8034b4a5c43afbce0b162f6cb6350ad3952e49e0326",
+            DeskLoad.signedText("mid-12345678", 1700000000, "qwen36"),
+        )
+        val t = FakeDeskTransport()
+        var ids = 0
+        val c = DeskClient(t, { "mutation-${++ids}" }, { 1_700_000_000L })
+        val p = c.prepareLoad(" qwen36 ")
+        assertEquals("qwen36", p.model)                    // trimmed once, signed == posted
+        assertEquals(DeskLoad.signedText("mutation-1", 1_700_000_000L, "qwen36"), p.signedText)
+        val b = JSONObject(p.body("SIG"))
+        assertEquals("qwen36", b.getString("model")); assertEquals("mutation-1", b.getString("mutation_id"))
+        assertEquals(1_700_000_000L, b.getLong("ts")); assertEquals("SIG", b.getString("sig"))
+        assertEquals(4, b.length())
+        assertEquals("mutation-2", c.prepareLoad("qwen36").mutationId)   // a retry is a new attempt
+
+        t.script.add(RawReply(202, JSONObject("""{"state":"loading","model":"qwen36","loaded_id":"qwen"}""")))
+        val started = c.sendLoad(p, "SIG")
+        assertTrue(started is DeskResult.Ok)
+        val st = (started as DeskResult.Ok).value
+        assertEquals("loading", st.state); assertEquals("qwen36", st.model)
+        assertEquals("qwen", st.loadedId); assertEquals("", st.error)
+        assertEquals("POST", t.sent.last().first); assertEquals("/api/desk/local/load", t.sent.last().second)
+        assertEquals("SIG", JSONObject(t.sent.last().third!!).getString("sig"))
+
+        t.script.add(RawReply(200, JSONObject(
+            """{"state":"failed","model":"qwen36","loaded_id":"qwen","error":"pc-mode failed"}""")))
+        val failed = c.fetchLoadStatus()
+        assertTrue(failed is DeskResult.Ok)
+        val fv = (failed as DeskResult.Ok).value
+        assertEquals("failed", fv.state); assertEquals("pc-mode failed", fv.error)
+        assertEquals(Triple("GET", "/api/desk/local/load", null), t.sent.last())
+
+        // Refusals keep mc-pi's words: 409 another load running, 400 unknown model, 403 fingerprint.
+        for ((status, code) in listOf(409 to "load_in_progress", 400 to "bad_args", 403 to "fingerprint")) {
+            t.script.add(RawReply(status, JSONObject("""{"error":"$code","detail":"why $code"}""")))
+            val r = c.sendLoad(p, "SIG")
+            assertTrue(r is DeskResult.Error)
+            assertEquals(status, (r as DeskResult.Error).status); assertEquals(code, r.code)
+        }
+        t.script.add(IOException("down"))
+        assertTrue(c.fetchLoadStatus() is DeskResult.Offline)
+        // A status with wrong-typed fields parses to defaults, no crash.
+        val odd = DeskParse.loadStatus(JSONObject("""{"state":1,"model":null,"error":{"x":1}}"""))
+        assertEquals("", odd.state); assertEquals("", odd.model); assertEquals("", odd.loadedId); assertEquals("", odd.error)
+    }
+
+    @Test fun loadedIdWinsCapsAndLoadStatusOwnership() {
+        // loaded_id disagrees with the per-model flags: loaded_id is the truth for preselect + gating.
+        val e = DeskParse.engines(JSONObject("""{"engines":[{"id":"local","available":true,"loaded_id":"qwen",
+            "models":[{"id":"qwen","label":"Qwen","loaded":false},{"id":"llama","label":"Llama","loaded":true},
+                      {"id":"qwen","label":"Duplicate"}]},
+            {"id":"local","available":true,"models":[]}]}""")).engines
+        assertEquals(1, e.size)                            // duplicate engine id dropped
+        assertEquals(listOf("qwen", "llama"), e[0].models.map { it.id })   // duplicate model id dropped
+        assertEquals(true, e[0].models[0].loaded); assertEquals(false, e[0].models[1].loaded)
+        assertEquals("qwen", e[0].preselectedModel())
+        assertNull(DeskChat.localLoadProblem(e[0], "qwen"))
+        assertEquals("Load Llama first.", DeskChat.localLoadProblem(e[0], "llama"))
+        // loaded_id naming no listed model: nothing is loaded, every model is gated.
+        val none = DeskParse.engines(JSONObject("""{"engines":[{"id":"local","available":true,"loaded_id":"gone",
+            "models":[{"id":"qwen","label":"Qwen","loaded":true}]}]}""")).engines[0]
+        assertEquals(false, none.models[0].loaded)
+        assertEquals("Load Qwen first.", DeskChat.localLoadProblem(none, "qwen"))
+
+        // Hostile sizes: model list capped at the registry cap, long strings capped, fractional ctx absent.
+        val many = JSONArray()
+        repeat(200) { i -> many.put(JSONObject().put("id", "m$i").put("label", "M$i")) }
+        val capped = DeskParse.engines(JSONObject().put("engines", JSONArray().put(
+            JSONObject().put("id", "local").put("available", true).put("models", many)))).engines[0]
+        assertEquals(128, capped.models.size)
+        val odd = DeskParse.engines(JSONObject().put("engines", JSONArray().put(
+            JSONObject().put("id", "local").put("available", true).put("models", JSONArray()
+                .put(JSONObject().put("id", "a").put("ctx", 0.5).put("note", "x".repeat(5000)))
+                .put(JSONObject().put("id", "b").put("ctx", 16384.5))
+                .put(JSONObject().put("id", "c").put("tok_s", JSONArray(listOf(32, 26.5, 20)))))))).engines[0]
+        assertNull(odd.models[0].ctx); assertEquals(2000, odd.models[0].note.length)
+        assertNull(odd.models[1].ctx)
+        assertEquals(listOf(32.0, 26.5, 20.0), odd.models[2].tokS)   // a clean list is kept as-is
+
+        // A status about another model is neither our success nor our failure.
+        fun st(state: String, model: String, loadedId: String) = DeskLoadStatus(state, model, loadedId, "")
+        assertTrue(DeskLoad.isLoadedFor(st("loaded", "qwen36", "qwen36"), "qwen36"))
+        assertFalse(DeskLoad.isLoadedFor(st("loaded", "qwen", "qwen"), "qwen36"))     // previous load
+        assertTrue(DeskLoad.isLoadedFor(st("loading", "llama", "qwen36"), "qwen36"))  // ours still loaded
+        assertFalse(DeskLoad.isLoadedFor(st("loading", "qwen36", "qwen"), "qwen36"))
+        assertTrue(DeskLoad.isFailedFor(st("failed", "qwen36", "qwen"), "qwen36"))
+        assertTrue(DeskLoad.isFailedFor(st("failed", "", "qwen"), "qwen36"))
+        assertFalse(DeskLoad.isFailedFor(st("failed", "llama", "qwen"), "qwen36"))
+        assertFalse(DeskLoad.isFailedFor(st("loading", "qwen36", "qwen"), "qwen36"))
     }
 
     @Test fun clientCallsAndErrorMapping() {
