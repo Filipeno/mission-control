@@ -1143,6 +1143,17 @@ def make_app(state: AppState):
             return JSONResponse(chat, status_code=status)
         return desk_call(req, create)
 
+    @app.post("/api/desk/local/load")
+    def desk_local_load(req: Request, d: dict = Body(default={})):
+        def load():
+            status, result = state.desk.load_local(_hash_token(bearer(req)), d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, load)
+
+    @app.get("/api/desk/local/load")
+    def desk_local_load_status(req: Request):
+        return desk_call(req, state.desk.load_status)
+
     @app.post("/api/ideas")
     async def idea(req: Request):
         need_app(req)

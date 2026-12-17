@@ -217,3 +217,12 @@ def new_chat_tier() -> str:
     folder with an arbitrary first message, like a new session in a non-default permission mode; the 5-minute
     window key is never enough, whatever the engine."""
     return "H"
+
+
+def local_load_tier() -> str:
+    """Loading a different local model on the PC from the phone (desk_hub.py): always H. A PC mode change
+    (POST /api/system/pc-mode, which can also switch the model) has no fingerprint tier today - app bearer
+    only - so there is no existing tier to reuse; per the round-6 brief a model load through the desk relay
+    is H: it restarts the local AI server on the PC and evicts the loaded model, so the 5-minute window key
+    is never enough."""
+    return "H"

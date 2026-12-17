@@ -112,6 +112,10 @@ class Classifier(unittest.TestCase):
     def test_new_chat_tier_is_h(self):
         self.assertEqual(tiers.new_chat_tier(), "H")   # a writer chat + arbitrary first message: every time
 
+    def test_local_load_tier_is_h(self):
+        # a PC mode change has no fingerprint tier today (app bearer only); a desk-relay model load is H
+        self.assertEqual(tiers.local_load_tier(), "H")
+
 
 class NeedsTiers(unittest.TestCase):
     """mc-desk Needs answers (tiers.needs_tier): item = fresh hub_needs row."""

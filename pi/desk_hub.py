@@ -2,10 +2,12 @@
 
 mc-pi holds mc-desk's MAIN token (MCDESK_URL / MCDESK_TOKEN in mc-pi.env, the same pair needs_hub.py uses).
 The Android app never sees it: it talks to mc-pi with its own app bearer token, and mc-pi forwards exactly
-two calls to the daemon, with only the validated fields and no app headers:
+four calls to the daemon, with only the validated fields and no app headers:
 
-  GET  /api/desk/engines   -> daemon GET  /api/engines   (read; app bearer only, like GET /api/needs)
-  POST /api/desk/chats     -> daemon POST /api/chats     (tier H: a fingerprint every time)
+  GET  /api/desk/engines     -> daemon GET  /api/engines     (read; app bearer only, like GET /api/needs)
+  POST /api/desk/chats       -> daemon POST /api/chats       (tier H: a fingerprint every time)
+  POST /api/desk/local/load  -> daemon POST /api/local/load  (tier H: a fingerprint every time)
+  GET  /api/desk/local/load  -> daemon GET  /api/local/load  (read; app bearer only)
 
 POST body: {engine, model, folder, title, first_message, effort, mutation_id, ts, sig}; unknown fields are
 refused. Signed message (tiers.new_chat_tier() == "H": a writer chat with an arbitrary first message, like a
@@ -19,6 +21,14 @@ claude_hub.verify() makes each signature single-use, so a replayed body is refus
 also kept per mutation_id for 10 minutes (checked before the signature, like needs_hub._once) so an app retry
 after a lost response replays the result instead of starting a second chat. The mutation_id is forwarded too:
 the daemon dedupes the same id + payload itself and 409s a different payload.
+
+The local engine lists every registry model (note / tok_s / ctx / spec / tuned / bench passed through
+sanitised, loaded_id on the engine). Loading a not-loaded local model from the sheet is its own signed call,
+{model, mutation_id, ts, sig} over "desk-local-load|<mutation_id>|<ts>|<content_hash({model})>"
+(tiers.local_load_tier() == "H": a PC mode change has no fingerprint tier today, so there is none to reuse).
+Before forwarding, the Pi fetches the daemon's engines and validates the model against the local engine ids
+it received; it then forwards exactly {model}. The load is async on the daemon (202 loading|loaded); the app
+polls GET /api/desk/local/load. The same 10-minute mutation replay cache as chats applies (separate cache).
 
 Chat list / send already exist for Claude sessions (GET /api/sessions, POST /api/sessions/{sid}/message via
 the PC helper); this relay only adds engine discovery + chat creation against mc-desk. Contract: docs/desk-chats.md.
@@ -45,6 +55,8 @@ ENGINES = ("claude", "local", "codex", "gemini")
 EFFORTS = ("", "low", "medium", "high", "xhigh")
 CONTENT_FIELDS = ("engine", "model", "folder", "title", "first_message", "effort")
 BODY_FIELDS = frozenset(CONTENT_FIELDS + ("mutation_id", "ts", "sig"))
+LOAD_FIELDS = frozenset(("model", "mutation_id", "ts", "sig"))
+LOAD_STATES = ("idle", "loading", "loaded", "failed")   # daemon load status; a POST answers loading|loaded
 MAX_TITLE = 120
 MAX_FIRST_MESSAGE = 64 * 1024       # bytes of UTF-8, as the daemon counts it
 MAX_MODEL = 128
@@ -69,11 +81,11 @@ def _control(s: str, allowed: str = "") -> bool:
     return any(_bad_char(c) and c not in allowed for c in s)
 
 
-def _text(v, cap: int) -> str:
-    """A daemon string, capped, control characters dropped; anything that is not a string becomes ""."""
+def _strip(v) -> str:
+    """A daemon string with control/bidi characters dropped; anything that is not a string becomes ""."""
     if not isinstance(v, str):
         return ""
-    return "".join(c for c in v if not _bad_char(c))[:cap]
+    return "".join(c for c in v if not _bad_char(c))
 
 
 class DeskHub:
@@ -85,6 +97,8 @@ class DeskHub:
         self.opener = opener or urllib.request.build_opener(_NoRedirect)
         self._create_lock = threading.Lock()   # creates are serial: one user, and it closes the dedupe race
         self._muts = {}                        # (token hash, mutation_id) -> {"hash", "result", "at"}
+        self._load_lock = threading.Lock()     # loads likewise, in their own cache (a chat id never replays a load)
+        self._load_muts = {}
 
     @property
     def configured(self) -> bool:
@@ -98,7 +112,8 @@ class DeskHub:
 
     def _call(self, method: str, path: str, body, timeout: float):
         """One daemon call -> (status, dict). Raises NeedsError with the status the APP should see
-        (never the daemon's 401/403). 400/409 pass through with the daemon's error envelope."""
+        (never the daemon's 401/403). 400/409/429 pass through with the daemon's error envelope
+        (429 is the load rate limit; for chats it likewise reaches the app as 429, not a 502)."""
         if not self.configured:
             raise NeedsError(404, "not_configured", "desk relay is not configured")
         headers = {"Authorization": "Bearer " + self._token, "Accept": "application/json"}
@@ -130,19 +145,77 @@ class DeskHub:
 
     def _map_http(self, code: int, body: dict) -> NeedsError:
         err = str(body.get("error") or "")
-        detail = self._redact(_text(body.get("detail"), 300))   # redact AFTER stripping: "tok\x01en" must not reassemble
+        detail = self._clean(body.get("detail"), 300)
         if code in (401, 403):
             return NeedsError(502, "relay_auth", "mc-desk refused mc-pi's relay credentials")   # never 401 to the app
-        if code in (400, 409):
+        if code in (400, 409, 429):
+            # The error code is daemon text too: a token echoed there (or a long fragment of it, when the
+            # token itself is longer than a code may be) must fall back to the generic code, never pass.
+            if self._token and (self._token in err or (len(err) >= 12 and err in self._token)):
+                err = ""
             if not _ERR_RE.match(err):
-                err = "bad_request" if code == 400 else "conflict"
+                err = {400: "bad_request", 409: "conflict", 429: "rate_limited"}[code]
             return NeedsError(code, err, detail)
         return NeedsError(502, "relay_error", f"mc-desk answered {code}")
 
     # ------------------------------------------------------------ GET /api/desk/engines
 
     def _clean(self, v, cap: int) -> str:
-        return self._redact(_text(v, cap))   # redact after stripping controls, or they can hide the token
+        # Strip, then redact, then cap: stripping first or "tok\x01en" reassembles past the redaction,
+        # and capping before redacting would leak the token fragment that straddles the cap boundary.
+        return self._redact(_strip(v))[:cap]
+
+    def _clean_bench(self, v):
+        """A model's bench object, or None: tests (<=20, name+result required) / speed_notes / good_for,
+        strings capped and redacted, unknown fields dropped. Anything malformed is dropped, never an error."""
+        if not isinstance(v, dict):
+            return None
+        bench = {}
+        raw_tests = v.get("tests") if isinstance(v.get("tests"), list) else []
+        tests = []
+        for t in raw_tests[:20]:
+            if not isinstance(t, dict):
+                continue
+            name, result = self._clean(t.get("name"), 120), self._clean(t.get("result"), 200)
+            if not name or not result:
+                continue
+            test = {"name": name, "result": result}
+            for k, cap in (("note", 500), ("date", 32)):
+                if self._clean(t.get(k), cap):
+                    test[k] = self._clean(t.get(k), cap)
+            tests.append(test)
+        if tests:
+            bench["tests"] = tests
+        for k, cap in (("speed_notes", 500), ("good_for", 200)):
+            if self._clean(v.get(k), cap):
+                bench[k] = self._clean(v.get(k), cap)
+        return bench or None
+
+    def _clean_model(self, m):
+        """One daemon model, or None. Optional registry fields (note/tok_s/ctx/spec/tuned/bench) are passed
+        through only when well-typed; a malformed one is dropped, not coerced (bool is not a number)."""
+        if not isinstance(m, dict) or not self._clean(m.get("id"), MAX_MODEL):
+            return None
+        model = {"id": self._clean(m.get("id"), MAX_MODEL), "label": self._clean(m.get("label"), 80),
+                 "loaded": m.get("loaded") is True}
+        if self._clean(m.get("note"), 200):
+            model["note"] = self._clean(m.get("note"), 200)
+        tok_s = m.get("tok_s")
+        if isinstance(tok_s, list) and tok_s:
+            speeds = tok_s[:8]              # capped; entries past the cap are ignored, not validated
+            if all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x < 10000
+                   for x in speeds):        # the range check also refuses NaN/inf and huge ints
+                model["tok_s"] = list(speeds)
+        ctx = m.get("ctx")
+        if isinstance(ctx, int) and not isinstance(ctx, bool) and 0 <= ctx <= 10_000_000:
+            model["ctx"] = ctx
+        for k in ("spec", "tuned"):
+            if isinstance(m.get(k), bool):
+                model[k] = m[k]
+        bench = self._clean_bench(m.get("bench"))
+        if bench:
+            model["bench"] = bench
+        return model
 
     def engines(self) -> dict:
         _, out = self._call("GET", "/api/engines", None, ENGINES_TIMEOUT)
@@ -152,20 +225,26 @@ class DeskHub:
             if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not _ID_RE.match(e["id"]):
                 continue
             raw_models = e.get("models") if isinstance(e.get("models"), list) else []
-            models = [{"id": self._clean(m.get("id"), MAX_MODEL), "label": self._clean(m.get("label"), 80),
-                       "loaded": m.get("loaded") is True}
-                      for m in raw_models[:64] if isinstance(m, dict) and self._clean(m.get("id"), MAX_MODEL)]
+            models = [x for x in (self._clean_model(m) for m in raw_models[:64]) if x]
             raw_efforts = e.get("efforts") if isinstance(e.get("efforts"), list) else []
             efforts = [x for x in dict.fromkeys(x for x in raw_efforts if isinstance(x, str)) if x in EFFORTS and x]
             engines.append({"id": e["id"], "label": self._clean(e.get("label"), 80) or e["id"],
                             "good_for": self._clean(e.get("good_for"), 200), "available": e.get("available") is True,
                             "reason": self._clean(e.get("reason"), 300), "models": models, "efforts": efforts,
-                            "default_model": self._clean(e.get("default_model"), MAX_MODEL)})
+                            "default_model": self._clean(e.get("default_model"), MAX_MODEL),
+                            "loaded_id": self._clean(e.get("loaded_id"), MAX_MODEL)})
         raw_roots = out.get("folder_roots") if isinstance(out.get("folder_roots"), list) else []
         roots = [r for r in (self._clean(x, MAX_FOLDER) for x in raw_roots[:16]) if r]
         return {"engines": engines, "folder_roots": roots}
 
     # ------------------------------------------------------------ POST /api/desk/chats
+
+    @staticmethod
+    def _model_ok(model: str) -> bool:
+        """A model id/name shape: never a flag or shell fragment. "" passes (a chat's default model);
+        the load endpoint additionally requires non-empty."""
+        return len(model) <= MAX_MODEL and not model.startswith("-") and not _control(model) \
+            and not any(ch.isspace() or ch in "`$;|&<>'\"\\()" for ch in model)
 
     @staticmethod
     def _validate(d) -> dict:
@@ -189,8 +268,7 @@ class DeskHub:
         if _control(c["first_message"], allowed="\t\n\r") or not c["first_message"].strip() \
                 or len(c["first_message"].encode("utf-8")) > MAX_FIRST_MESSAGE:
             raise NeedsError(400, "bad_args", "first_message must be 1 byte to 64 KiB of UTF-8 text")
-        if len(c["model"]) > MAX_MODEL or c["model"].startswith("-") or _control(c["model"]) \
-                or any(ch.isspace() or ch in "`$;|&<>'\"\\()" for ch in c["model"]):   # never a flag or shell fragment
+        if not DeskHub._model_ok(c["model"]):
             raise NeedsError(400, "bad_args", f"model must be at most {MAX_MODEL} characters, no spaces")
         folder = c["folder"]
         if len(folder) > MAX_FOLDER or _control(folder) or folder != folder.strip():
@@ -245,3 +323,82 @@ class DeskHub:
             self._muts[(token_hash, mid)] = {"hash": phash, "result": (status, chat), "at": time.time()}
             self.log("claude", f"New {content['engine']} chat started from the phone")
             return status, chat
+
+    # ------------------------------------------------------------ local model load
+
+    def _clean_load(self, out: dict, states) -> dict:
+        """A daemon load status, sanitised to {state, model, loaded_id, error?}; an unrecognised state is
+        a relay failure (502), never passed through for the app to guess at."""
+        state = out.get("state") if isinstance(out.get("state"), str) else ""
+        if state not in states:
+            raise NeedsError(502, "relay_bad_response", "mc-desk returned an unknown load state")
+        result = {"state": state, "model": self._clean(out.get("model"), MAX_MODEL),
+                  "loaded_id": self._clean(out.get("loaded_id"), MAX_MODEL)}
+        if self._clean(out.get("error"), 300):
+            result["error"] = self._clean(out.get("error"), 300)
+        return result
+
+    def load_local(self, token_hash: str, d) -> tuple:
+        """POST /api/desk/local/load -> (status, sanitized load status). Tier H, exactly {model} forwarded.
+
+        The model is validated twice: its shape here, then against the local engine ids of a fresh daemon
+        GET /api/engines (unknown -> 400 bad_args, the load endpoint is not called). Signature release,
+        mirroring create_chat: released when nothing was decided (daemon unreachable / relay failure, or the
+        Pi-side unknown-model refusal, so the same signed body may retry), NOT released on a daemon
+        400/409/429 answer - the daemon decided, and a retry (e.g. after the rate limit) re-signs."""
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - LOAD_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        model = d.get("model")
+        if not isinstance(model, str) or not model or not self._model_ok(model):
+            raise NeedsError(400, "bad_args", f"model (1-{MAX_MODEL} characters, no spaces) is required")
+        mid = str(d.get("mutation_id") or "")
+        if not MUT_RE.match(mid):
+            raise NeedsError(400, "bad_args", "mutation_id (8-128 letters, digits, - _) is required")
+        phash = content_hash({"model": model})
+        with self._load_lock:
+            now = time.time()
+            self._load_muts = {k: e for k, e in self._load_muts.items() if now - e["at"] <= MUTATION_TTL}
+            prev = self._load_muts.get((token_hash, mid))
+            if prev is not None:
+                if prev["hash"] != phash:
+                    raise NeedsError(409, "mutation_id_reused", "this mutation_id was used for a different request")
+                status, result = prev["result"]
+                return status, dict(result, deduped=True)
+            ts = d.get("ts")
+            if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
+                raise NeedsError(400, "bad_args", "bad ts")
+            sig = d.get("sig") if isinstance(d.get("sig"), str) and len(d["sig"]) <= 512 else ""
+            tier = tiers.local_load_tier()
+            try:
+                self.claude.verify(token_hash, f"desk-local-load|{mid}|{ts}|{phash}", sig, ts, tier=tier)
+            except PermissionError as e:
+                raise NeedsError(403, "fingerprint", str(e), tier=tier) from None
+            forwarded = False
+            try:
+                known = [m["id"] for e in self.engines()["engines"] if e["id"] == "local" for m in e["models"]]
+                if model not in known:
+                    raise NeedsError(400, "bad_args", "unknown local model")
+                forwarded = True
+                status, out = self._call("POST", "/api/local/load", {"model": model}, CREATE_TIMEOUT)
+                result = self._clean_load(out, ("loading", "loaded"))
+                if result["model"] and result["model"] != model:
+                    raise NeedsError(502, "relay_bad_response", "mc-desk answered for a different model")
+            except NeedsError as e:
+                # Release unless the forwarded load itself got a daemon 400/409/429 answer. Failures before
+                # forwarding (engines fetch, unknown model) and relay failures decided nothing on the PC;
+                # a malformed success also releases, as retrying the same model load is idempotent.
+                if sig and not (forwarded and e.status in (400, 409, 429)):
+                    self.claude.release_sig(sig)
+                raise
+            result["model"] = model
+            self._load_muts[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
+            self.log("claude", f"Local model {model} load requested from the phone")
+            return status, result
+
+    def load_status(self) -> dict:
+        """GET /api/desk/local/load -> sanitized {state, model, loaded_id, error?} (read, app bearer only)."""
+        _, out = self._call("GET", "/api/local/load", None, ENGINES_TIMEOUT)
+        return self._clean_load(out, LOAD_STATES)
