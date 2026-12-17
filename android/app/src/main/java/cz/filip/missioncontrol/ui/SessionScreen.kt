@@ -338,7 +338,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 if (s == null) Text(if (d.optJSONArray("gates").objs().isEmpty()) "This session is not running any more."
                     else "A background Claude session (not in the list) asks you:", color = Mc.Warn, fontSize = 14.sp)
                 if (!d.optBoolean("fresh", true)) Text("The PC is not reporting right now (asleep or helper off). This may be old.", color = Mc.Warn, fontSize = 13.sp)
-                if (rows.isEmpty() && s != null) Text("Loading activity from the PC…", color = Mc.Muted, fontSize = 14.sp)
+                if (rows.isEmpty() && s != null) Text(if (d.optBoolean("gone")) "No activity from the PC for this chat yet." else "Loading activity from the PC…", color = Mc.Muted, fontSize = 14.sp)
                 groupRows(rows).forEach { g -> if (g.size == 1 && g[0].optString("role") != "tool") ActivityRow(g[0]) else ToolGroup(g) }
                 if (s?.optString("state") == "working") {
                     val a by androidx.compose.animation.core.rememberInfiniteTransition(label = "w").animateFloat(0.35f, 1f,
