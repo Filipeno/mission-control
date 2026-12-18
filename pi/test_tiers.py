@@ -105,17 +105,26 @@ class Classifier(unittest.TestCase):
         self.assertEqual(tiers.approval_tier({"title": "Pick a colour"}, "option", "rm -rf /", ""), "0")
 
     def test_new_session_tier(self):
-        self.assertEqual(tiers.new_session_tier("default"), "M")
-        for m in ("acceptEdits", "auto", "bypassPermissions"):
-            self.assertEqual(tiers.new_session_tier(m), "H")
+        # Filip 2026-12-18: any permission mode is everyday; unknown stays H fail-closed.
+        for m in ("default", "acceptEdits", "auto", "bypassPermissions"):
+            self.assertEqual(tiers.new_session_tier(m), "0", m)
+        for m in ("plan", "", None, 1):
+            self.assertEqual(tiers.new_session_tier(m), "H", m)
 
-    def test_new_chat_tier_is_h(self):
-        self.assertEqual(tiers.new_chat_tier(), "H")   # a writer chat + arbitrary first message: every time
+    def test_everyday_tiers_are_0_important_stay_h(self):
+        # The 2026-12-18 table: everyday = 0, really important = H, malformed = H.
+        everyday = [tiers.new_chat_tier(), tiers.local_load_tier(), tiers.message_tier(),
+                    tiers.chat_auto_tier(True), tiers.chat_auto_tier(False)]
+        everyday += [tiers.chat_queue_tier(a) for a in ("add", "edit", "send_now", "move", "remove")]
+        self.assertEqual(everyday, ["0"] * len(everyday))
 
-    def test_local_load_tier_is_h(self):
-        # a PC mode change has no fingerprint tier today (app bearer only); a desk-relay model load is H
-        self.assertEqual(tiers.local_load_tier(), "H")
-
+    def test_important_tiers_stay_h(self):
+        self.assertEqual(tiers.gate_config_tier(), "H")          # change auto-approve
+        self.assertEqual(tiers.key_registration_tier(), "H")     # key/device registration
+        for bad in ("true", 1, None, 0):
+            self.assertEqual(tiers.chat_auto_tier(bad), "H", bad)
+        for bad in ("delete", "", None, 1):
+            self.assertEqual(tiers.chat_queue_tier(bad), "H", bad)
 
 class NeedsTiers(unittest.TestCase):
     """mc-desk Needs answers (tiers.needs_tier): item = fresh hub_needs row."""

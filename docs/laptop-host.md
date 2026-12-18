@@ -11,9 +11,9 @@ State (online / asleep / waking / offline / unknown), power (mains or battery %)
 | Action | Tier | How |
 |---|---|---|
 | Wake | 0 (no fingerprint) | `mc-pi` sends the magic packet itself. Not confirmed until the laptop reports; after 120 s the tile says "Wake sent, laptop did not answer" |
-| Open app on PC | M (5-minute window) | Phone -> Pi -> mc-pc runs a fixed script on the PC |
-| Mode switch (monitor, app, own, auto) | M | same relay |
-| Send PC clipboard | M | same relay; the tile only says "sent", never shows the text |
+| Open app on PC | 0 (no fingerprint) | Phone -> Pi -> mc-pc runs a fixed script on the PC |
+| Mode switch (monitor, app, own, auto) | 0 | same relay |
+| Send PC clipboard | 0 | same relay; the tile only says "sent", never shows the text |
 
 Tiers live in one dict, `HOST_TIERS` in `pi/host_hub.py`. Needs `laptop` in the PC helper's `caps`; the Pi answers 409
 for open / mode / clip while the PC helper has not advertised it.

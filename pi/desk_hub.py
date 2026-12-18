@@ -6,22 +6,20 @@ these calls to the daemon, with only the validated fields and no app headers:
 
   GET  /api/desk/engines          -> daemon GET  /api/engines          (read; app bearer only, like GET /api/needs)
   GET  /api/desk/chats            -> daemon GET  /api/chats            (read; chat summaries, sanitised, incl. auto)
-  POST /api/desk/chats            -> daemon POST /api/chats            (tier H: a fingerprint every time)
-  POST /api/desk/chats/{id}/auto  -> daemon POST /api/chats/{id}/auto  (AUTO on: tier H; off: tier 0)
-  POST /api/desk/local/load       -> daemon POST /api/local/load       (tier H: a fingerprint every time)
+  POST /api/desk/chats            -> daemon POST /api/chats            (tier 0: no fingerprint)
+  POST /api/desk/chats/{id}/auto  -> daemon POST /api/chats/{id}/auto  (tier 0: arm and disarm)
+  POST /api/desk/local/load       -> daemon POST /api/local/load       (tier 0: no fingerprint)
   GET  /api/desk/local/load       -> daemon GET  /api/local/load       (read; app bearer only)
   GET  /api/desk/commands         -> daemon GET  /api/commands         (read; slash-command registry, sanitised)
   GET  /api/desk/chats/{id}/queue -> daemon GET  /api/chats/{id}/queue (read; queued messages, sanitised)
-  POST /api/desk/chats/{id}/queue -> daemon POST /api/chats/{id}/queue (send-or-queue; tier M, like a message)
+  POST /api/desk/chats/{id}/queue -> daemon POST /api/chats/{id}/queue (send-or-queue; tier 0, like a message)
   POST /api/desk/chats/{id}/queue/{qid}
-                                  -> daemon POST .../queue/{qid}       (edit/send_now tier M; move/remove tier 0)
+                                  -> daemon POST .../queue/{qid}       (all tier 0)
 
 POST body: {engine, model, folder, title, first_message, effort, auto, mutation_id, ts, sig}; unknown fields
 are refused. `auto` (per-chat AUTO mode: the chat auto-allows its tool approvals and answers its own
 questions, so it can run overnight) is a bool; an old app that sends no `auto` still works - the signed
-content then is the old six fields and nothing about auto is forwarded. Signed message
-(tiers.new_chat_tier() == "H": a writer chat with an arbitrary first message, like a new session in a
-non-default permission mode; arming AUTO at creation rides on the same fingerprint):
+content then is the old six fields and nothing about auto is forwarded. Signed message (tiers.new_chat_tier() == "0": no fingerprint, Filip 2026-12-18; sig may be ""):
 
   desk-chat|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
                                  {engine, model, folder, title, first_message, effort, auto}>
@@ -33,8 +31,8 @@ after a lost response replays the result instead of starting a second chat. The 
 the daemon dedupes the same id + payload itself and 409s a different payload.
 
 Toggling a live chat's AUTO mode is its own signed mutation, {auto, mutation_id, ts, sig} over
-"desk-chat-auto|<mutation_id>|<ts>|<content_hash({chat_id, auto})>" (tiers.chat_auto_tier: ON is H - one
-fingerprint arms the chat - OFF is "0", disarming never waits on a fingerprint; an OFF body sends sig "").
+"desk-chat-auto|<mutation_id>|<ts>|<content_hash({chat_id, auto})>" (tiers.chat_auto_tier: arm and
+disarm are both "0", Filip 2026-12-18; sig may be "").
 The same 10-minute mutation replay cache as chats applies (separate cache). Forwarded to the daemon:
 exactly {auto, mutation_id}; the daemon's answer must echo the same chat id and the requested auto bool,
 anything else is a 502 relay_bad_response, never passed through for the app to guess at.
@@ -42,7 +40,7 @@ anything else is a 502 relay_bad_response, never passed through for the app to g
 The local engine lists every registry model (note / tok_s / ctx / spec / tuned / bench passed through
 sanitised, loaded_id on the engine). Loading a not-loaded local model from the sheet is its own signed call,
 {model, mutation_id, ts, sig} over "desk-local-load|<mutation_id>|<ts>|<content_hash({model})>"
-(tiers.local_load_tier() == "H": a PC mode change has no fingerprint tier today, so there is none to reuse).
+(tiers.local_load_tier() == "0": no fingerprint, Filip 2026-12-18, like a PC mode change).
 Before forwarding, the Pi fetches the daemon's engines and validates the model against the local engine ids
 it received; it then forwards exactly {model}. The load is async on the daemon (202 loading|loaded); the app
 polls GET /api/desk/local/load. The same 10-minute mutation replay cache as chats applies (separate cache).
@@ -53,19 +51,15 @@ with newlines kept; commands keep only name/args/description/engines). Queue mut
 AUTO toggle, {text|action,text?,to?, mutation_id, ts, sig} over
 "desk-chat-queue-add|<mutation_id>|<ts>|<content_hash({chat_id, text})>" for an add and
 "desk-chat-queue|<mutation_id>|<ts>|<content_hash({chat_id, qid, action, text?, to?})>" for an action
-(tiers.chat_queue_tier: add/edit/send_now are M - text entering a chat, like a session message;
-move/remove are "0"). Exactly {text} / {action, text?, to?} is forwarded (no mutation_id: the daemon's
+(tiers.chat_queue_tier: every queue op is "0", Filip 2026-12-18). Exactly {text} / {action, text?, to?} is forwarded (no mutation_id: the daemon's
 queue bodies have no such field); the 10-minute mutation replay cache is Pi-side only (one cache for both
 queue mutations). The daemon must echo the same chat id and a well-shaped queue (and, for an add, a boolean
 queued plus a qid when queued) - anything else is a 502 relay_bad_response and the signature is released.
 A chat may also be created with an empty first_message (the sheet's prompt is optional; the daemon
 preloads and lands idle) - "" is the only relaxation, whitespace-only is still refused.
-Tier boundary: queue add/edit/send_now are tier M, but the daemon executes slash commands in message
-text with the Pi's main token, so text that would arm AUTO (/auto on), load/switch a model
-(/model <id>) or create a chat (/clear, inheriting AUTO) is refused here with tier_h_command - those
-keep their tier-H fingerprint routes (AUTO toggle, model load sheet, new-chat sheet). /auto off,
-/auto and /model with no arg stay allowed (disarm / read-only). Chat creation itself is tier H, so a
-slash first_message there already rode the fingerprint.
+Slash commands in message text (/auto on, /model <id>, /clear) execute daemon-side with the Pi's
+main token: everyday since Filip 2026-12-18 removed the fingerprint for them (the 6i tier_h_command
+refusal is gone).
 
 Claude sessions already have their list / send (GET /api/sessions, POST /api/sessions/{sid}/message via the
 PC helper); this relay adds engine discovery, chat creation, the mc-desk chat list (summaries only, so the
@@ -405,7 +399,7 @@ class DeskHub:
         return c
 
     def create_chat(self, token_hash: str, d) -> tuple:
-        """POST /api/desk/chats -> (status, sanitized chat). Tier H, validated fields only."""
+        """POST /api/desk/chats -> (status, sanitized chat). Tier 0, validated fields only."""
         content = self._validate(d)
         mid = str(d.get("mutation_id") or "")
         if not MUT_RE.match(mid):
@@ -423,7 +417,7 @@ class DeskHub:
             ts = d.get("ts")
             if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:   # huge ints crash verify's float math
                 raise NeedsError(400, "bad_args", "bad ts")
-            sig = d.get("sig") if isinstance(d.get("sig"), str) and len(d["sig"]) <= 512 else ""   # a P-256 DER sig is ~96 b64 chars
+            sig = self._sig(d)
             tier = tiers.new_chat_tier()
             try:
                 self.claude.verify(token_hash, f"desk-chat|{mid}|{ts}|{content_hash(content)}", sig, ts, tier=tier)
@@ -457,7 +451,7 @@ class DeskHub:
     # ------------------------------------------------------------ POST /api/desk/chats/{id}/auto
 
     def set_chat_auto(self, token_hash: str, chat_id: str, d) -> tuple:
-        """POST /api/desk/chats/{id}/auto -> (status, {"id", "auto"}). ON is tier H, OFF is tier 0
+        """POST /api/desk/chats/{id}/auto -> (status, {"id", "auto"}). Arm and disarm are tier 0
         (tiers.chat_auto_tier); exactly {auto, mutation_id} is forwarded. The daemon must echo the same
         chat id and the requested auto bool (flat, or nested under "chat" as a summary) - anything else
         is a 502, and the signature is released so the same signed body may retry (the toggle is
@@ -489,7 +483,7 @@ class DeskHub:
             ts = d.get("ts")
             if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
                 raise NeedsError(400, "bad_args", "bad ts")
-            sig = d.get("sig") if isinstance(d.get("sig"), str) and len(d["sig"]) <= 512 else ""
+            sig = self._sig(d)
             tier = tiers.chat_auto_tier(auto)
             try:
                 self.claude.verify(token_hash, f"desk-chat-auto|{mid}|{ts}|{phash}", sig, ts, tier=tier)
@@ -526,7 +520,7 @@ class DeskHub:
         return result
 
     def load_local(self, token_hash: str, d) -> tuple:
-        """POST /api/desk/local/load -> (status, sanitized load status). Tier H, exactly {model} forwarded.
+        """POST /api/desk/local/load -> (status, sanitized load status). Tier 0, exactly {model} forwarded.
 
         The model is validated twice: its shape here, then against the local engine ids of a fresh daemon
         GET /api/engines (unknown -> 400 bad_args, the load endpoint is not called). Signature release,
@@ -557,7 +551,7 @@ class DeskHub:
             ts = d.get("ts")
             if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
                 raise NeedsError(400, "bad_args", "bad ts")
-            sig = d.get("sig") if isinstance(d.get("sig"), str) and len(d["sig"]) <= 512 else ""
+            sig = self._sig(d)
             tier = tiers.local_load_tier()
             try:
                 self.claude.verify(token_hash, f"desk-local-load|{mid}|{ts}|{phash}", sig, ts, tier=tier)
@@ -637,29 +631,16 @@ class DeskHub:
             raise NeedsError(400, "bad_args", "text must be 1 byte to 64 KiB of UTF-8 text")
 
     @staticmethod
-    def _check_no_tier_h_slash(text) -> None:
-        """Refuse message text the daemon would execute as a tier-H action. The Pi forwards with
-        mc-desk's main token, so daemon-side slash handling cannot tell a phone tier-M message from
-        Filip at the web UI: /auto on (arm AUTO), /model <id> (load/switch model) and /clear (new
-        chat inheriting AUTO) must go through their tier-H fingerprint routes, not message text.
-        Mirrors the daemon's parseSlash (first word, case-insensitive); whitespace splitting here is
-        deliberately at least as wide. /auto off/no/false, bare /auto and bare /model stay allowed."""
-        words = text.strip().split() if isinstance(text, str) else []
-        if not words or not words[0].startswith("/"):
-            return
-        name = words[0][1:].lower()
-        if "/" in name or "\\" in name:
-            return                      # a path, not a command (daemon parseSlash agrees)
-        arg = words[1].lower() if len(words) > 1 else ""
-        hint = None
-        if name == "auto" and arg in ("on", "yes", "true"):
-            hint = "/auto on needs the AUTO toggle in the chat (fingerprint), not a message"
-        elif name == "model" and arg:
-            hint = "/model needs the model picker / load sheet (fingerprint), not a message"
-        elif name == "clear":
-            hint = "/clear needs the new-chat sheet (fingerprint), not a message"
-        if hint:
-            raise NeedsError(403, "tier_h_command", hint, tier="H")
+    def _sig(d) -> str:
+        """The body's sig: "" when absent/empty (tier 0 needs none). A sig that IS sent must be a
+        plausible P-256 DER signature (~96 b64 chars) or it is refused - never silently dropped,
+        so a malformed signature cannot slip through as "no signature"."""
+        sig = d.get("sig")
+        if sig is None or sig == "":
+            return ""
+        if not isinstance(sig, str) or len(sig) > 512:
+            raise NeedsError(403, "fingerprint", "bad signature", tier="0")
+        return sig
 
     def _clean_queue(self, out: dict, chat_id: str) -> dict:
         """A daemon queue answer, whitelisted to {"id", "state", "queue": [{qid, text, origin,
@@ -714,7 +695,7 @@ class DeskHub:
             ts = d.get("ts")
             if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
                 raise NeedsError(400, "bad_args", "bad ts")
-            sig = d.get("sig") if isinstance(d.get("sig"), str) and len(d["sig"]) <= 512 else ""
+            sig = self._sig(d)
             try:
                 self.claude.verify(token_hash, f"{signed_prefix}|{mid}|{ts}|{phash}", sig, ts, tier=tier)
             except PermissionError as e:
@@ -730,7 +711,7 @@ class DeskHub:
 
     def queue_add(self, token_hash: str, chat_id: str, d) -> tuple:
         """POST /api/desk/chats/{id}/queue -> (status, {"id", "state", "queued", "qid"?, "queue"}).
-        Send-or-queue, tier M (tiers.chat_queue_tier); exactly {text} is forwarded. The daemon must echo
+        Send-or-queue, tier 0 (tiers.chat_queue_tier); exactly {text} is forwarded. The daemon must echo
         this chat's queue plus a boolean `queued` (and a usable qid when it queued) - anything else is a
         502 and the signature is released."""
         self._check_chat_id(chat_id)
@@ -741,7 +722,6 @@ class DeskHub:
             raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
         text = d.get("text")
         self._check_queue_text(text)
-        self._check_no_tier_h_slash(text)
 
         def forward():
             status, out = self._call("POST", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/queue",
@@ -782,7 +762,6 @@ class DeskHub:
             if "to" in d:
                 raise NeedsError(400, "bad_args", "to is only for move")
             self._check_queue_text(d.get("text"))
-            self._check_no_tier_h_slash(d["text"])
             content["text"] = body["text"] = d["text"]
         elif action == "move":
             if "text" in d:
@@ -795,15 +774,6 @@ class DeskHub:
             raise NeedsError(400, "bad_args", f"{action} takes no text/to")
 
         def forward():
-            if action == "send_now":
-                # The queued text itself may be a tier-H slash command queued from the web UI;
-                # send_now at tier M must not execute it. Read the queue back (after the signature
-                # check in _queue_mutation) and apply the same refusal as add/edit. A missing item
-                # falls through: the daemon answers not-found and nothing executes.
-                for item in self.queue_list(chat_id)["queue"]:
-                    if item["qid"] == qid:
-                        self._check_no_tier_h_slash(item["text"])
-                        break
             status, out = self._call(
                 "POST", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/queue/"
                         f"{urllib.parse.quote(qid, safe='')}", body, CREATE_TIMEOUT)

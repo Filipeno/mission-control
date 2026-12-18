@@ -34,19 +34,17 @@ import kotlin.coroutines.resume
  *                              (send-or-queue: queued=false when it went straight into an idle chat)
  *   POST /api/desk/chats/{id}/queue/{qid} {action,text?,to?,mutation_id,ts,sig} -> {id,queue:[...]}
  *                              (action: edit|remove|move|send_now; to = 0-based target index for move)
- * Starting a writer chat and loading a local model are tier H: a fingerprint every time. Per-chat AUTO
- * mode (the chat auto-allows its tool approvals and answers its own questions, so it runs overnight
- * without babysitting): turning it ON is tier H (one fingerprint arms it; at creation it rides on the
- * start fingerprint), turning it OFF is tier 0 (no fingerprint, sig ""). The signed texts are
+ * Starting a writer chat, loading a local model and toggling per-chat AUTO are tier 0: no fingerprint
+ * (Filip 2026-12-18; sig ""). Per-chat AUTO mode (the chat auto-allows its tool approvals and answers
+ * its own questions, so it runs overnight without babysitting): arming and disarming are both tier 0.
+ * The signed texts stay as the mutation envelope:
  *   desk-chat|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
  *     {engine,model,folder,title,first_message,effort,auto}>
  *   desk-chat-auto|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {chat_id,auto}>
  *   desk-local-load|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {model}>
  * Queue mutations follow the same prepared/signed envelope as sendAuto (mutation_id/ts/sig in the
  * body, unknown fields refused by mc-pi; tiers.chat_queue_tier in pi/tiers.py): add/edit/send_now
- * are tier M — the 5-minute fingerprint window, like sending a message — and move/remove are
- * tier 0 (sig "", reordering/dropping queued text never waits on a fingerprint). Their signed
- * texts are
+ * are all tier 0 — no fingerprint, like sending a message. Their signed texts are
  *   desk-chat-queue-add|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {chat_id,text}>
  *   desk-chat-queue|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
  *     {chat_id,qid,action} plus text only when present (edit) and to only when present (move)>
@@ -444,7 +442,7 @@ object DeskChat {
     }
 }
 
-/** Loading a local model on the PC (tier H, like starting a chat). THE one place this signed text is built. */
+/** Loading a local model on the PC (tier 0, like starting a chat). THE one place this signed text is built. */
 object DeskLoad {
     fun content(model: String): Map<String, Any?> = mapOf("model" to model)
 
@@ -469,11 +467,11 @@ object DeskLoad {
 }
 
 /**
- * Toggling one chat's AUTO mode. ON is tier H (one fingerprint arms it), OFF is tier 0 (no fingerprint,
+ * Toggling one chat's AUTO mode. Arm and disarm are tier 0 (no fingerprint,
  * sig ""); mc-pi's tiers.chat_auto_tier decides the same way. THE one place this signed text is built.
  */
 object DeskAuto {
-    fun tier(auto: Boolean): String = if (auto) "H" else "0"
+    fun tier(auto: Boolean): String = "0"   // arm and disarm: no fingerprint (Filip 2026-12-18)
 
     fun content(chatId: String, auto: Boolean): Map<String, Any?> = mapOf("chat_id" to chatId, "auto" to auto)
 
@@ -500,17 +498,16 @@ object DeskAuto {
 /**
  * Queue mutations of one chat (round 6i): add (send-or-queue) and edit/remove/move/send_now on a
  * queued row. Same prepared/signed envelope as [DeskAuto] — {fields, mutation_id, ts, sig}.
- * Tiers mirror pi/tiers.py chat_queue_tier exactly: add/edit/send_now put text into the chat, so
- * tier M (the 5-minute window, like a session message); move/remove only reorder/drop queued
- * text, so tier 0 (sig ""); anything unknown is H, never a lower tier by accident.
+ * Tiers mirror pi/tiers.py chat_queue_tier exactly: every known op is tier 0 (sig "",
+ * no fingerprint); anything unknown is H, never a lower tier by accident.
+ *
  * THE one place these signed texts are built.
  */
 object DeskQueue {
     val ACTIONS = listOf("edit", "remove", "move", "send_now")
 
     fun tier(action: String): String = when (action) {
-        "add", "edit", "send_now" -> "M"
-        "move", "remove" -> "0"
+        "add", "edit", "send_now", "move", "remove" -> "0"
         else -> "H"
     }
 
@@ -587,21 +584,21 @@ object DeskCommands {
     fun insertText(c: DeskCommand): String = if (c.args.isBlank()) "/${c.name}" else "/${c.name} "
 }
 
-/** An AUTO toggle attempt: sign [signedText] when turning ON (tier H); OFF posts [body] with sig "". */
+/** An AUTO toggle attempt: posts [body] with sig "" (tier 0). */
 class DeskPreparedAuto(
     val chatId: String, val auto: Boolean, val mutationId: String, val ts: Long, val signedText: String,
 ) {
     fun body(sig: String): String = DeskAuto.body(auto, mutationId, ts, sig).toString()
 }
 
-/** A queue-add attempt: sign [signedText] (tier M), then [body] is what is posted. */
+/** A queue-add attempt: [body] with sig "" (tier 0) is what is posted. */
 class DeskPreparedQueueAdd(
     val chatId: String, val text: String, val mutationId: String, val ts: Long, val signedText: String,
 ) {
     fun body(sig: String): String = DeskQueue.bodyAdd(text, mutationId, ts, sig).toString()
 }
 
-/** A queue-row action attempt: sign [signedText] at [DeskQueue.tier] (move/remove post sig ""), then [body]. */
+/** A queue-row action attempt: [body] with sig "" (tier 0) is what is posted. */
 class DeskPreparedQueueAction(
     val chatId: String, val qid: String, val action: String, val text: String?, val to: Int?,
     val mutationId: String, val ts: Long, val signedText: String,
@@ -609,12 +606,12 @@ class DeskPreparedQueueAction(
     fun body(sig: String): String = DeskQueue.bodyAction(action, text, to, mutationId, ts, sig).toString()
 }
 
-/** A load attempt that still needs its fingerprint: sign [signedText] (tier H), then [body] is what is posted. */
+/** A load attempt: [body] with sig "" (tier 0) is what is posted. */
 class DeskPreparedLoad(val model: String, val mutationId: String, val ts: Long, val signedText: String) {
     fun body(sig: String): String = DeskLoad.body(model, mutationId, ts, sig).toString()
 }
 
-/** A start-chat attempt that still needs its fingerprint: sign [signedText] (tier H), then [body] is what is posted. */
+/** A start-chat attempt: [body] with sig "" (tier 0) is what is posted. */
 class DeskPrepared(val request: DeskChatRequest, val mutationId: String, val ts: Long, val signedText: String) {
     fun body(sig: String): String = DeskChat.body(request, mutationId, ts, sig).toString()
 }
@@ -631,8 +628,8 @@ class DeskClient(
 
     /**
      * One fresh mutation_id per attempt. A failed or cancelled attempt is NOT retried with the same
-     * mutation_id/signature: tapping Start again prepares a new attempt (new mutation_id, new ts, new
-     * fingerprint), so mc-pi never sees one mutation_id carrying two different chats.
+     * mutation_id: tapping Start again prepares a new attempt (new mutation_id, new ts),
+     * so mc-pi never sees one mutation_id carrying two different chats.
      */
     fun prepare(r: DeskChatRequest): DeskPrepared {
         val req = r.normalized()
@@ -753,7 +750,7 @@ class DeskClient(
 
 // ------------------------------------------------------------------------------------------------ Android glue
 
-/** The new-chat calls as the UI sees them. Suspend functions are main-safe; the fingerprint is tier H, every time. */
+/** The new-chat calls as the UI sees them. Suspend functions are main-safe; no fingerprint (tier 0). */
 object Desk {
     private fun client(c: Context): DeskClient {
         val app = c.applicationContext
@@ -780,7 +777,7 @@ object Desk {
         withContext(Dispatchers.IO) { client(c).fetchQueue(chatId) }
 
     /**
-     * Send-or-queue one message in a chat (tier M, the 5-minute window like a session message):
+     * Send-or-queue one message in a chat (tier 0, no fingerprint):
      * it queues while the chat is working and sends at once when the chat is idle.
      */
     suspend fun queueAdd(act: FragmentActivity, chatId: String, text: String, promptTitle: String): DeskResult<DeskQueueState> {
@@ -790,8 +787,8 @@ object Desk {
     }
 
     /**
-     * Edit/remove/move/send_now one queued row. edit/send_now sign at tier M like [queueAdd];
-     * move/remove post straight away with sig "" (tier 0), so reordering never waits on a prompt.
+     * Edit/remove/move/send_now one queued row: posts straight away with sig "" (tier 0).
+     *
      */
     suspend fun queueAction(
         act: FragmentActivity, chatId: String, qid: String, action: String,
@@ -805,8 +802,8 @@ object Desk {
     }
 
     /**
-     * Toggle one chat's AUTO mode. ON asks for the fingerprint first (tier H, one prompt arms the chat);
-     * OFF posts straight away with no signature (tier 0), so disarming never waits on a prompt.
+     * Toggle one chat's AUTO mode: posts straight away with no signature (tier 0, arm and disarm).
+     *
      */
     suspend fun setChatAuto(act: FragmentActivity, chatId: String, auto: Boolean, promptTitle: String): DeskResult<DeskAutoState> {
         val cl = client(act.applicationContext)
@@ -815,31 +812,29 @@ object Desk {
         return signed(act, p.signedText, promptTitle) { sig -> cl.sendAuto(p, sig) }
     }
 
-    /**
-     * Fingerprint, then start the chat. [promptTitle] is the prompt's subtitle, e.g. "Start chat · Claude · D:\projekty\x"
-     * (the prompt itself is titled "Confirm with fingerprint", like every other signed answer).
-     */
+    /** Start the chat (tier 0, no fingerprint). [promptTitle] is kept for call-site symmetry. */
     suspend fun createChat(act: FragmentActivity, r: DeskChatRequest, promptTitle: String): DeskResult<DeskChatCreated> {
         val cl = client(act.applicationContext)
         val p = cl.prepare(r)
-        return signed(act, p.signedText, promptTitle) { sig -> cl.send(p, sig) }
+        return signed(act, p.signedText, promptTitle, tier = "0") { sig -> cl.send(p, sig) }
     }
 
-    /** Fingerprint, then ask the PC to load [model]. Returns as soon as the switch starts; poll [fetchLoadStatus]. */
+    /** Ask the PC to load [model] (tier 0). Returns as soon as the switch starts; poll [fetchLoadStatus]. */
     suspend fun loadLocalModel(act: FragmentActivity, model: String, promptTitle: String): DeskResult<DeskLoadStatus> {
         val cl = client(act.applicationContext)
         val p = cl.prepareLoad(model)
-        return signed(act, p.signedText, promptTitle) { sig -> cl.sendLoad(p, sig) }
+        return signed(act, p.signedText, promptTitle, tier = "0") { sig -> cl.sendLoad(p, sig) }
     }
 
     /**
-     * Register if needed, fingerprint over [signedText] at [tier] ("H" every time; "M" the
-     * 5-minute window, for queue mutations), then [send] on IO. A refused key is re-registered.
+     * Tier "0" (every everyday call): [send] straight away with sig "", no prompt. Otherwise
+     * register if needed, fingerprint over [signedText] at [tier], then [send] on IO.
      */
     private suspend fun <T> signed(
         act: FragmentActivity, signedText: String, promptTitle: String, tier: String = "H",
         send: (String) -> DeskResult<T>,
     ): DeskResult<T> {
+        if (tier == "0") return withContext(Dispatchers.IO) { send("") }   // everyday: no prompt, no key registration
         val c = act.applicationContext
         try {
             if (Signer.needsRegister(c)) withContext(Dispatchers.IO) { Signer.register(c) }

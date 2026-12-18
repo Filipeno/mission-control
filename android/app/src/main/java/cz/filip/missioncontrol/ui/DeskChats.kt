@@ -107,7 +107,7 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit) {
 /**
  * AUTO pill inside an open mc-desk chat header (Variant A, compact). AUTO on means the chat auto-allows its tool approvals
  * and answers its own questions, so it can run overnight without babysitting. Turning AUTO on
- * asks for one fingerprint (tier H); turning it off needs none (tier 0), so disarming is one tap.
+ * needs no fingerprint either way (tier 0, Filip 2026-12-18): one tap.
  * [initial] is the summary the chat was opened from, when known; otherwise the state is fetched
  * and matched by id, so the toggle works from any entry point. Hidden when this session is not
  * an mc-desk chat. A pending toggle shows its target state at once (instant feedback) until

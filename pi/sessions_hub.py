@@ -13,9 +13,8 @@ Signed strings:
 App cards (stage 11a-1): the Claude desktop app's own approval cards come in the snapshot as gates of kind "appcard"
 (id "ac-<request id>"). Allow needs the signature like every gate; Deny is accepted unsigned (one tap), only as deny.
 "Always" (a rule for tool + folder, signed as "gate|<gid>|allow||always") is allowed here since 2026-12-15: needs_hub.DesktopRules. mc-pc clicks the card and reports clicked / refused / "waiting for unlock" (held up to 8 h).
-Tiers (tiers.py): answering an approval needs no fingerprint (Filip 2026-12-17) - each gate carries
-"tier" = "0" for its Allow, and deny / answer / always / app-card answers are 0 too. Messages and
-session starts stay M, auto-approve change stays H.
+Tiers (tiers.py): everyday actions need no fingerprint (Filip 2026-12-18) - approvals, messages and
+session starts are all "0". Only the auto-approve change (gate-config) stays H.
 """
 import json
 import ntpath
@@ -294,14 +293,14 @@ class SessionsHub:
             state = "waiting" if q else pick["state"]
             return {"id": pick["id"], "title": pick["title"], "last": pick["last"], "state": state, "pinned": pinned,
                     "updated": pick["updated"],
-                    "gate": {"id": g["id"], "kind": g["kind"], "summary": g["summary"][:120], "tier": g.get("tier", "H")} if g else None,
+                    "gate": {"id": g["id"], "kind": g["kind"], "summary": g["summary"][:120], "tier": g.get("tier", "0")} if g else None,
                     "asks": ({"kind": q["kind"], "summary": q["summary"][:120]} if q and not g else None)}
 
     def send_message(self, token_hash: str, sid: str, d: dict) -> dict:
         text = str(d.get("text") or "").strip()[:4000]
         if not SID_RE.match(sid) or not text:
             raise ValueError("empty message")
-        self._verify(token_hash, f"msg|{sid}|{text}", d, "M")
+        self._verify(token_hash, f"msg|{sid}|{text}", d, tiers.message_tier())
         return self._type(sid, text, "message")
 
     def find_live(self, uid: str):
@@ -324,7 +323,7 @@ class SessionsHub:
     def start_proposal(self, token_hash: str, key: str, d: dict) -> dict:
         if not KEY_RE.match(key) or key.startswith("offer-"):
             raise ValueError("this card can only be answered in Claude Desktop or the Claude app")
-        self._verify(token_hash, f"start|{key}", d, "M")
+        self._verify(token_hash, f"start|{key}", d, tiers.message_tier())
         with self.lock:
             p = next((x for x in self.snap["proposals"] if x["key"] == key), None)
         if not p:
@@ -345,7 +344,7 @@ class SessionsHub:
         auto, enabled = str(d.get("auto", "")), bool(d.get("enabled", True))
         if auto not in AUTO:
             raise ValueError("bad auto setting")
-        self._verify(token_hash, f"gate-config|{auto}|{int(enabled)}", d, "H")
+        self._verify(token_hash, f"gate-config|{auto}|{int(enabled)}", d, tiers.gate_config_tier())
         with self.lock:
             self.config = {"auto": auto, "enabled": enabled}
             self.save("gate-config.json", self.config)
@@ -362,7 +361,7 @@ class SessionsHub:
         with self.lock:
             g = next((x for x in self.snap["gates"] if x.get("kind") == "plan" and x.get("doc") == doc), None)
             return {"id": g["id"], "session_id": g.get("session_id", ""), "session": g.get("session", ""), "created": g.get("created", 0),
-                    "kind": "plan", "tier": g.get("tier", "H")} if g else None
+                    "kind": "plan", "tier": g.get("tier", "0")} if g else None
 
     def gate_docs(self) -> set:
         with self.lock:
@@ -378,7 +377,7 @@ class SessionsHub:
 
     def start_from_doc(self, token_hash: str, slug: str, text: str, d: dict) -> dict:
         """Types a request into the boss session: it starts a session for this doc (Filip's answer 6)."""
-        self._verify(token_hash, f"docstart|{slug}", d, "M")
+        self._verify(token_hash, f"docstart|{slug}", d, tiers.message_tier())
         b = self.boss_session()
         if not b:
             raise LookupError("No main Claude Desktop session is open in D:\\projekty or D:\\ai-hub (or the PC is not reporting). Open one and try again.")

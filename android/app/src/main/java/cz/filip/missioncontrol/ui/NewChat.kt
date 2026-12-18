@@ -355,7 +355,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                                 }
                                 Text(
                                     if (loadingModel == sel.id) "Loading ${sel.label}\u2026"
-                                    else "Load ${sel.label} (fingerprint)",
+                                    else "Load ${sel.label}",
                                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
@@ -443,7 +443,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                             CircularProgressIndicator(Modifier.size(18.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
                         }
-                        Text(if (busy) "Starting…" else "Start chat (fingerprint)", fontSize = 16.sp,
+                        Text(if (busy) "Starting…" else "Start chat", fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (problem != null && !anyBusy)

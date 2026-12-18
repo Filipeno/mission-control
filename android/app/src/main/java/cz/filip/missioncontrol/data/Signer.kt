@@ -80,12 +80,14 @@ object Signer {
     fun reset() = runCatching { ks().deleteEntry(ALIAS); ks().deleteEntry(WALIAS) }
 
     /**
-     * Signs [message] for an answer of [tier] ("H", or "M" = the 5-minute window; anything else is treated as "H").
+     * Signs [message] for an answer of [tier]: "0" = everyday, no fingerprint and an empty signature;
+     * "M" = the 5-minute window; "H" (and anything unknown, fail-closed) = the every-time key.
      * Calls [done] on the main thread with the base64 DER signature, or with null and a reason when cancelled or failed.
      * M: no prompt while the window is open; else one prompt opens it. If the window key can't be used (an old Pi,
      * a weak face unlock on API 28-29, ...) it falls back to the every-time key, which mc-pi takes for M too.
      */
     fun sign(a: FragmentActivity, title: String, message: String, tier: String = "H", done: (String?, String?) -> Unit) {
+        if (tier == "0") return done("", null)   // everyday: no fingerprint, no signature (Filip 2026-12-18)
         if (tier != "M") return signH(a, title, message, done)
         val c = a.applicationContext
         val wpk = try { windowPublicKey() } catch (e: Exception) { return signH(a, title, message, done) }

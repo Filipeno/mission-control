@@ -11,7 +11,7 @@ class Claude:
     def __init__(self): self.items, self.verified, self.bad, self.tiers = [], [], False, []
     def enqueue(self, x): self.items.append(x)
     def verify(self, th, msg, sig, ts, tier="H"):
-        if self.bad or sig != "good":
+        if self.bad or (sig and sig != "good") or (tier != "0" and sig != "good"):   # mirrors claude_hub.verify
             raise PermissionError("bad signature")
         self.verified.append(msg)
         self.tiers.append(tier)
@@ -64,12 +64,12 @@ class T(unittest.TestCase):
         self.assertIn('cwd "D:\\projekty\\mission-control"', text)
         self.assertIn("<<<PROMPT\nfix the thing\nPROMPT>>>", text)
         self.assertEqual(msg, "newsess|projects|mission-control|sonnet|low|default|fix the thing")
-        self.assertEqual(self.c.tiers, ["M"])                         # default permission mode: the 5-minute window
+        self.assertEqual(self.c.tiers, ["0"])                         # default permission mode: no fingerprint
 
     def test_new_session_mode_tier(self):
         for perm in ("acceptEdits", "auto", "bypassPermissions"):
             self.h.new_session("th", self.sess(permission=perm))
-        self.assertEqual(self.c.tiers, ["H", "H", "H"])               # any other mode: a fresh fingerprint
+        self.assertEqual(self.c.tiers, ["0", "0", "0"])               # any other mode: no fingerprint either
 
     def test_skola_session_czech_note(self):
         self.h.new_session("th", self.sess(area="skola", name="MAT"))

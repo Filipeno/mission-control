@@ -148,7 +148,7 @@ class ClaudeHub:
             p = proof or {}
             try:
                 self.verify(token_hash, f"keyreg|{slot}|{b64}|{int(p.get('ts') or 0)}", str(p.get("sig") or ""),
-                            int(p.get("ts") or 0), tier="H")
+                            int(p.get("ts") or 0), tier=tiers.key_registration_tier())
             except PermissionError as e:
                 raise PermissionError(f"key change needs the current fingerprint key ({e}); log out and log in again") from None
         with self.lock:

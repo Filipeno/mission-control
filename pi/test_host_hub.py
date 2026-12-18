@@ -21,7 +21,7 @@ class Claude:
     def __init__(self): self.items, self.verified, self.bad = [], [], False
     def enqueue(self, x): self.items.append(x)
     def verify(self, th, msg, sig, ts, tier="H"):
-        if self.bad or (tier != "0" and sig != "good"):
+        if self.bad or (sig and sig != "good") or (tier != "0" and sig != "good"):   # mirrors claude_hub.verify
             raise PermissionError("bad signature")
         self.verified.append((msg, tier))
 
@@ -230,7 +230,7 @@ class States(Base):
 
     def test_pending_chain_is_none(self):
         self.assertIsNone(self.view()["pending"]["chain"])
-        self.assertEqual(self.view()["tiers"], {"wake": "0", "open": "M", "mode": "M", "clip": "M"})
+        self.assertEqual(self.view()["tiers"], {"wake": "0", "open": "0", "mode": "0", "clip": "0"})   # everyday: no fingerprint
 
 
 class Wake(Base):
@@ -458,11 +458,11 @@ class Actions(Base):
             self.ask(action, **d)
         return e.exception.code
 
-    def test_open_enqueues_with_tier_m_and_signed_message(self):
+    def test_open_enqueues_with_tier_0_and_signed_message(self):
         self.ask("open", app="Notepad (test)")
         it = self.claude.items[0]
         self.assertEqual((it["kind"], it["app"]), ("laptop-open", "Notepad (test)"))
-        self.assertEqual(self.claude.verified, [("host|open|Notepad (test)|1", "M")])
+        self.assertEqual(self.claude.verified, [("host|open|Notepad (test)|1", "0")])
         self.assertEqual(self.h.laptop_view()["pending"]["open"]["state"], "requested")
 
     def test_open_unknown_app_400(self):
@@ -520,20 +520,22 @@ class Actions(Base):
         self.assertIsNone(self.h.job)
         self.assertEqual(self.code("mode", mode="own", ts="abc"), 400)
 
-    def test_clip_needs_online_laptop_and_has_tier_m(self):
+    def test_clip_needs_online_laptop_and_has_tier_0(self):
         self.assertEqual(self.code("clip"), 409)
         self.rep()
         self.ask("clip")
         self.assertEqual(self.claude.items[0]["kind"], "laptop-clip")
-        self.assertEqual(self.claude.verified[-1], ("host|clip||1", "M"))
+        self.assertEqual(self.claude.verified[-1], ("host|clip||1", "0"))
 
-    def test_lowering_a_tier_is_one_line(self):
-        hh.HOST_TIERS["mode"] = "0"
-        try:
-            self.h.request("mode", "th", {"mode": "own"})       # no signature at tier 0
-        finally:
-            hh.HOST_TIERS["mode"] = "M"
+    def test_tier_is_one_line(self):
+        self.h.request("mode", "th", {"mode": "own"})           # tier 0: no signature needed
         self.assertEqual(self.claude.verified[-1][1], "0")
+        hh.HOST_TIERS["mode"] = "H"                             # raising it back is one line
+        self.h.job = None                                       # clear the pending job above
+        try:
+            self.assertEqual(self.code("mode", mode="own", sig=""), 403)   # tier H needs a signature
+        finally:
+            hh.HOST_TIERS["mode"] = "0"
 
     def test_unknown_action(self):
         with self.assertRaises(hh.HostError):

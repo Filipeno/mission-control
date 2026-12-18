@@ -98,21 +98,21 @@ object Needs {
         client(c).listRules().also { if (it is NeedsResult.Ok) _rules.value = it.value }
     }
 
-    /** Allow once / Deny (+text) / Always (always = true, decision "allow"). Prompts for the fingerprint the tier needs. */
+    /** Allow once / Deny (+text) / Always (always = true, decision "allow"). No fingerprint (tier 0). */
     suspend fun answerApproval(act: FragmentActivity, need: ApprovalNeed, decision: String, always: Boolean = false, text: String = ""): NeedsResult<AnswerOk> =
         mapOk(run(act, client(act).prepareApproval(need, decision, always, text)), need.approvalId)
 
     suspend fun answerQuestion(act: FragmentActivity, need: QuestionNeed, answers: Map<String, List<String>>, other: Map<String, String> = emptyMap(), skip: Boolean = false): NeedsResult<AnswerOk> =
         mapOk(run(act, client(act).prepareQuestion(need, answers, other, skip)), need.approvalId)
 
-    /** Remove an always-allow rule (M: one fingerprint opens the 5-minute window). */
+    /** Remove an always-allow rule (tier 0, no fingerprint). */
     suspend fun removeRule(act: FragmentActivity, rid: String): NeedsResult<JSONObject> {
         val r = run(act, NeedsResult.Ok(client(act).prepareRemoveRule(rid)))
         if (r is NeedsResult.Ok) refreshRules(act.applicationContext)
         return r
     }
 
-    /** Always-allow for a Claude Desktop app gate (H). Returns mc-pi's {ok, key, rule}. */
+    /** Always-allow for a Claude Desktop app gate (tier 0). Returns mc-pi's {ok, key, rule}. */
     suspend fun gateAlways(act: FragmentActivity, gid: String): NeedsResult<JSONObject> = run(act, NeedsResult.Ok(client(act).prepareGateAlways(gid)))
 
     /** Repeats taps that were not answered (offline, restart). Call at app start and when the network is back. */

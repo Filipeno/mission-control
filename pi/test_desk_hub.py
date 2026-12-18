@@ -271,7 +271,7 @@ class Create(Base):
         self.assertEqual(call["headers"]["authorization"], "Bearer " + TOKEN)
         self.assertEqual(call["headers"]["content-type"], "application/json")
         self.assertFalse({"x-mc-envelope", "sig", "ts"} & set(call["headers"]))
-        self.assertEqual(self.verifies[0][1].get("tier"), "H")          # every-time fingerprint, never the window
+        self.assertEqual(self.verifies[0][1].get("tier"), "0")          # no fingerprint (Filip 2026-12-18)
         self.assertNotIn("fix the bug", json.dumps(self.logs))          # the first message is not logged
 
     def test_empty_first_message_creates_an_idle_chat(self):
@@ -281,7 +281,7 @@ class Create(Base):
         status, chat = self.hub(op).create_chat(TH, self.signed(first_message=""))
         self.assertEqual((status, chat["state"]), (201, "idle"))
         self.assertEqual(op.calls[0]["body"]["first_message"], "")
-        self.assertEqual(self.verifies[0][1].get("tier"), "H")          # still a fingerprint every time
+        self.assertEqual(self.verifies[0][1].get("tier"), "0")          # no fingerprint
 
     def test_local_empty_folder_and_unc_and_posix(self):
         for k in ({"engine": "local", "folder": "", "model": "Qwen3.6-35B-A3B:q4", "effort": ""},
@@ -289,27 +289,28 @@ class Create(Base):
             op = FakeOpener((201, CHAT))
             self.assertEqual(self.hub(op).create_chat(TH, self.signed(**k))[0], 201, k)
 
-    def test_denied_without_fingerprint_daemon_not_called(self):
+    def test_no_fingerprint_needed_but_sent_sig_must_be_valid(self):
         op = FakeOpener((201, CHAT))
         hub = self.hub(op)
         d = self.signed()
-        d["sig"] = ""
-        e = self.err(hub.create_chat, TH, d)
-        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "H"))
+        d["sig"] = ""                                            # tier 0: no signature needed
+        self.assertEqual(hub.create_chat(TH, d)[0], 201)
         d = self.signed()
-        d["first_message"] = "tampered after signing"
-        self.assertEqual(self.err(hub.create_chat, TH, d).code, "fingerprint")
-        self.assertEqual(op.calls, [])
+        d["first_message"] = "tampered after signing"            # a sent sig must still be valid
+        e = self.err(hub.create_chat, TH, d)
+        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "0"))
+        self.assertEqual(len(op.calls), 1)                       # tampered body never forwarded
 
-    def test_window_key_is_not_enough(self):
+    def test_window_key_and_unsigned_both_work(self):
         m = Key()
         ts = int(time.time())
         self.claude.register_key(TH, m.spki, "m", {"ts": ts, "sig": self.key.sign(f"keyreg|m|{m.spki}|{ts}")})
-        op = FakeOpener((201, CHAT))
-        e = self.err(self.hub(op).create_chat, TH, self.signed(key=m))
-        self.assertEqual((e.status, e.code), (403, "fingerprint"))
-        self.assertEqual(op.calls, [])
-        self.assertEqual(self.hub(op).create_chat(TH, self.signed())[0], 201)   # the every-time key works
+        op = FakeOpener((201, CHAT), (201, CHAT), (201, CHAT))
+        hub = self.hub(op)
+        self.assertEqual(hub.create_chat(TH, self.signed(key=m))[0], 201)   # window key: fine at tier 0
+        self.assertEqual(hub.create_chat(TH, self.signed())[0], 201)        # every-time key: fine
+        d = self.signed(); d["sig"] = ""
+        self.assertEqual(hub.create_chat(TH, d)[0], 201)                    # unsigned: fine
 
     def test_validation_table(self):
         cases = [
@@ -372,7 +373,7 @@ class Create(Base):
         status, chat = self.hub(op).create_chat(TH, self.signed(auto=True))
         self.assertEqual((status, chat["auto"]), (201, True))
         self.assertEqual(op.calls[0]["body"]["auto"], True)             # signed content, forwarded as-is
-        self.assertEqual(self.verifies[0][1].get("tier"), "H")          # arming rides the creation fingerprint
+        self.assertEqual(self.verifies[0][1].get("tier"), "0")          # arming at creation: no fingerprint
 
     def test_create_auto_tampered_or_wrong_type_refused(self):
         op = FakeOpener((201, CHAT))
@@ -459,7 +460,7 @@ class Chats(Base):
 
 
 class Auto(Base):
-    def test_turn_on_is_h_and_forwards_only_auto_and_mutation(self):
+    def test_turn_on_is_tier_0_and_forwards_only_auto_and_mutation(self):
         op = FakeOpener((200, {"id": "c-1", "auto": True, "token": TOKEN}))
         d = self.signed_auto(auto=True)
         status, result = self.hub(op).set_chat_auto(TH, "c-1", d)
@@ -472,20 +473,21 @@ class Auto(Base):
         args, kwargs = self.verifies[0]
         h = hashlib.sha256(b'{"auto":true,"chat_id":"c-1"}').hexdigest()
         self.assertEqual(args[1], f"desk-chat-auto|{d['mutation_id']}|{d['ts']}|{h}")
-        self.assertEqual(kwargs.get("tier"), "H")
+        self.assertEqual(kwargs.get("tier"), "0")
         self.assertNotIn(TOKEN, json.dumps(result))
 
-    def test_turn_on_without_fingerprint_daemon_not_called(self):
+    def test_turn_on_needs_no_fingerprint_but_sent_sig_must_be_valid(self):
         op = FakeOpener((200, {"id": "c-1", "auto": True}))
         hub = self.hub(op)
-        e = self.err(hub.set_chat_auto, TH, "c-1", self.signed_auto(auto=True, sig=False))
-        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "H"))
+        status, result = hub.set_chat_auto(TH, "c-1", self.signed_auto(auto=True, sig=False))
+        self.assertEqual((status, result), (200, {"id": "c-1", "auto": True}))   # arming: tier 0
         d = self.signed_auto(chat_id="c-2", auto=True)                  # signed for another chat
-        self.assertEqual(self.err(hub.set_chat_auto, TH, "c-1", d).code, "fingerprint")
+        e = self.err(hub.set_chat_auto, TH, "c-1", d)
+        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "0"))
         d = self.signed_auto(auto=False)                                # signed OFF, flipped to ON
         d["auto"] = True
         self.assertEqual(self.err(hub.set_chat_auto, TH, "c-1", d).code, "fingerprint")
-        self.assertEqual(op.calls, [])
+        self.assertEqual(len(op.calls), 1)                              # tampered bodies never forwarded
 
     def test_turn_off_needs_no_fingerprint(self):
         op = FakeOpener((200, {"chat": {"id": "c-1", "auto": False, "state": "running"}}))
@@ -563,21 +565,21 @@ class Load(Base):
         args, kwargs = self.verifies[0]
         h = hashlib.sha256(b'{"model":"qwen36"}').hexdigest()
         self.assertEqual(args[1], f"desk-local-load|{d['mutation_id']}|{d['ts']}|{h}")   # signed text, exact
-        self.assertEqual(kwargs.get("tier"), "H")
+        self.assertEqual(kwargs.get("tier"), "0")
         self.assertNotIn(TOKEN, json.dumps(result))
         self.assertNotIn(TOKEN, json.dumps(self.logs))
 
-    def test_denied_without_fingerprint_daemon_not_called(self):
+    def test_no_fingerprint_needed_but_sent_sig_must_be_valid(self):
         op = FakeOpener((200, LOCAL_ENGINES), (202, LOAD_OK))
         hub = self.hub(op)
         d = self.signed_load()
-        d["sig"] = ""
-        e = self.err(hub.load_local, TH, d)
-        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "H"))
+        d["sig"] = ""                                            # tier 0: no signature needed
+        self.assertEqual(hub.load_local(TH, d)[0], 202)
         d = self.signed_load()
         d["model"] = "qwen"                                             # tampered after signing
-        self.assertEqual(self.err(hub.load_local, TH, d).code, "fingerprint")
-        self.assertEqual(op.calls, [])
+        e = self.err(hub.load_local, TH, d)
+        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "0"))
+        self.assertEqual(len(op.calls), 2)                       # tampered body never forwarded
 
     def test_bad_shape_and_unknown_field_daemon_not_called(self):
         for d in (self.signed_load(model=""), self.signed_load(model="has space"),
@@ -727,7 +729,7 @@ class QueueCommands(Base):
             self.assertEqual(self.err(self.hub(op).queue_list, chat_id).status, 400, chat_id)
             self.assertEqual(op.calls, [], chat_id)
 
-    def test_queue_add_queued_forwards_only_text_tier_m(self):
+    def test_queue_add_queued_forwards_only_text_tier_0(self):
         op = FakeOpener((200, dict(QUEUE, queued=True, qid="q-2")))
         d = self.signed_queue_add()
         status, result = self.hub(op).queue_add(TH, "c-1", d)
@@ -740,7 +742,7 @@ class QueueCommands(Base):
         args, kwargs = self.verifies[0]
         h = hashlib.sha256(b'{"chat_id":"c-1","text":"next please"}').hexdigest()
         self.assertEqual(args[1], f"desk-chat-queue-add|{d['mutation_id']}|{d['ts']}|{h}")
-        self.assertEqual(kwargs.get("tier"), "M")                       # like a message into a session
+        self.assertEqual(kwargs.get("tier"), "0")                       # no fingerprint
         self.assertNotIn("next please", json.dumps(self.logs))          # the text is not logged
         self.assertNotIn(TOKEN, json.dumps(result))
 
@@ -753,17 +755,18 @@ class QueueCommands(Base):
         self.assertEqual(self.hub(op).queue_add(TH, "c-1",
                                                 self.signed_queue_add(text="x" * (64 * 1024)))[0], 200)
 
-    def test_queue_add_denied_and_validation_table(self):
+    def test_queue_add_no_fingerprint_and_validation_table(self):
         op = FakeOpener((200, dict(QUEUE, queued=True, qid="q-2")))
         hub = self.hub(op)
-        e = self.err(hub.queue_add, TH, "c-1", self.signed_queue_add(sig=False))
-        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "M"))
+        status, _ = hub.queue_add(TH, "c-1", self.signed_queue_add(sig=False))
+        self.assertEqual(status, 200)                            # tier 0: no signature needed
         d = self.signed_queue_add()
-        d["text"] = "tampered after signing"
-        self.assertEqual(self.err(hub.queue_add, TH, "c-1", d).code, "fingerprint")
+        d["text"] = "tampered after signing"                     # a sent sig must still be valid
+        e = self.err(hub.queue_add, TH, "c-1", d)
+        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "0"))
         d = self.signed_queue_add(chat_id="c-2")                        # signed for another chat
         self.assertEqual(self.err(hub.queue_add, TH, "c-1", d).code, "fingerprint")
-        self.assertEqual(op.calls, [])
+        self.assertEqual(len(op.calls), 1)                       # tampered bodies never forwarded
         cases = [("c-1", dict(self.signed_queue_add(), extra=True)),
                  ("c-1", self.signed_queue_add(text="")), ("c-1", self.signed_queue_add(text="   ")),
                  ("c-1", self.signed_queue_add(text="x" * (64 * 1024 + 1))),
@@ -814,9 +817,9 @@ class QueueCommands(Base):
         self.assertNotIn(TOKEN, e.detail)
         self.assertEqual(self.err(hub.queue_add, TH, "c-1", d).status, 403)   # daemon decided: re-sign
 
-    def test_queue_action_edit_and_send_now_tier_m(self):
-        # edit reply, send_now queue read-back, send_now reply.
-        op = FakeOpener((200, QUEUE), (200, QUEUE),
+    def test_queue_action_edit_and_send_now_tier_0(self):
+        # edit reply, then send_now reply (no queue read-back any more: slash text is everyday).
+        op = FakeOpener((200, QUEUE),
                         (200, {"id": "c-1", "state": "working", "queue": []}))
         hub = self.hub(op)
         d = self.signed_queue_action(action="edit", text="edited\ntext")
@@ -831,16 +834,14 @@ class QueueCommands(Base):
                                        "text": "edited\ntext"}, sort_keys=True,
                                       separators=(",", ":")).encode()).hexdigest()
         self.assertEqual(args[1], f"desk-chat-queue|{d['mutation_id']}|{d['ts']}|{h}")
-        self.assertEqual(kwargs.get("tier"), "M")
+        self.assertEqual(kwargs.get("tier"), "0")
         self.assertNotIn("edited", json.dumps(self.logs))
-        e = self.err(hub.queue_action, TH, "c-1", "q-1",
-                     self.signed_queue_action(action="send_now", sig=False))
-        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "M"))
-        # send_now first reads the queue back (tier-H slash check), then forwards.
-        status, result = hub.queue_action(TH, "c-1", "q-1", self.signed_queue_action(action="send_now"))
+        # send_now needs no fingerprint and forwards directly (no read-back).
+        status, result = hub.queue_action(TH, "c-1", "q-1",
+                                          self.signed_queue_action(action="send_now", sig=False))
         self.assertEqual((status, result["queue"]), (200, []))
-        self.assertEqual((op.calls[1]["method"], op.calls[2]["body"]),
-                         ("GET", {"action": "send_now"}))
+        self.assertEqual((op.calls[1]["method"], op.calls[1]["body"]),
+                         ("POST", {"action": "send_now"}))
 
     def test_queue_action_move_and_remove_need_no_fingerprint(self):
         op = FakeOpener((200, QUEUE), (200, QUEUE))
@@ -910,35 +911,25 @@ class QueueCommands(Base):
             self.assertEqual(hub.queue_action(TH, "c-1", "q-1", d)[0], 200, echo)   # retry, same sig
 
 
-    def test_queue_tier_h_slash_refused_add_edit_send_now(self):
-        # Devil 6i blocker: tier-M message text must not arm AUTO / load a model / create a chat
-        # through daemon slash handling (the Pi forwards with the main token).
-        blocked = ["/auto on", "/AUTO YES", "  /auto true do it", "/auto\ton", "/model qwen36",
-                   "/Model opus rest", "/clear", "/clear please"]
-        for text in blocked:
+    def test_queue_slash_commands_allowed_add_edit_send_now(self):
+        # Filip 2026-12-18: slash commands in message text are everyday - /auto on, /model and
+        # /clear queue, edit and send_now like any text (the 6i tier_h_command refusal is gone).
+        for text in ("/auto on", "/AUTO YES", "  /auto true do it", "/model qwen36", "/clear",
+                     "/auto off", "/stop", "/think deep", "please /auto on"):
             op = FakeOpener((200, dict(QUEUE, queued=True, qid="q-2")))
-            e = self.err(self.hub(op).queue_add, TH, "c-1", self.signed_queue_add(text=text))
-            self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "tier_h_command", "H"), text)
-            self.assertEqual(op.calls, [], text)          # daemon never called, sig not consumed
-            op = FakeOpener((200, QUEUE))
-            e = self.err(self.hub(op).queue_action, TH, "c-1", "q-1",
-                         self.signed_queue_action(action="edit", text=text))
-            self.assertEqual((e.status, e.code), (403, "tier_h_command"), text)
-            self.assertEqual(op.calls, [], text)
-        # Disarm / read-only / ordinary slash text stays allowed at tier M.
-        for text in ("/auto off", "/auto", "/model", "/stop", "/think deep", "please /auto on",
-                     "/usr/bin/tool"):
-            op = FakeOpener((200, {"id": "c-1", "state": "working", "queued": False, "queue": []}))
-            status, _ = self.hub(op).queue_add(TH, "c-1", self.signed_queue_add(text=text))
+            status, _ = self.hub(op).queue_add(TH, "c-1", self.signed_queue_add(text=text, sig=False))
             self.assertEqual(status, 200, text)
-        # send_now of a web-queued tier-H command is refused after the queue read-back.
-        evil = {"id": "c-1", "state": "working", "queue": [
-            {"qid": "q-1", "text": "/auto on", "origin": "web", "created_at": "2026-12-18T18:00:00Z"}]}
-        op = FakeOpener((200, evil), (200, {"id": "c-1", "state": "working", "queue": []}))
-        e = self.err(self.hub(op).queue_action, TH, "c-1", "q-1",
-                     self.signed_queue_action(action="send_now"))
-        self.assertEqual((e.status, e.code), (403, "tier_h_command"))
-        self.assertEqual([c["method"] for c in op.calls], ["GET"])   # send_now never forwarded
+            self.assertEqual(op.calls[0]["body"], {"text": text}, text)
+            op = FakeOpener((200, QUEUE))
+            status, _ = self.hub(op).queue_action(
+                TH, "c-1", "q-1", self.signed_queue_action(action="edit", text=text, sig=False))
+            self.assertEqual(status, 200, text)
+        # send_now of a web-queued /auto on forwards directly, no read-back.
+        op = FakeOpener((200, {"id": "c-1", "state": "working", "queue": []}))
+        status, _ = self.hub(op).queue_action(
+            TH, "c-1", "q-1", self.signed_queue_action(action="send_now", sig=False))
+        self.assertEqual(status, 200)
+        self.assertEqual([c["method"] for c in op.calls], ["POST"])
 
 
 class Adversarial(Base):
@@ -1021,25 +1012,25 @@ class Adversarial(Base):
 
 
 class Tiers(unittest.TestCase):
-    def test_new_chat_is_h(self):
-        self.assertEqual(tiers.new_chat_tier(), "H")
+    def test_everyday_is_0(self):
+        self.assertEqual(tiers.new_chat_tier(), "0")
+        self.assertEqual(tiers.local_load_tier(), "0")
 
-    def test_local_load_is_h(self):
-        self.assertEqual(tiers.local_load_tier(), "H")
+    def test_important_is_h(self):
+        self.assertEqual(tiers.gate_config_tier(), "H")
+        self.assertEqual(tiers.key_registration_tier(), "H")
 
     def test_chat_queue_tiers(self):
-        for action in ("add", "edit", "send_now"):
-            self.assertEqual(tiers.chat_queue_tier(action), "M", action)   # text into a chat: like a message
-        for action in ("move", "remove"):
-            self.assertEqual(tiers.chat_queue_tier(action), "0", action)   # no new content
+        for action in ("add", "edit", "send_now", "move", "remove"):
+            self.assertEqual(tiers.chat_queue_tier(action), "0", action)
         for bad in ("delete", "", None, 1):
             self.assertEqual(tiers.chat_queue_tier(bad), "H", bad)         # malformed never slips in lower
 
-    def test_chat_auto_on_is_h_off_is_0(self):
-        self.assertEqual(tiers.chat_auto_tier(True), "H")               # one fingerprint arms the chat
-        self.assertEqual(tiers.chat_auto_tier(False), "0")              # disarming never waits
+    def test_chat_auto_arm_and_disarm_are_0(self):
+        self.assertEqual(tiers.chat_auto_tier(True), "0")                # arming: no fingerprint
+        self.assertEqual(tiers.chat_auto_tier(False), "0")               # disarming never waits
         for bad in ("true", 1, None, 0):
-            self.assertEqual(tiers.chat_auto_tier(bad), "H", bad)       # malformed never slips in at tier 0
+            self.assertEqual(tiers.chat_auto_tier(bad), "H", bad)        # malformed never slips in at tier 0
 
 
 @unittest.skipIf(TestClient is None, "fastapi / httpx not installed")

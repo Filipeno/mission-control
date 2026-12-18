@@ -267,7 +267,7 @@ class ActionTests(Hub):
         self.feed()
         r = self.act(action="handoff", session=SID1)
         self.assertTrue(r["ok"])
-        self.assertEqual(self.c.verified, [("th", f"usage|handoff|{SID1}||1700000000", "SIG", 1700000000, "M")])
+        self.assertEqual(self.c.verified, [("th", f"usage|handoff|{SID1}||1700000000", "SIG", 1700000000, "0")])
         sid, text, kind = self.s.typed[0]
         self.assertEqual(sid, "real-1")
         self.assertTrue(text.startswith("Mission Control: run the handoff skill now"))

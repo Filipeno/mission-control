@@ -98,7 +98,7 @@ internal fun unsentFeedback(doc: JSONObject): Pair<String, List<String>> {
     return out.joinToString("\n") to open.map { it.optString("id") }
 }
 
-/** The bottom bar of a plan: Approve / Reject (fingerprint, through the gate answer path), or a hint when nothing waits for him. */
+/** The bottom bar of a plan: Approve / Reject (through the gate answer path), or a hint when nothing waits for him. */
 @Composable
 internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifier, onChanged: () -> Unit) {
     val ctx = LocalContext.current
@@ -141,7 +141,7 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
         }
         Text(if (ids.isEmpty()) "Waiting for your decision" else "Waiting for your decision · ${ids.size} open comment${if (ids.size > 1) "s" else ""}",
             color = Mc.Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
-        if (busy) Text("Waiting for fingerprint…", color = Mc.Muted, fontSize = 14.sp)
+        if (busy) Text("Sending…", color = Mc.Muted, fontSize = 14.sp)
         else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryButton("Approve", Modifier.weight(1.4f)) {
                 if (ids.isNotEmpty()) askApprove = true else send("allow", "", "Approve plan: $title".take(60), emptyList())
@@ -174,7 +174,7 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
     }
 }
 
-/** "No session owns it": hands the comments to the boss session, which starts a session for them. Fingerprint. */
+/** "No session owns it": hands the comments to the boss session, which starts a session for them. */
 @Composable
 internal fun StartSessionDialog(slug: String, doc: JSONObject, onClose: (started: Boolean) -> Unit) {
     val ctx = LocalContext.current
@@ -195,12 +195,12 @@ internal fun StartSessionDialog(slug: String, doc: JSONObject, onClose: (started
             TextButton(enabled = !busy && n > 0 && folder.isNotBlank(), onClick = {
                 busy = true
                 signedPostEx(ctx, "Start a session: ${doc.optString("title")}".take(60), "docstart|$slug", "/api/docs/$slug/start-session",
-                    JSONObject().put("folder", folder.trim()), true, onSigned = {}, tier = "M") { err ->
+                    JSONObject().put("folder", folder.trim()), true, onSigned = {}, tier = "0") { err ->
                     busy = false
                     if (err != null) Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show()
                     else { Toast.makeText(ctx, "Asked your main session to start it", Toast.LENGTH_LONG).show(); onClose(true) }
                 }
-            }) { Text(if (busy) "Waiting…" else "Start (fingerprint)") }
+            }) { Text(if (busy) "Waiting…" else "Start") }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = { onClose(false) }) { Text("Cancel") } })
 }

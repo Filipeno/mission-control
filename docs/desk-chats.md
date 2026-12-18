@@ -81,8 +81,8 @@ Toggles one live chat's AUTO mode. Body (unknown fields refused with 400):
 {"auto": true, "mutation_id": "…", "ts": 0, "sig": "…"}
 ```
 
-Turning AUTO **on** is tier H (one fingerprint arms the chat); turning it **off** is tier 0 — no
-fingerprint, `sig` is `""`, disarming never waits on a prompt (`tiers.chat_auto_tier`). Forwarded to the
+Arming and disarming are both tier 0 — no fingerprint, `sig` may be `""`
+(`tiers.chat_auto_tier`, Filip 2026-12-18). Forwarded to the
 daemon: exactly `{auto, mutation_id}`. Success is the daemon's status with `{id, auto}`; the daemon must
 echo the same chat id and the requested `auto` bool (flat, or nested under `chat` as a summary) —
 anything else is `502 relay_bad_response` and the signature is released, so the same signed body may
@@ -98,7 +98,7 @@ selected model is loaded). Body (unknown fields refused with 400):
 {"model": "qwen36", "mutation_id": "…", "ts": 0, "sig": "…"}
 ```
 
-Tier H (see below). Before forwarding, the Pi fetches the daemon's `GET /api/engines` and validates
+Tier 0 (see below). Before forwarding, the Pi fetches the daemon's `GET /api/engines` and validates
 `model` against the **local** engine ids it received; an unknown id is `400 bad_args` and the daemon load
 endpoint is not called. Forwarded to the daemon: exactly `{"model": "qwen36"}`. Success is the daemon's
 202 with a sanitized `{state, model, loaded_id, error?}` where `state` is `loading` or `loaded` (the load
@@ -115,37 +115,28 @@ Read-only, no signature. Returns the sanitized `{state, model, loaded_id, error?
 present only when the daemon sent one, capped and redacted. The app polls this (~2 s) while loading and
 shows the failure reason on `failed`.
 
-## Fingerprint: tier H, every time
+## Fingerprint: none (tier 0)
 
-Starting a chat creates a writer in a chosen folder with an arbitrary first message — the same class as a
-new session in a non-default permission mode, so the 5-minute window key is never enough
-(`tiers.new_chat_tier() == "H"`). The app signs (ECDSA P-256, as everywhere else):
+Filip 2026-12-18 removed the fingerprint for everyday actions. Starting a chat, toggling AUTO (arm and
+disarm), loading a local model and every queue op are tier 0 (`tiers.new_chat_tier()`,
+`tiers.chat_auto_tier()`, `tiers.local_load_tier()`, `tiers.chat_queue_tier()` all return `"0"`):
+`sig` may be `""` and no prompt is shown. The app bearer token still gates the routes; a signature, if
+sent (an older app), must still be valid, fresh (300 s) and single-use, so a replayed signed body is
+refused. The signed texts stay as the mutation envelope:
 
 ```
 desk-chat|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
                                {engine, model, folder, title, first_message, effort, auto}>
-```
-
-Arming AUTO at creation rides on that same fingerprint. Toggling AUTO on a live chat signs
-`desk-chat-auto|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {chat_id, auto}>` at tier H;
-turning it off is tier 0 (no signature).
-
-Canonical JSON: sorted keys, separators `(",", ":")`, UTF-8, no ASCII escaping
-(`needs_hub.content_hash`). `ts` is epoch seconds; the signature must be fresh (300 s) and is single-use,
-so a replayed body is refused. Failure: `403 {"error": "fingerprint", "detail": "…", "tier": "H"}` and the
-daemon is not called.
-
-Loading a local model is also tier H, every time (`tiers.local_load_tier() == "H"`). A PC mode change
-(`POST /api/system/pc-mode`, which can also switch the model) has no fingerprint tier today — app bearer
-only — so there is no existing tier to reuse; a load through this relay restarts the local AI server and
-evicts the loaded model, so the 5-minute window key is never enough. The app signs:
-
-```
+desk-chat-auto|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {chat_id, auto}>
 desk-local-load|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {model}>
 ```
 
-Same freshness / single-use / 403 rules; on failure the daemon is not called at all (not even the engines
-read).
+Canonical JSON: sorted keys, separators `(",", ":")`, UTF-8, no ASCII escaping
+(`needs_hub.content_hash`). `ts` is epoch seconds. A bad signature, when one is sent, fails with
+`403 {"error": "fingerprint", "detail": "…", "tier": "0"}` and the daemon is not called. Slash
+commands in message text (`/auto on`, `/model <id>`, `/clear`) are everyday too — the 6i
+`tier_h_command` refusal is gone. Fingerprint (tier H) remains only for key registration and
+gate-config; see `pi/tiers.py`.
 
 ## Validation on the Pi, before forwarding
 
@@ -185,7 +176,7 @@ automatic retry.
 | 400 | `bad_args` | Pi-side validation above (daemon not called; for a load, an unknown local model id — engines were read, the load endpoint was not called) |
 | 400 / 409 / 429 | daemon's code | daemon refused (e.g. folder outside roots, engine unavailable, `load_in_progress`, load `rate_limited`); envelope passed through, redacted |
 | 401 | — | no/invalid app bearer token |
-| 403 | `fingerprint` (+`"tier": "H"`) | missing/stale/replayed/window-key signature; daemon not called |
+| 403 | `fingerprint` (+`"tier": "0"`) | a signature was sent but is stale/replayed/invalid; daemon not called |
 | 404 | `not_configured` | `MCDESK_URL`/`MCDESK_TOKEN` unset on the Pi (same as Needs) |
 | 409 | `mutation_id_reused` | same `mutation_id`, different payload |
 | 502 | `relay_auth` | daemon refused mc-pi's token (its 401/403 never reach the app) |
@@ -207,5 +198,5 @@ automatic retry.
   `GET /api/chats/{id}/queue`, `POST /api/chats/{id}/queue {text}` (send-or-queue),
   `POST /api/chats/{id}/queue/{qid} {action:edit|remove|move|send_now,text?,to?}`.
   Pi relay mirrors them under `/api/desk/chats/{id}/queue[/{qid}]` with signed mutations
-  (add/edit/send_now tier M, move/remove tier 0). Hub callers keep old busy semantics unless
+  (all tier 0, no fingerprint). Hub callers keep old busy semantics unless
   `hub_chat_send queue:true`; `hub_chat_queue` / `hub_commands` are the tool forms.

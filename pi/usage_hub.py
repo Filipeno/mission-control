@@ -8,7 +8,7 @@ flags. The phone can:
   queued for mc-pc, which rewrites only those keys of the guard file (pc/mc_usage.py);
 * "allow Opus" / "block Opus" for one chat: the same settings route (the allowed-sessions list);
 * hand off / switch to Sonnet / turn a connector on or off: a "Mission Control: ..." message typed into the chosen Claude
-  Desktop session (the same path as a message from the Claude tab), fingerprint tier M like every message
+  Desktop session (the same path as a message from the Claude tab), no fingerprint, like every message (Filip 2026-12-18)
   (signed string "usage|<action>|<session id>|<connector>").
 Times arrive as unix seconds (mc_usage.py converts ISO text on the PC: this Pi runs Python 3.10).
 """
@@ -381,7 +381,7 @@ class UsageHub:
         if not live:
             raise LookupError("This chat is not a running Claude Desktop session on the PC (so the phone cannot type into it)")
         self.claude.verify(token_hash, f"{self.signed_string(action, sid, conn)}|{int(d.get('ts') or 0)}", str(d.get("sig", "")),
-                           int(d.get("ts") or 0), tier="M")
+                           int(d.get("ts") or 0), tier="0")   # everyday: no fingerprint (Filip 2026-12-18)
         r = self.sessions.type_text(live["id"], text, "usage")
         self.log("usage", f"{action}{' ' + conn if conn else ''} sent to a chat from the phone")
         return {"ok": True, "action": action, "key": r.get("key")}

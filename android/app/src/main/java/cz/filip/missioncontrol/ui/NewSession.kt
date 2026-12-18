@@ -119,12 +119,12 @@ fun NewSessionSheet(onClose: () -> Unit) {
                         .put("permission", p.perm).put("prompt", prompt.trim())
                     signedPostEx(ctx, "New session in $name".take(60), "newsess|$area|$name|${p.model}|${p.effort}|${p.perm}|${prompt.trim()}",
                         "/api/sessions/new", body, data?.optBoolean("has_key") == true, onSigned = {},
-                        tier = if (p.perm == "default") "M" else "H") { err ->
+                        tier = "0") { err ->   // any permission mode: no fingerprint (Filip 2026-12-18)
                         busy = false
                         if (err != null) Toast.makeText(ctx, "Not started: $err", Toast.LENGTH_LONG).show()
                         else { saveNewPrefs(ctx, area, name, p); Toast.makeText(ctx, "Asked your main session to start it", Toast.LENGTH_LONG).show(); onClose() }
                     }
-                }) { Text(if (busy) "Waiting…" else "Start (fingerprint)", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                }) { Text(if (busy) "Waiting…" else "Start", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") }
         }
     }

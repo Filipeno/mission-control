@@ -1,29 +1,30 @@
 """How strongly an answer from the phone must be confirmed.
 
-Filip's decision 2026-12-17 supersedes option C (2026-11-19) for approvals:
-answering an approval needs NO fingerprint, whatever the tool or command.
-That covers phone-gate allow/deny/answer/always, Claude app cards, plans,
-ai-hub approval approve/reject/option/reply, and mc-desk Needs
-allow/deny/skip/answer/always/rule-remove: all tier "0" below. The app
-bearer token still gates every route, and a signature, if sent, must still
-be valid.
+Filip's decision 2026-12-18 (round 6j): remove the fingerprint, leave it
+for really important stuff only. Tier "0" (no fingerprint) for ALL
+everyday phone actions: approval answers (already "0" since 2026-12-17),
+a new mc-desk chat, a new session in any permission mode, loading a local
+model / pc-mode, arming AND disarming per-chat AUTO, messages typed into a
+session, queued messages (add/edit/send_now/move/remove, slash commands in
+the text included - /auto on, /model, /clear are everyday now), starting a
+proposal/doc/skola session, usage-guard actions, and laptop host actions
+(wake/open/mode/clip). The app bearer token still gates every route, and a
+signature, if sent, must still be valid.
+
+Tier "H" (a fingerprint every time) is kept ONLY for the really important:
+key/device registration (claude_hub.register_key replacing/vouching a key)
+and gate-config (sessions_hub.set_config: changing what auto-approves).
+Unknown or malformed actions stay "H" fail-closed.
 
 Tiers:
   "0"  no fingerprint (a signature, if sent, must still be valid)
-  "M"  the 5-minute window key (or the every-time key): one fingerprint opens a 5-minute window on the phone
+  "M"  the 5-minute window key (or the every-time key): kept for the key
+       machinery and risk_tier; no everyday action requires it any more
   "H"  the every-time key: a fingerprint for this one answer
 
-Unchanged (not approval answers): change auto-approve (H), a new session
-(M default mode, else H), starting an mc-desk chat (H), loading a local
-model (H), key registration (H), and messages typed into a session (M).
-Per-chat AUTO mode (desk_hub.py): arming it is H (one fingerprint, then the
-chat auto-allows its approvals overnight), disarming it is "0" (stopping a
-chat must never wait on a fingerprint). Queued messages (desk_hub.py):
-adding/editing/send-now is M, like a message typed into a session (it is
-one, just deferred); move/remove is "0" (no new content reaches the chat).
 The destructive-pattern classifier below is retained as risk_tier so an
-always-allow rule still never auto-allows a destructive command; it no
-longer raises an approval answer's fingerprint tier.
+always-allow rule still never auto-allows a destructive command; it is not
+a fingerprint tier.
 """
 import json
 import re
@@ -161,43 +162,51 @@ def needs_tier(item: dict, action: str, always: bool = False, text: str = "", an
     changes the tier. Unknown actions stay H."""
     return "0" if action in ("allow", "deny", "skip", "answer", "remove") else "H"
 
+SESSION_PERMISSIONS = ("default", "acceptEdits", "auto", "bypassPermissions")
+
+
 def new_session_tier(permission: str) -> str:
-    return "M" if permission == "default" else "H"
+    """A new session from the phone, any permission mode: no fingerprint (Filip 2026-12-18).
+    An unknown mode stays H fail-closed (launch_hub refuses it before this anyway)."""
+    return "0" if permission in SESSION_PERMISSIONS else "H"
 
 
 def new_chat_tier() -> str:
-    """Starting an mc-desk chat from the phone (desk_hub.py): always H. It creates a writer chat in a chosen
-    folder with an arbitrary first message, like a new session in a non-default permission mode; the 5-minute
-    window key is never enough, whatever the engine."""
-    return "H"
+    """Starting an mc-desk chat from the phone (desk_hub.py): no fingerprint (Filip 2026-12-18)."""
+    return "0"
 
 
 def local_load_tier() -> str:
-    """Loading a different local model on the PC from the phone (desk_hub.py): always H. A PC mode change
-    (POST /api/system/pc-mode, which can also switch the model) has no fingerprint tier today - app bearer
-    only - so there is no existing tier to reuse; per the round-6 brief a model load through the desk relay
-    is H: it restarts the local AI server on the PC and evicts the loaded model, so the 5-minute window key
-    is never enough."""
-    return "H"
+    """Loading a different local model on the PC from the phone (desk_hub.py): no fingerprint
+    (Filip 2026-12-18), like a PC mode change (POST /api/system/pc-mode), which never had one."""
+    return "0"
 
 
 def chat_auto_tier(auto) -> str:
-    """Toggling one mc-desk chat's AUTO mode from the phone (desk_hub.py): turning it ON is H - one
-    fingerprint arms a chat that then auto-allows every tool approval (and answers its own questions)
-    until it is turned off, the same class as changing auto-approve. Turning it OFF is "0": disarming
-    must never wait on a fingerprint. Anything that is not exactly False is treated as ON (H), so a
-    malformed value can never slip through at tier 0; desk_hub refuses non-booleans before this anyway."""
-    return "0" if auto is False else "H"
+    """Toggling one mc-desk chat's AUTO mode from the phone (desk_hub.py): arming and disarming are
+    both "0" (Filip 2026-12-18). A non-boolean stays H fail-closed; desk_hub refuses it before this."""
+    return "0" if isinstance(auto, bool) else "H"
 
 
 def chat_queue_tier(action) -> str:
-    """A queued-message op from the phone (desk_hub.py): add/edit/send_now put text into the chat (now or
-    later), so they are M like a message typed into a session - the 5-minute window key is enough, the app
-    bearer alone is not. move/remove only reorder or drop already-queued text: "0", never waiting on a
-    fingerprint. Anything unknown is H, so a malformed action can never slip through at a lower tier;
+    """A queued-message op from the phone (desk_hub.py): add/edit/send_now/move/remove are all "0"
+    (Filip 2026-12-18), slash commands in the text included. Anything unknown is H fail-closed;
     desk_hub refuses unknown actions before this anyway."""
-    if action in ("add", "edit", "send_now"):
-        return "M"
-    if action in ("move", "remove"):
-        return "0"
+    return "0" if action in ("add", "edit", "send_now", "move", "remove") else "H"
+
+
+def message_tier() -> str:
+    """A message typed into a session from the phone: no fingerprint (Filip 2026-12-18)."""
+    return "0"
+
+
+def gate_config_tier() -> str:
+    """Changing what the phone gate auto-approves (sessions_hub.set_config): really important,
+    a fingerprint every time (Filip 2026-12-18)."""
+    return "H"
+
+
+def key_registration_tier() -> str:
+    """Registering/replacing/vouching a signing key (claude_hub.register_key): really important,
+    a fingerprint every time (Filip 2026-12-18)."""
     return "H"

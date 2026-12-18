@@ -22,21 +22,19 @@ clipboard, notifications): see `docs/laptop-host.md`.
 No addresses, tokens or keys are stored in this repository.
 
 ## Fingerprint tiers
-Everything the phone sends to Claude is signed with a key in the Android KeyStore; `mc-pi` checks the signature and
-decides how strong it must be (`pi/tiers.py`):
-- **0, no fingerprint:** any Deny without a note, picking an offered option in a question, turning a
-  chat's AUTO mode off.
-- **M, 5-minute window:** routine Allow, plan approval, free-text answers, messages, starting a session in the default
-  mode. One fingerprint (or PIN) opens a 5-minute window; a second KeyStore key signs without a prompt inside it.
-- **H, every time:** changing auto-approve, a new session in any other permission mode, starting a new mc-desk chat
-  (any engine: `docs/desk-chats.md`), turning a chat's AUTO mode on (one fingerprint arms a chat that then
-  auto-allows its approvals and answers its own questions, so it runs overnight), "Allow once" on a Claude app
-  card, key changes, and Bash / PowerShell commands that look destructive (rm/del -r, git push or force,
-  deploy / publish / release, `curl | sh`, registry, money, ssh). Unknown tools and unreadable commands are H as well.
+Filip 2026-12-18: no fingerprint for everyday actions, only for really important stuff. `mc-pi` decides
+(`pi/tiers.py`); the app bearer token still gates every route, and a signature, if sent, must still be valid:
+- **0, no fingerprint:** everything everyday — approval answers, messages, new sessions (any permission
+  mode) and mc-desk chats, queued messages and slash commands, AUTO arm/disarm, local model load / pc-mode,
+  proposal/doc/skola starts, usage actions, laptop host actions.
+- **H, every time:** only key/device registration (replacing or vouching a signing key) and changing
+  auto-approve (gate-config). Unknown or malformed actions stay H fail-closed.
+- **M, 5-minute window:** no everyday action requires it any more; the window key machinery stays for the
+  H routes above. The destructive-command classifier (`risk_tier`) is not a fingerprint tier: it only stops
+  an always-allow rule auto-allowing a destructive command.
 
 The window key is only accepted after the every-time key vouched for it. A login's first key is taken as is; a different
-key later (new fingerprints enrolled) needs a new login, so a stolen token cannot plant its own key. Deploy the Pi before
-installing an app that uses the window.
+key later (new fingerprints enrolled) needs a new login, so a stolen token cannot plant its own key.
 
 ## Open Bitwarden on PC
 System screen, "Open Bitwarden on PC": the PC helper starts Bitwarden desktop, or brings its window to the front, and the

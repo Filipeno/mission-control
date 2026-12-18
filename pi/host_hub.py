@@ -18,7 +18,7 @@ import threading
 import time
 
 # Filip's tier scale (pi/tiers.py): "0" none, "M" the 5-minute fingerprint window, "H" every time. One line to change.
-HOST_TIERS = {"wake": "0", "open": "M", "mode": "M", "clip": "M"}
+HOST_TIERS = {"wake": "0", "open": "0", "mode": "0", "clip": "0"}   # everyday: no fingerprint (Filip 2026-12-18)
 MODES = ("monitor", "app", "own", "auto")            # what the phone may ask for
 SHOWN_MODES = ("monitor", "app", "own", "unknown")   # what the PC reports
 HOST_ID = "laptop"

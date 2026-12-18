@@ -343,8 +343,8 @@ class DeskApiTest {
     }
 
     @Test fun autoModeSigningBodyListAndClient() {
-        // Tiers: ON arms with a fingerprint, OFF never waits for one (mc-pi tiers.chat_auto_tier agrees).
-        assertEquals("H", DeskAuto.tier(true)); assertEquals("0", DeskAuto.tier(false))
+        // Tiers: arm and disarm need no fingerprint (Filip 2026-12-18; mc-pi tiers.chat_auto_tier agrees).
+        assertEquals("0", DeskAuto.tier(true)); assertEquals("0", DeskAuto.tier(false))
         // Vectors: sha256 of canonical {"auto":true,"chat_id":"c-1"} / {"auto":false,...}, computed with Python.
         assertEquals(
             "a7cb023e1b57b87d808cd21df975858e001b0d69adca4a6cfec7441aa911efa6",
@@ -519,9 +519,9 @@ class DeskApiTest {
     }
 
     @Test fun queueSigningBodiesTiersAndClient() {
-        // Tiers mirror pi/tiers.py chat_queue_tier: add/edit/send_now M, move/remove 0, unknown H.
-        assertEquals("M", DeskQueue.tier("add")); assertEquals("M", DeskQueue.tier("edit"))
-        assertEquals("M", DeskQueue.tier("send_now"))
+        // Tiers mirror pi/tiers.py chat_queue_tier: every known op 0, unknown H.
+        assertEquals("0", DeskQueue.tier("add")); assertEquals("0", DeskQueue.tier("edit"))
+        assertEquals("0", DeskQueue.tier("send_now"))
         assertEquals("0", DeskQueue.tier("move")); assertEquals("0", DeskQueue.tier("remove"))
         assertEquals("H", DeskQueue.tier("bogus"))
         // Vectors: sha256 of the canonical JSON, computed with Python like the desk-chat vectors.

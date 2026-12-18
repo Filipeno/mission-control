@@ -55,7 +55,7 @@ private val cGood = ColorProvider(R.color.mc_good)
 private val cOnAccent = ColorProvider(R.color.mc_on_accent)
 
 /** Home-screen widget (stage 11e): one Claude session (the pinned one, else the one that asks, else the latest): title,
- *  last line, working / waiting, and Allow (fingerprint) + Deny (one tap) when it waits for a permission. */
+ *  last line, working / waiting, and Allow + Deny (one tap each) when it waits for a permission. */
 class SessionWidget : GlanceAppWidget() {
     companion object {
         private fun sp(c: Context) = c.getSharedPreferences("widget", Context.MODE_PRIVATE)
@@ -98,7 +98,7 @@ class SessionWidget : GlanceAppWidget() {
             .putExtra(McWidget.EXTRA_TAB, Tabs.CHATS).putExtra(MainActivity.EXTRA_SESSION, sid),
     )
 
-    /** The Allow / Deny taps go to the same invisible screen as the notification buttons (Allow: fingerprint). */
+    /** The Allow / Deny taps go to the same invisible screen as the notification buttons (no fingerprint). */
     private fun answer(c: Context, gate: JSONObject, decision: String) = actionStartActivity(
         Intent(c, GateAnswerActivity::class.java).setAction("mc.widget.${gate.optString("id")}.$decision")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

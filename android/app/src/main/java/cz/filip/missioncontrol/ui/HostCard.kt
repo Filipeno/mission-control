@@ -67,7 +67,7 @@ fun HostCard(h: JSONObject, busy: Boolean, onWake: () -> Unit, onChanged: () -> 
 
     fun send(action: String, arg: String, title: String, body: JSONObject) {
         sending = true
-        signedPost(ctx, title, "host|$action|$arg", "/api/hosts/laptop/$action", body, true, tiers.optString(action, "M")) { err ->
+        signedPost(ctx, title, "host|$action|$arg", "/api/hosts/laptop/$action", body, true, tiers.optString(action, "0")) { err ->
             sending = false
             if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show()
             onChanged()

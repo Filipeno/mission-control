@@ -125,7 +125,7 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    /** One action on one chat. allow_opus / block_opus change a setting (no fingerprint); the others type into the chat (tier M). */
+    /** One action on one chat. allow_opus / block_opus change a setting (no fingerprint); the others type into the chat (tier 0). */
     fun act(chat: UsageChat, action: String, connector: String = "", done: String) {
         val key = "${chat.id}|$action"
         if (key in busy) return
@@ -139,7 +139,7 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             return
         }
         signedPost(ctx, "${chat.title.take(40)}: ${actionTitle(action, connector)}", UsageLogic.signedString(action, chat.id, connector),
-            "/api/usage/action", body, view?.hasKey == true, tier = "M") { err ->
+            "/api/usage/action", body, view?.hasKey == true, tier = "0") { err ->
             busy.remove(key)
             toast(if (err == null) done else if (err == "cancelled") err else "Not sent: $err")
             scope.launch { load() }

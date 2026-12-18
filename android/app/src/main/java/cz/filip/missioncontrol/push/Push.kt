@@ -93,7 +93,7 @@ object Notifs {
             )
             b.addAction(android.app.Notification.Action.Builder(null, a.optString("label"), pi).build())
         }
-        // A permission request: Allow / Deny right in the notification (fingerprint, strong face or PIN asked first).
+        // A permission request: Allow / Deny right in the notification (no fingerprint).
         // A Claude app card (stage 11a-1) gets only Deny (one tap): Allow is given in the app, after reading the whole request.
         if (m.optString("kind") == "claude-gate" && m.optString("gkind") !in setOf("question", "plan") && m.optString("gate").isNotBlank()) {
             val card = m.optString("gkind") == "appcard"

@@ -156,7 +156,7 @@ class LaunchHub:
             raise ValueError("an uploaded file expired; share it again")
         if sum(m["size"] for m in metas) > MAX_UPLOAD:
             raise ValueError("files are over 25 MB together")
-        self.claude.verify(token_hash, f"skola|{subject}|{','.join(ids)}|{note}|{int(d.get('ts') or 0)}", str(d.get("sig", "")), int(d.get("ts") or 0), tier="M")
+        self.claude.verify(token_hash, f"skola|{subject}|{','.join(ids)}|{note}|{int(d.get('ts') or 0)}", str(d.get("sig", "")), int(d.get("ts") or 0), tier=tiers.message_tier())
         if not self.sessions.boss_session():           # fail before anything is queued or saved
             raise LookupError("No main Claude Desktop session is open in D:\\projekty or D:\\ai-hub (or the PC is not reporting). Open one and try again.")
         key = "skola-" + secrets.token_hex(6)

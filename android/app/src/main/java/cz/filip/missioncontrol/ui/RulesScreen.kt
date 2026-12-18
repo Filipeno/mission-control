@@ -42,7 +42,7 @@ import cz.filip.missioncontrol.data.shouldLogOut
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Systems tab, "Always-allow" segment: every rule from both sources, one tap to remove (inline confirm, then the fingerprint). */
+/** Systems tab, "Always-allow" segment: every rule from both sources, one tap to remove (inline confirm). */
 @Composable
 fun RulesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current

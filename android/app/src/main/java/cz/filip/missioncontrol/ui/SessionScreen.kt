@@ -103,7 +103,8 @@ fun signedPost(ctx: Context, title: String, msg: String, path: String, body: JSO
 
 /**
  * Like [signedPost], but calls [onSigned] (main thread) the moment the fingerprint succeeds, before the Pi has answered: update the UI there.
- * [tier] (fingerprint option C): "H" a prompt every time, "M" the 5-minute window, "0" not signed at all. mc-pi checks it again.
+ * [tier]: "0" not signed at all (everyday, Filip 2026-12-18); "H" a prompt every time (gate-config only);
+ * "M" the 5-minute window (no everyday caller left). mc-pi checks it again.
  */
 fun signedPostEx(ctx: Context, title: String, msg: String, path: String, body: JSONObject, hasKey0: Boolean, onSigned: () -> Unit,
                  tier: String = "H", done: (String?) -> Unit) {
@@ -543,7 +544,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         busy = true
                         signedPostEx(ctx, "Start: ${p.optString("title")}", "start|${p.optString("key")}", "/api/proposals/${p.optString("key")}/start",
                             JSONObject(), hasKey,
-                            onSigned = { busy = false; gone = gone + key; Toast.makeText(ctx, "Start sent to the session", Toast.LENGTH_SHORT).show() }, tier = "M") { err ->
+                            onSigned = { busy = false; gone = gone + key; Toast.makeText(ctx, "Start sent to the session", Toast.LENGTH_SHORT).show() }, tier = "0") { err ->
                             busy = false
                             if (err != null) { gone = gone - key; Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show() }
                             scope.launch { load() }
@@ -608,7 +609,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                                 stopBusy = true   // instant pending state on the chip itself
                                 signedPostEx(ctx, "Stop $title".take(60), "msg|$sid|/stop", "/api/sessions/$sid/message",
                                     JSONObject().put("text", "/stop"), hasKey,
-                                    onSigned = {}, tier = "M") { err ->
+                                    onSigned = {}, tier = "0") { err ->
                                     stopBusy = false
                                     Toast.makeText(ctx,
                                         if (err == null) "Stop sent" else if (err == "cancelled") err else "Not sent: $err",
@@ -691,7 +692,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     busy = true; text = ""; sending.add(entry)
                     signedPostEx(ctx, "Send to $title".take(60), "msg|$sid|$t", "/api/sessions/$sid/message",
                         JSONObject().put("text", t), hasKey,
-                        onSigned = { busy = false }, tier = "M") { err ->
+                        onSigned = { busy = false }, tier = "0") { err ->
                         busy = false
                         if (err != null) {
                             sending.remove(entry)
@@ -1172,7 +1173,7 @@ private fun GateCard(g: JSONObject, busy: Boolean, onAlways: () -> Unit, send: (
             val ready = qs.isNotEmpty() && qs.all { answerOf(it).isNotBlank() }
             GateShot(g)
             Spacer(Modifier.height(10.dp))
-            if (busy) Text("Waiting for fingerprint…", color = Mc.Muted, fontSize = 14.sp)
+            if (busy) Text("Sending…", color = Mc.Muted, fontSize = 14.sp)
             else PrimaryButton("Send answer", Modifier.fillMaxWidth(), enabled = ready) {
                 val a = JSONObject(); qs.forEach { a.put(it.optString("question"), answerOf(it)) }
                 send("answer", a.toString(), "Answer: ${qs.firstOrNull()?.optString("question")?.take(60)}")
@@ -1212,7 +1213,7 @@ private fun GateCard(g: JSONObject, busy: Boolean, onAlways: () -> Unit, send: (
             }
             Spacer(Modifier.height(8.dp))
         }
-        if (busy) Text("Waiting for fingerprint…", color = Mc.Muted, fontSize = 14.sp)
+        if (busy) Text("Sending…", color = Mc.Muted, fontSize = 14.sp)
         else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (kind == "plan") {
@@ -1230,7 +1231,7 @@ private fun GateCard(g: JSONObject, busy: Boolean, onAlways: () -> Unit, send: (
             }
             if (kind != "plan") Text("Deny and tell Claude why…", color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).heightIn(min = 44.dp).clickable { note = "" }.padding(vertical = 12.dp, horizontal = 4.dp))
-            // Always for this folder (H fingerprint): alone below, only when the Pi says this gate can be remembered.
+            // Always for this folder (no fingerprint): alone below, only when the Pi says this gate can be remembered.
             if (kind != "plan" && kind != "question" && kind != "appcard" && g.optBoolean("can_always")) {
                 Spacer(Modifier.height(6.dp))
                 DarkBtn("Always for this folder", Modifier.fillMaxWidth(), onClick = onAlways)
@@ -1268,7 +1269,7 @@ private fun ProposalCard(p: JSONObject, busy: Boolean, onStart: () -> Unit, onHi
         CodeBox(p.optString("prompt"))
         Spacer(Modifier.height(10.dp))
         if (p.optBoolean("offer")) { Text("This card waits in Claude Desktop: answer it there or in the Claude app.", color = Mc.Muted, fontSize = 13.sp); return@McCard }
-        if (busy) Text("Waiting for fingerprint…", color = Mc.Muted, fontSize = 14.sp)
+        if (busy) Text("Sending…", color = Mc.Muted, fontSize = 14.sp)
         else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryButton("Start", Modifier.weight(1.3f), onClick = onStart)
             DarkBtn("Hide", Modifier.weight(1f), onClick = onHide)
@@ -1278,7 +1279,7 @@ private fun ProposalCard(p: JSONObject, busy: Boolean, onStart: () -> Unit, onHi
     }
 }
 
-/** Always-allow for a Claude Desktop gate (H fingerprint), with a toast saying what happened. */
+/** Always-allow for a Claude Desktop gate (no fingerprint), with a toast saying what happened. */
 internal suspend fun gateAlwaysTap(ctx: Context, gid: String) {
     val act = ctx as? FragmentActivity ?: return
     val msg = when (val r = cz.filip.missioncontrol.data.Needs.gateAlways(act, gid)) {
