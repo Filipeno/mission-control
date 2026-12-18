@@ -2,6 +2,7 @@ package cz.filip.missioncontrol.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,10 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,7 +104,7 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit) {
 }
 
 /**
- * AUTO toggle inside an open mc-desk chat. AUTO on means the chat auto-allows its tool approvals
+ * AUTO pill inside an open mc-desk chat header (Variant A, compact). AUTO on means the chat auto-allows its tool approvals
  * and answers its own questions, so it can run overnight without babysitting. Turning AUTO on
  * asks for one fingerprint (tier H); turning it off needs none (tier 0), so disarming is one tap.
  * [initial] is the summary the chat was opened from, when known; otherwise the state is fetched
@@ -164,35 +164,37 @@ fun DeskAutoToggle(chatId: String, initial: DeskChatSummary?) {
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    when {
-                        target == true -> "Turning AUTO on…"
-                        target == false -> "Turning AUTO off…"
-                        shownAuto -> "AUTO on"
-                        else -> "AUTO off"
-                    },
-                    color = if (shownAuto) Mc.Text else Mc.Muted, fontSize = 14.sp,
-                    fontWeight = if (shownAuto) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1,
-                )
-                Text(
-                    if (shownAuto) "Approvals allowed automatically" else "Approvals ask you first",
-                    color = Mc.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+    // Compact AUTO pill for the session header (Variant A): one tap toggles; the pill shows the
+    // target state at once with a spinner while mc-pi confirms (instant feedback).
+    Column(Modifier.padding(top = 8.dp), horizontalAlignment = Alignment.End) {
+        Row(
+            Modifier.clip(RoundedCornerShape(50))
+                .background(if (shownAuto) Mc.Accent else Mc.ButtonDark)
+                .clickable(enabled = target == null) { toggle(!shownAuto) }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (target != null) {
-                CircularProgressIndicator(Modifier.size(16.dp), color = Mc.Accent, strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
+                CircularProgressIndicator(
+                    Modifier.size(13.dp),
+                    color = if (shownAuto) Mc.OnAccent else Mc.Accent, strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(6.dp))
             }
-            Switch(
-                checked = shownAuto,
-                onCheckedChange = { toggle(it) },
-                enabled = target == null,
-                colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent),
+            Text(
+                when {
+                    target == true -> "AUTO on…"
+                    target == false -> "AUTO off…"
+                    shownAuto -> "AUTO on"
+                    else -> "AUTO off"
+                },
+                color = if (shownAuto) Mc.OnAccent else Mc.Muted, fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
             )
         }
-        error?.let { Text(it, color = Mc.Bad, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
+        error?.let {
+            Text(it, color = Mc.Bad, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp).widthIn(max = 190.dp))
+        }
     }
 }

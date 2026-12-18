@@ -392,6 +392,19 @@ class Chats(Base):
         self.assertNotIn("last_activity", out["chats"][3])
         self.assertNotIn(TOKEN, json.dumps(out))
 
+    def test_list_context_pct_and_agent_passthrough(self):
+        # Round 6h header fields: a real percent and agent (else engine) pass; junk/absent stay absent.
+        raw = {"chats": [dict(CHAT, id="c-1", context_pct=13, agent="local"),
+                         dict(CHAT, id="c-2", context_pct="13", engine="codex"),
+                         dict(CHAT, id="c-3", context_pct=True),
+                         dict(CHAT, id="c-4", engine="")]}
+        out = self.hub(FakeOpener((200, raw))).chats()["chats"]
+        self.assertEqual((out[0]["context_pct"], out[0]["agent"]), (13, "local"))
+        self.assertNotIn("context_pct", out[1])
+        self.assertEqual(out[1]["agent"], "codex")
+        self.assertNotIn("context_pct", out[2])          # bool is not a percent
+        self.assertNotIn("agent", out[3])
+
     def test_list_malformed_shapes(self):
         for raw in ({}, {"chats": {"x": 1}}, {"chats": None}):
             self.assertEqual(self.hub(FakeOpener((200, raw))).chats(), {"chats": []})

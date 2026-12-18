@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +45,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.data.Api
+import cz.filip.missioncontrol.data.DeskChatSummary
 import cz.filip.missioncontrol.data.ApiError
 import cz.filip.missioncontrol.data.Signer
 import kotlinx.coroutines.Dispatchers
@@ -149,9 +151,10 @@ fun sinceText(t: Double): String {
     return when { s < 60 -> "now"; s < 3600 -> "${s / 60} min ago"; s < 6 * 3600 -> "${s / 3600} h ago"; else -> clock(t) }
 }
 
-fun stateChip(state: String): Pair<String, Color> = when (state) {
-    "waiting" -> "Needs you" to Mc.Warn
-    "working" -> "Working" to Mc.Accent
+fun stateChip(state: String): Pair<String, Color> = when (state.lowercase()) {
+    "waiting", "needs_you", "needs-you" -> "Needs you" to Mc.Warn
+    "working", "running", "busy" -> "Working" to Mc.Accent
+    "error", "failed" -> "Error" to Mc.Bad
     else -> "Idle" to Mc.Idle
 }
 
@@ -257,8 +260,19 @@ fun GateConfigDialog(current: String, hasKey: Boolean, onClose: () -> Unit) {
         dismissButton = { TextButton(onClick = onClose) { Text("Close") } })
 }
 
+/**
+ * One open session, Variant A (Claude flat, round 6h): the user's messages are pills on the
+ * right, the AI's text is flat full-width with no bubble or border, thinking/tool rows are
+ * collapsed "▸ …" lines that expand on tap, and elapsed times tick every second while work
+ * runs. [desk] is the mc-desk summary the chat was opened from (header fallback when the
+ * session overlay has no model/context yet); [autoToggle] renders the compact AUTO pill in
+ * the header for mc-desk chats and nothing otherwise. All new row/session fields
+ * (detail/started_at/elapsed_ms/running/status, model/context_pct/agent) are optional:
+ * an old daemon/Pi simply shows less, never a crash or an invented value.
+ */
 @Composable
 fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
+                desk: DeskChatSummary? = null,
                 autoToggle: @Composable () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -268,7 +282,9 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }               // waiting for the fingerprint
     var gone by remember { mutableStateOf(setOf<String>()) }     // gates / proposals answered here: hidden at once
-    val sending = remember { mutableStateListOf<String>() }      // messages typed here that the Pi has not confirmed yet
+    // Messages typed here, shown as a sending pill until the real user row appears (then deduped
+    // by text + recency), or dropped after 3 min if no user row ever comes (old daemon).
+    val sending = remember { mutableStateListOf<Pair<String, Long>>() }   // text to sent-at epoch ms
     val scroll = rememberScrollState()
     BackHandler(onBack = onBack)
 
@@ -293,29 +309,81 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     LaunchedEffect(rows.size, data?.optJSONArray("gates")?.length()) { if (stick) scroll.animateScrollTo(scroll.maxValue) }
 
     val s = data?.optJSONObject("session")
+    val working = s?.optString("state")?.lowercase() in setOf("working", "running", "busy") ||
+        rows.any { it.optBoolean("running") }
+    // Live elapsed ticking: one 1 s clock while anything runs (or a sending pill may expire).
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(working, sending.isNotEmpty()) {
+        while (working || sending.isNotEmpty()) { nowMs = System.currentTimeMillis(); delay(1000) }
+    }
+    // Sending-pill dedup: once the real user row is in place (same text, recent), the pill goes.
+    LaunchedEffect(rows, nowMs) {
+        val userRows = rows.filter { it.optString("role") == "user" }
+        sending.removeAll { (t, atMs) ->
+            nowMs - atMs > 180_000 || userRows.any { u ->
+                u.optString("text").trim() == t && (u.optDouble("at", 0.0) == 0.0 || u.optDouble("at", 0.0) * 1000 >= atMs - 300_000)
+            }
+        }
+    }
+    // Stable row keys, so an expanded thinking/tool row stays expanded across polls even when
+    // the 120-row cap drops rows from the head. Identical rows get an occurrence suffix.
+    val rowKeys = remember(rows) {
+        val seen = mutableMapOf<String, Int>()
+        rows.map { r ->
+            val base = "${r.optString("role")}|${r.optDouble("at", 0.0)}|${r.optString("text").hashCode()}"
+            val n = seen.getOrDefault(base, 0); seen[base] = n + 1
+            if (n == 0) base else "$base#$n"
+        }
+    }
     Column(modifier.fillMaxSize().imePadding()) {
-        // Header: back, title (2 lines), then folder · state · Claude app link
+        // Header (Variant A): back, the real title, model · context % · state, AUTO pill.
+        // Title: the session name; a folder-name title (old daemon overlay) yields to the first
+        // user prompt when one is in the rows. Model/context/agent come from the session overlay,
+        // falling back to the mc-desk summary the chat was opened from; absent = not shown.
+        val cwdBase = s?.optString("cwd")?.substringAfterLast('\\')?.substringAfterLast('/') ?: ""
+        val firstUser = rows.firstOrNull { it.optString("role") == "user" }?.optString("text")?.trim()
+        val rawTitle = s?.optString("title")?.takeIf { it.isNotBlank() } ?: desk?.title?.takeIf { it.isNotBlank() }
+        val title = when {
+            rawTitle != null && rawTitle != cwdBase -> rawTitle
+            !firstUser.isNullOrBlank() -> firstUser.lineSequence().first().take(80)
+            rawTitle != null -> rawTitle
+            cwdBase.isNotBlank() -> cwdBase
+            else -> "Session"
+        }
+        val model = s?.optString("model")?.takeIf { it.isNotBlank() } ?: desk?.model?.takeIf { it.isNotBlank() } ?: ""
+        val agent = s?.optString("agent")?.takeIf { it.isNotBlank() }
+            ?: s?.optString("engine")?.takeIf { it.isNotBlank() }
+            ?: desk?.agent?.takeIf { it.isNotBlank() } ?: desk?.engine?.takeIf { it.isNotBlank() } ?: ""
+        val contextPct = s?.let { if (it.has("context_pct") && !it.isNull("context_pct")) it.optInt("context_pct", -1) else -1 }
+            ?.takeIf { it in 0..100 } ?: desk?.contextPct
+        val state = s?.optString("state")?.takeIf { it.isNotBlank() } ?: desk?.state ?: ""
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.Top) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Accent) }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                Text(s?.optString("title") ?: "Session", color = Mc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                Text(title, color = Mc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                    s?.let { val (chip, color) = stateChip(it.optString("state"))
+                    if (state.isNotBlank()) {
+                        val (chip, color) = stateChip(state)
                         Text(chip, color = if (color == Mc.Idle) Mc.Muted else color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
                             modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).padding(horizontal = 10.dp, vertical = 3.dp))
-                        Text(it.optString("cwd").substringAfterLast('\\'), color = Mc.Muted, fontSize = 13.sp, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-                        val rc = it.optString("rc_id")
-                        if (rc.isNotBlank()) Text("Claude app ↗", color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/code/$rc"))) }
-                            }.padding(horizontal = 6.dp, vertical = 4.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
+                    val meta = listOf(model, contextPct?.let { "$it% context" } ?: "",
+                        agent.takeIf { it.isNotBlank() && it != model && it != "claude" } ?: "",
+                        cwdBase.takeIf { it.isNotBlank() && it != title } ?: "")
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    if (meta.isNotBlank()) Text(meta, color = Mc.Muted, fontSize = 13.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    val rc = s?.optString("rc_id") ?: ""
+                    if (rc.isNotBlank()) Text("Claude app ↗", color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/code/$rc"))) }
+                        }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
             }
+            Box(Modifier.padding(start = 8.dp)) { autoToggle() }   // AUTO pill (DeskChats.kt); nothing for non-desk sessions
         }
-        autoToggle()   // AUTO toggle for mc-desk chats (DeskChats.kt); renders nothing otherwise
         HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 8.dp))
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }
@@ -325,11 +393,16 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     else "A background Claude session (not in the list) asks you:", color = Mc.Warn, fontSize = 14.sp)
                 if (!d.optBoolean("fresh", true)) Text("The PC is not reporting right now (asleep or helper off). This may be old.", color = Mc.Warn, fontSize = 13.sp)
                 if (rows.isEmpty() && s != null) Text(if (d.optBoolean("gone")) "No activity from the PC for this chat yet." else "Loading activity from the PC…", color = Mc.Muted, fontSize = 14.sp)
-                groupRows(rows).forEach { g -> if (g.size == 1 && g[0].optString("role") != "tool") ActivityRow(g[0]) else ToolGroup(g) }
-                if (s?.optString("state") == "working") {
+                rows.forEachIndexed { i, r -> key(rowKeys.getOrElse(i) { "row$i" }) { ActivityRow(r, nowMs) } }
+                if (working) {
                     val a by androidx.compose.animation.core.rememberInfiniteTransition(label = "w").animateFloat(0.35f, 1f,
                         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
-                    Text("● Claude is working…", color = Mc.Accent.copy(alpha = a), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+                    // Elapsed of the current turn: from the last user row, else a running row's start.
+                    val turnStart = rows.lastOrNull { it.optString("role") == "user" }?.optDouble("at", 0.0)?.takeIf { it > 0 }
+                        ?: rows.lastOrNull { it.optBoolean("running") }?.let { rowStartedSec(it) }
+                    val elapsed = turnStart?.let { ((nowMs / 1000.0 - it) * 1000).toLong() }?.takeIf { it in 0..4 * 3600_000L }?.let { formatElapsed(it) }
+                    Text("● Working…" + (elapsed?.let { " $it" } ?: ""), color = Mc.Accent.copy(alpha = a),
+                        fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
                 }
                 d.optJSONArray("gates").objs().filter { it.optString("kind") == "appcard" }.forEach { g ->
                     // App card: Allow and Deny are one tap, no fingerprint. It stays on screen to show what the PC did.
@@ -387,18 +460,10 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                             load()
                         }
                     }) }
-                sending.forEach { t ->
-                    Box(Modifier.fillMaxWidth().padding(start = 40.dp)) {
+                sending.forEach { (t, _) ->
+                    Box(Modifier.fillMaxWidth().padding(start = 48.dp)) {
                         Text(t + "  · sending…", color = Mc.Muted, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.align(Alignment.CenterEnd)
-                            .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(Mc.Chip).padding(horizontal = 12.dp, vertical = 9.dp))
-                    }
-                }
-                d.optJSONArray("outbox").objs().takeIf { it.isNotEmpty() }?.let { out ->
-                    Label("Sent from the phone")
-                    out.forEach { o ->
-                        val ok = if (o.isNull("ok")) null else o.optBoolean("ok")
-                        Text("${clock(o.optDouble("at"))} · ${o.optString("text").take(80)} → ${o.optString("detail")}",
-                            color = when (ok) { true -> Mc.Good; false -> Mc.Bad; null -> Mc.Muted }, fontSize = 12.sp)
+                            .clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(Mc.Chip).padding(horizontal = 12.dp, vertical = 9.dp))
                     }
                 }
             }
@@ -408,33 +473,44 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             HorizontalDivider(color = Mc.Border)
             if (!desktop) Text("Messages from the phone work only for Claude Desktop sessions. Use the Claude app link above.",
                 color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            // Composer (Variant A): round message field + round mic/send. No Interrupt chip:
+            // there is no interrupt route the phone can call — mc-pi relays only engines/chats/
+            // auto/local-load (desk_hub.py) and session messages (sessions_hub.py), and the
+            // daemon HTTP API has only /api/chats + /api/chats/{id}/auto; hub_chat_interrupt is
+            // an MCP tool, not exposed to the phone. Add the chip when a relay route exists.
             if (desktop) Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Message Claude…", maxLines = 1) },
-                    maxLines = 5, shape = RoundedCornerShape(14.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
+                OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Message…", maxLines = 1) },
+                    maxLines = 5, shape = RoundedCornerShape(24.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
                     modifier = Modifier.weight(1f))
                 IconButton(onClick = {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                     runCatching { speech.launch(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                         .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)) }
                         .onFailure { Toast.makeText(ctx, "No speech recognition on this phone", Toast.LENGTH_LONG).show() }
-                }, modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(RoundedCornerShape(14.dp)).background(Mc.ButtonDark)) {
+                }, modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(CircleShape).background(Mc.ButtonDark)) {
                     Icon(MicIconS, contentDescription = "Speak", tint = Mc.Text)
                 }
                 IconButton(enabled = !busy && text.isNotBlank(), onClick = {
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    val t = text.trim(); busy = true
-                    signedPostEx(ctx, "Send to ${s.optString("title").take(40)}", "msg|$sid|$t", "/api/sessions/$sid/message",
+                    // Instant feedback: the sending pill is in place and the field is clear on
+                    // the tap itself, before the fingerprint prompt and the Pi answer.
+                    val t = text.trim(); val entry = t to System.currentTimeMillis()
+                    busy = true; text = ""; sending.add(entry)
+                    signedPostEx(ctx, "Send to $title".take(60), "msg|$sid|$t", "/api/sessions/$sid/message",
                         JSONObject().put("text", t), hasKey,
-                        onSigned = { busy = false; if (text.trim() == t) text = ""; sending.add(t) }, tier = "M") { err ->
+                        onSigned = { busy = false }, tier = "M") { err ->
                         busy = false
                         if (err != null) {
-                            sending.remove(t)
+                            sending.remove(entry)
                             if (text.isBlank()) text = t
                             Toast.makeText(ctx, if (err == "cancelled") err else "Not sent: $err", Toast.LENGTH_LONG).show()
                         }
-                        scope.launch { load(); sending.remove(t) }
+                        // On success the pill stays until the user row appears (dedup effect
+                        // above) or the 3-minute cap drops it; it is not removed here.
+                        scope.launch { load() }
                     }
-                }, modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(RoundedCornerShape(14.dp))
+                }, modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(CircleShape)
                     .background(if (!busy && text.isNotBlank()) Mc.Accent else Mc.ButtonDark)) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
                         tint = if (!busy && text.isNotBlank()) Mc.OnAccent else Mc.Muted)
@@ -442,17 +518,6 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             }
         }
     }
-}
-
-/** Consecutive tool rows become one group; text rows stay single. */
-private fun groupRows(rows: List<JSONObject>): List<List<JSONObject>> {
-    val out = mutableListOf<MutableList<JSONObject>>()
-    rows.forEach { r ->
-        val tool = r.optString("role") == "tool"
-        if (tool && out.isNotEmpty() && out.last()[0].optString("role") == "tool") out.last() += r
-        else out += mutableListOf(r)
-    }
-    return out
 }
 
 /** Light Markdown for Claude's text: **bold**, `code`, # headings, bullet dashes. */
@@ -482,31 +547,134 @@ private fun md(t: String) = buildAnnotatedString {
     }
 }
 
-@Composable
-private fun ToolGroup(g: List<JSONObject>) {
-    var open by remember { mutableStateOf(false) }
-    val errors = g.count { it.optBoolean("error") }
-    val last = g.last()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { open = !open }
-        .padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (open) "▾" else "▸", color = Mc.Idle, fontSize = 13.sp, modifier = Modifier.width(14.dp))
-            Text(if (g.size == 1) "1 step" else "${g.size} steps", color = Mc.Idle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Mc.ButtonDark).padding(horizontal = 6.dp, vertical = 2.dp))
-            if (errors > 0) Text(" $errors failed", color = Mc.Bad, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            if (!open) Text(last.optString("text"), color = Mc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp).weight(1f))
+// ---- Variant A rows (round 6h) -------------------------------------------------------------
+// user: pill on the right. claude: flat full-width, no bubble/border. thinking/tool: one
+// collapsed "▸ …" line, tap expands. note: small muted line. Every new field is optional.
+
+/** "4s", "0:23", "41s", "2:05", "1:02:03"; null for a missing/negative duration. */
+private fun formatElapsed(ms: Long): String? {
+    if (ms < 0) return null
+    val sec = ms / 1000
+    return when {
+        sec < 60 -> "${sec}s"
+        sec < 3600 -> "%d:%02d".format(sec / 60, sec % 60)
+        else -> "%d:%02d:%02d".format(sec / 3600, (sec % 3600) / 60, sec % 60)
+    }
+}
+
+/** A row's start as unix seconds: started_at, else at. Tolerates a millisecond epoch. */
+private fun rowStartedSec(r: JSONObject): Double? {
+    val v = r.optDouble("started_at", 0.0).takeIf { it > 0 } ?: r.optDouble("at", 0.0).takeIf { it > 0 } ?: return null
+    return if (v > 1e12) v / 1000 else v
+}
+
+/**
+ * How long a thinking/tool row took or has been running, for its collapsed line.
+ * Running rows tick from started_at (else elapsed_ms as of the row's `at`, plus the time
+ * since); finished rows show elapsed_ms, else at - started_at when both are known.
+ */
+private fun rowElapsedText(r: JSONObject, nowMs: Long): String? {
+    val elapsedMs = if (r.has("elapsed_ms") && !r.isNull("elapsed_ms")) r.optLong("elapsed_ms", -1) else -1
+    if (r.optBoolean("running")) {
+        val start = rowStartedSec(r)
+        if (start != null) return formatElapsed(nowMs - (start * 1000).toLong())
+        if (elapsedMs >= 0) {
+            val at = r.optDouble("at", 0.0)
+            val since = if (at > 0) nowMs - (at * 1000).toLong() else 0
+            return formatElapsed(elapsedMs + maxOf(0, since))
         }
-        if (!open) return@Column
-        g.forEach { r ->
-            Column(Modifier.padding(start = 16.dp, top = 8.dp)) {
-                Text((if (r.optBoolean("error")) "✗ " else "") + r.optString("text"), color = if (r.optBoolean("error")) Mc.Bad else Mc.Text,
-                    fontSize = 13.sp, lineHeight = 18.sp)
-                r.optString("detail").takeIf { it.isNotBlank() }?.let {
-                    Text(it, color = Mc.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 16.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                }
-                r.optString("result").takeIf { it.isNotBlank() }?.let {
-                    Text("→ $it", color = Mc.Idle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        return null
+    }
+    if (elapsedMs >= 0) return formatElapsed(elapsedMs)
+    val start = r.optDouble("started_at", 0.0).takeIf { it > 0 }?.let { if (it > 1e12) it / 1000 else it }
+    val at = r.optDouble("at", 0.0)
+    if (start != null && at > start) return formatElapsed(((at - start) * 1000).toLong())
+    return null
+}
+
+/** Turn footer under an AI/note row when the row carries it: "13% context · 32 tok/s · 41s". */
+private fun turnFooter(r: JSONObject): String? {
+    val parts = mutableListOf<String>()
+    if (r.has("context_pct") && !r.isNull("context_pct")) {
+        val pct = r.optInt("context_pct", -1)
+        if (pct in 0..100) parts += "$pct% context"
+    }
+    val tokS = r.optDouble("gen_tok_s", 0.0)
+    if (tokS > 0) parts += (if (tokS % 1.0 == 0.0) "${tokS.toInt()}" else String.format(java.util.Locale.US, "%.1f", tokS)) + " tok/s"
+    if (r.has("elapsed_ms") && !r.isNull("elapsed_ms")) formatElapsed(r.optLong("elapsed_ms", -1))?.let { parts += it }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+/** Monospace block with a scroll cap, for an expanded tool command / output tail. */
+@Composable
+private fun MonoBlock(text: String, color: Color) {
+    Text(text, color = color, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 16.sp,
+        modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(8.dp))
+            .background(Mc.ButtonDark).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp))
+}
+
+/**
+ * One collapsed thinking/tool row: "▸ Thinking · 4s" / "▸ run_command · running 0:23" /
+ * "▸ run_command · exit 0 · 41s". The tap flips it open at once (instant feedback);
+ * expanded thinking shows the reasoning, an expanded tool its command + output tail.
+ */
+@Composable
+private fun CollapsedRow(r: JSONObject, nowMs: Long) {
+    var open by remember { mutableStateOf(false) }
+    val role = r.optString("role")
+    val text = r.optString("text")
+    val running = r.optBoolean("running")
+    val elapsed = rowElapsedText(r, nowMs)
+    val name: String
+    val summary: String
+    val status: String
+    if (role == "thinking") {
+        name = "Thinking"; summary = ""
+        status = when {
+            running -> "thinking" + (elapsed?.let { " $it" } ?: "…")
+            elapsed != null -> elapsed
+            else -> ""
+        }
+    } else {
+        val tool = r.optString("tool").takeIf { it.isNotBlank() }
+        val rawName = tool ?: text.substringBefore(':').trim().ifBlank { "tool" }
+        summary = text.removePrefix(rawName).removePrefix(":").trim()
+        name = rawName.take(48)
+        val exit = if (r.has("exit") && !r.isNull("exit")) r.optInt("exit", Int.MIN_VALUE) else Int.MIN_VALUE
+        status = when {
+            running -> "running" + (elapsed?.let { " $it" } ?: "")
+            r.optString("status").isNotBlank() -> r.optString("status") + (elapsed?.let { " · $it" } ?: "")
+            exit != Int.MIN_VALUE -> "exit $exit" + (elapsed?.let { " · $it" } ?: "")
+            r.optBoolean("error") -> "failed" + (elapsed?.let { " · $it" } ?: "")
+            elapsed != null -> elapsed
+            else -> ""
+        }
+    }
+    val failed = r.optBoolean("error") && !running
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { open = !open }
+        .padding(horizontal = 4.dp, vertical = 5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (open) "▾" else "▸", color = Mc.Idle, fontSize = 13.sp, modifier = Modifier.width(16.dp))
+            Text(name, color = if (failed) Mc.Bad else Mc.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, softWrap = false)
+            if (summary.isNotBlank() && !open) Text(" $summary", color = Mc.Idle, fontSize = 13.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (status.isNotBlank()) Text(" · $status", color = if (running) Mc.Accent else Mc.Idle,
+                fontSize = 13.sp, maxLines = 1, softWrap = false)
+        }
+        if (open) {
+            Column(Modifier.padding(start = 16.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (role == "thinking") {
+                    if (text.isNotBlank()) Text(text, color = Mc.Muted, fontSize = 13.5.sp, lineHeight = 19.sp,
+                        fontStyle = FontStyle.Italic,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()))
+                    else Text("No reasoning text was sent for this step.", color = Mc.Idle, fontSize = 13.sp)
+                } else {
+                    if (summary.isNotBlank()) Text(summary, color = Mc.Text, fontSize = 13.sp, lineHeight = 18.sp)
+                    r.optString("detail").takeIf { it.isNotBlank() }?.let { MonoBlock(it, Mc.Text) }
+                    r.optString("result").takeIf { it.isNotBlank() }?.let { MonoBlock(it, if (failed) Mc.Bad else Mc.Muted) }
+                    if (summary.isBlank() && r.optString("detail").isBlank() && r.optString("result").isBlank())
+                        Text(text.ifBlank { name }, color = Mc.Muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                 }
             }
         }
@@ -514,35 +682,35 @@ private fun ToolGroup(g: List<JSONObject>) {
 }
 
 @Composable
-private fun ActivityRow(r: JSONObject) {
+private fun ActivityRow(r: JSONObject, nowMs: Long) {
     val role = r.optString("role")
     val t = r.optString("text")
     when (role) {
-        "user" -> Box(Modifier.fillMaxWidth().padding(start = 40.dp)) {
+        "user" -> Box(Modifier.fillMaxWidth().padding(start = 48.dp)) {
             Text(t, color = Mc.Text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.align(Alignment.CenterEnd)
-                .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(Mc.Chip).padding(horizontal = 12.dp, vertical = 9.dp))
+                .clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(Mc.Chip).padding(horizontal = 12.dp, vertical = 9.dp))
         }
+        "thinking", "tool" -> CollapsedRow(r, nowMs)
         "claude" -> {
+            // Flat AI text: full width, no bubble, no border (Variant A).
             var open by remember { mutableStateOf(false) }
-            val long = t.length > 700
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).background(Mc.Card)
-                .border(1.dp, Mc.Border, RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).clickable(enabled = long) { open = !open }
-                .padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Text(md(if (open || !long) t else t.take(700).substringBeforeLast(' ') + " …"), color = Mc.Text, fontSize = 15.sp, lineHeight = 21.sp)
-                if (long) Text(if (open) "Show less" else "Show more", color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 6.dp))
+            val long = t.length > 1200
+            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                Text(md(if (open || !long) t else t.take(1200).substringBeforeLast(' ') + " …"),
+                    color = Mc.Text, fontSize = 15.sp, lineHeight = 22.sp)
+                if (long) Text(if (open) "Show less" else "Show more", color = Mc.Accent, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { open = !open }.padding(vertical = 4.dp, horizontal = 2.dp))
+                turnFooter(r)?.let { Text(it, color = Mc.Idle, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
             }
         }
-        "tool" -> {
-            var open by remember { mutableStateOf(false) }
-            Column(Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, Mc.Border, RoundedCornerShape(10.dp)).clickable { open = !open }
-                .padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text((if (r.optBoolean("error")) "✗ " else "▸ ") + t, color = if (r.optBoolean("error")) Mc.Bad else Mc.Muted, fontSize = 12.5.sp,
-                    fontFamily = FontFamily.Monospace, maxLines = if (open) 20 else 1, overflow = TextOverflow.Ellipsis)
-                if (open) r.optString("result").takeIf { it.isNotBlank() }?.let { Text(it, color = Mc.Idle, fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
-            }
+        else -> {
+            val footer = turnFooter(r)
+            if (t.isNotBlank()) Text(t, color = if (r.optBoolean("error")) Mc.Bad else Mc.Idle, fontSize = 12.5.sp,
+                lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            if (footer != null) Text(footer, color = Mc.Idle, fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 4.dp))
         }
-        else -> Text(t, color = Mc.Idle, fontSize = 12.sp)
     }
 }
 

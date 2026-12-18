@@ -423,6 +423,15 @@ class DeskApiTest {
         assertEquals("2026-12-17T09:00:00Z", rows[1].withAuto(false).lastActivity)
         assertEquals(Triple("GET", "/api/desk/chats", null), t.sent.last())
         assertEquals(emptyList<DeskChatSummary>(), DeskParse.chats(JSONObject("{}")))
+        // Round 6h header fields: context_pct/agent parse when sent, absent/junk stay null/"".
+        val hdr = DeskParse.chats(JSONObject("""{"chats":[
+            {"id":"c-1","engine":"local","model":"qwen36","context_pct":13,"agent":"local"},
+            {"id":"c-2","engine":"codex","context_pct":"13"},
+            {"id":"c-3","engine":"claude","context_pct":140}]}"""))
+        assertEquals(13, hdr[0].contextPct); assertEquals("local", hdr[0].agent)
+        assertEquals(null, hdr[1].contextPct); assertEquals("codex", hdr[1].agent)
+        assertEquals(null, hdr[2].contextPct)
+        assertEquals(13, hdr[0].withAuto(true).contextPct)
         // Created echo: auto parsed strictly.
         assertTrue(DeskParse.created(JSONObject("""{"id":"c9","auto":true}""")).auto)
         assertFalse(DeskParse.created(JSONObject("""{"id":"c9","auto":"true"}""")).auto)

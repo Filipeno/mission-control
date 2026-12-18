@@ -20,7 +20,8 @@ import kotlin.coroutines.resume
  *                              efforts:[],default_model}], folder_roots:["D:\\projekty", ...]}
  *                              404 {error:"not_configured"} when the relay is off. The local engine
  *                              lists every registry model; only the loaded one has loaded=true.
- *   GET  /api/desk/chats   -> {chats:[{id,engine,model,effort,folder,title,state,auto,last_activity?}]}
+ *   GET  /api/desk/chats   -> {chats:[{id,engine,model,effort,folder,title,state,auto,last_activity?,
+ *                              context_pct?,agent?}]}   (round 6h header fields, absent on an old daemon)
  *                              most recently used first (last_activity RFC3339 UTC)
  *   POST /api/desk/chats   {engine,model,folder,title,first_message,effort,auto,mutation_id,ts,sig}
  *                              -> 201 {id,engine,model,effort,folder,title,state,auto}; errors {error,detail}.
@@ -105,9 +106,11 @@ class DeskChatSummary(
     val id: String, val engine: String, val model: String, val effort: String,
     val folder: String, val title: String, val state: String, val auto: Boolean,
     val lastActivity: String = "",
+    /** Round 6h header facts; null / "" when the daemon/Pi does not send them (never invented). */
+    val contextPct: Int? = null, val agent: String = "",
 ) {
     /** Same row with a new AUTO state (the toggle's confirmed answer, before the next list refresh). */
-    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a, lastActivity)
+    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a, lastActivity, contextPct, agent)
 }
 
 /** The answer of POST /api/desk/chats/{id}/auto. */
@@ -207,6 +210,9 @@ object DeskParse {
                     effort = c.strStrict("effort"), folder = c.strStrict("folder"), title = c.strStrict("title"),
                     state = c.strStrict("state"), auto = c.boolStrict("auto") == true,
                     lastActivity = c.strStrict("last_activity"),
+                    contextPct = (c.opt("context_pct") as? Number)?.toDouble()
+                        ?.takeIf { it.isFinite() && it in 0.0..100.0 }?.let { kotlin.math.round(it).toInt() },
+                    agent = c.strStrict("agent").ifBlank { c.strStrict("engine") },
                 )
             }
             .distinctBy { it.id }

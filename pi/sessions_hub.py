@@ -97,7 +97,7 @@ class SessionsHub:
                 del self.card_shots[k]
             w = d.get("watch")
             if isinstance(w, dict) and SID_RE.match(str(w.get("id", ""))):
-                self.rows[w["id"]] = {"rows": [_clean_row(r) for r in (w.get("rows") or [])[-100:] if isinstance(r, dict)],
+                self.rows[w["id"]] = {"rows": [_clean_row(r) for r in (w.get("rows") or [])[-120:] if isinstance(r, dict)],
                                       "at": time.time(), "gone": bool(w.get("gone"))}
             for k in [k for k, v in self.rows.items() if time.time() - v["at"] > 600]:
                 del self.rows[k]                    # nothing about a chat stays on the Pi for long
@@ -527,13 +527,31 @@ def _s(v, n):
     return str(v or "")[:n]
 
 
+def _num(v, lo, hi):
+    """A finite JSON number in [lo, hi], else None. bool is not a number; NaN/inf fail the range."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi else None
+
+
 def _clean_session(s: dict) -> dict:
     p = s.get("pending") if isinstance(s.get("pending"), dict) else None
-    return {"id": _s(s.get("id"), 40), "local": _s(s.get("local"), 60), "title": _s(s.get("title"), 100),
+    out = {"id": _s(s.get("id"), 40), "local": _s(s.get("local"), 60), "title": _s(s.get("title"), 100),
             "cwd": _s(s.get("cwd"), 200), "state": _s(s.get("state"), 10), "waiting_for": _s(s.get("waiting_for"), 40),
             "kind": _s(s.get("kind"), 10), "rc": bool(s.get("rc")), "rc_id": _s(s.get("rc_id"), 80),
-            "updated": float(s.get("updated") or 0), "last": _s(s.get("last"), 200), "last_role": _s(s.get("last_role"), 10),
+            "updated": float(s.get("updated") or 0) if _num(s.get("updated"), 0, 253402300799) is not None else 0.0,
+            "last": _s(s.get("last"), 200), "last_role": _s(s.get("last_role"), 10),
             "pending": p if p and len(json.dumps(p)) <= 6000 else ({"type": p.get("type")} if p else None)}
+    # Round 6h session overlay (mc-desk chats): model / context % / agent for the phone header.
+    # Absent on old daemons and on Claude Desktop sessions: the keys are then absent, never invented.
+    if _s(s.get("model"), 128):
+        out["model"] = _s(s.get("model"), 128)
+    agent = _s(s.get("agent"), 60) or _s(s.get("engine"), 60)
+    if agent:
+        out["agent"] = agent
+        out["engine"] = _s(s.get("engine"), 60) or agent
+    pct = _num(s.get("context_pct"), 0, 100)
+    if pct is not None:
+        out["context_pct"] = int(round(pct))
+    return out
 
 
 def _clean_gate(g: dict) -> dict:
@@ -582,14 +600,47 @@ def _clean_prop(p: dict) -> dict:
             "at": float(p.get("at") or 0)}
 
 
+ROW_ROLES = ("user", "claude", "tool", "thinking", "note")
+
+
 def _clean_row(r: dict) -> dict:
-    out = {"role": _s(r.get("role"), 8), "text": _s(r.get("text"), 1500), "at": float(r.get("at") or 0)}
+    """One watch row, whitelisted (round 6h): roles user/claude/tool/thinking/note (anything else
+    reads as a note, its text kept); tool rows carry detail (command/input, cap 2000), result
+    (output tail, cap 2000), started_at (unix s), elapsed_ms, running and status/exit; thinking
+    text caps at 2000, other text at 4000. Turn-footer numbers (context_pct / gen_tok_s) pass
+    when a row carries them. Every new field is optional: an old daemon/Pi row cleans to exactly
+    the old shape, and a wrong-typed value is dropped, never coerced."""
+    role = _s(r.get("role"), 8)
+    if role not in ROW_ROLES:
+        role = "note"
+    at = _num(r.get("at"), 0, 253402300799)
+    out = {"role": role, "text": _s(r.get("text"), 2000 if role == "thinking" else 4000),
+           "at": at if at is not None else 0.0}
     if r.get("result"):
-        out["result"] = _s(r.get("result"), 200)
+        out["result"] = _s(r.get("result"), 2000)
     if r.get("detail"):
-        out["detail"] = _s(r.get("detail"), 600)
+        out["detail"] = _s(r.get("detail"), 2000)
     if r.get("tool"):
         out["tool"] = _s(r.get("tool"), 80)
     if r.get("error"):
         out["error"] = True
+    started = _num(r.get("started_at"), 0, 253402300799)
+    if started:
+        out["started_at"] = started
+    elapsed = _num(r.get("elapsed_ms"), 0, 7 * 24 * 3600 * 1000)
+    if elapsed is not None:
+        out["elapsed_ms"] = int(elapsed)
+    if isinstance(r.get("running"), bool):
+        out["running"] = r["running"]
+    if _s(r.get("status"), 40):
+        out["status"] = _s(r.get("status"), 40)
+    exit_code = r.get("exit")
+    if isinstance(exit_code, int) and not isinstance(exit_code, bool) and -100000 <= exit_code <= 100000:
+        out["exit"] = exit_code
+    pct = _num(r.get("context_pct"), 0, 100)
+    if pct is not None:
+        out["context_pct"] = int(round(pct))
+    tok_s = _num(r.get("gen_tok_s"), 0, 100000)
+    if tok_s:
+        out["gen_tok_s"] = tok_s
     return out

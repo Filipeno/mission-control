@@ -290,6 +290,14 @@ class DeskHub:
         stamp = raw.get("last_activity")
         if isinstance(stamp, str) and _STAMP_RE.match(stamp):
             chat["last_activity"] = stamp
+        # Round 6h header fields: context % (a real number 0-100, bool is not one) and agent
+        # (agent, else engine). Absent on an old daemon: the keys stay absent, never invented.
+        pct = raw.get("context_pct")
+        if isinstance(pct, (int, float)) and not isinstance(pct, bool) and 0 <= pct <= 100:
+            chat["context_pct"] = int(round(pct))
+        agent = self._clean(raw.get("agent"), 60) or self._clean(raw.get("engine"), 60)
+        if agent:
+            chat["agent"] = agent
         return chat
 
     def chats(self) -> dict:

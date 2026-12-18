@@ -106,5 +106,53 @@ class Peek(unittest.TestCase):
         self.assertIsNone(h.widget_session(""))
 
 
+class WatchRowPassthrough(unittest.TestCase):
+    """Round 6h: thinking/tool row fields and session model/context_pct/agent survive the Pi
+    whitelist; junk is dropped, old rows keep exactly the old shape."""
+
+    def test_thinking_and_tool_rows(self):
+        think = sh._clean_row({"role": "thinking", "text": "r" * 3000, "at": 10, "elapsed_ms": 4200})
+        self.assertEqual((think["role"], len(think["text"]), think["elapsed_ms"]), ("thinking", 2000, 4200))
+        tool = sh._clean_row({"role": "tool", "tool": "run_command", "text": "run_command: ls", "at": 11,
+                              "detail": "ls " + "x" * 3000, "result": "y" * 3000, "started_at": 11.5,
+                              "elapsed_ms": 41000, "running": False, "status": "exit 0", "exit": 0})
+        self.assertEqual(len(tool["detail"]), 2000)
+        self.assertEqual(len(tool["result"]), 2000)
+        self.assertEqual((tool["started_at"], tool["elapsed_ms"], tool["running"], tool["status"], tool["exit"]),
+                         (11.5, 41000, False, "exit 0", 0))
+        running = sh._clean_row({"role": "tool", "text": "run_command", "at": 12, "running": True, "started_at": 12})
+        self.assertIs(running["running"], True)
+
+    def test_old_row_shape_and_junk_dropped(self):
+        old = sh._clean_row({"role": "claude", "text": "hi", "at": 5})
+        self.assertEqual(old, {"role": "claude", "text": "hi", "at": 5})
+        junk = sh._clean_row({"role": "bogus", "text": "kept as a note", "at": "soon", "elapsed_ms": -1,
+                              "started_at": float("nan"), "running": "yes", "exit": True,
+                              "context_pct": 140, "gen_tok_s": float("inf"), "secret": "drop me"})
+        self.assertEqual(junk, {"role": "note", "text": "kept as a note", "at": 0.0})
+        footer = sh._clean_row({"role": "claude", "text": "done", "at": 6, "context_pct": 13,
+                                "gen_tok_s": 31.5, "elapsed_ms": 9000})
+        self.assertEqual((footer["context_pct"], footer["gen_tok_s"], footer["elapsed_ms"]), (13, 31.5, 9000))
+
+    def test_session_overlay_fields(self):
+        s = sh._clean_session({"id": SID, "title": "Load fix", "state": "working", "updated": 7,
+                               "model": "qwen36", "context_pct": 13, "agent": "local"})
+        self.assertEqual((s["model"], s["context_pct"], s["agent"], s["engine"]), ("qwen36", 13, "local", "local"))
+        s2 = sh._clean_session({"id": SID, "title": "A", "engine": "codex", "context_pct": "13"})
+        self.assertEqual((s2["agent"], s2["engine"]), ("codex", "codex"))
+        self.assertNotIn("context_pct", s2)          # a string is not a percent
+        s3 = sh._clean_session({"id": SID, "title": "A"})   # old daemon: no invented keys
+        for k in ("model", "context_pct", "agent", "engine"):
+            self.assertNotIn(k, s3)
+
+    def test_watch_rows_capped_at_120_through_snapshot(self):
+        h = hub()
+        rows = [{"role": "thinking", "text": f"step {i}", "at": i} for i in range(150)]
+        h.on_snapshot({"sessions": [sess(SID, "A")], "watch": {"id": SID, "rows": rows}})
+        got = h.session_view(SID)["rows"]
+        self.assertEqual(len(got), 120)
+        self.assertEqual(got[-1]["text"], "step 149")   # the last row is never dropped by the cap
+
+
 if __name__ == "__main__":
     unittest.main()

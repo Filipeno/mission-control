@@ -155,7 +155,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     openSid?.let { sid ->
         SessionView(sid, hasKey = live?.optBoolean("has_key") == true || data?.optBoolean("has_key") == true,
             onBack = { openSid = null; openDesk = null; scope.launch { load() } }, onLoggedOut = onLoggedOut, modifier = modifier,
-            autoToggle = { DeskAutoToggle(sid, openDesk) })
+            desk = openDesk, autoToggle = { DeskAutoToggle(sid, openDesk) })
         return
     }
 
