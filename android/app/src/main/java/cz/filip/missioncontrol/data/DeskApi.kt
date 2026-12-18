@@ -20,7 +20,8 @@ import kotlin.coroutines.resume
  *                              efforts:[],default_model}], folder_roots:["D:\\projekty", ...]}
  *                              404 {error:"not_configured"} when the relay is off. The local engine
  *                              lists every registry model; only the loaded one has loaded=true.
- *   GET  /api/desk/chats   -> {chats:[{id,engine,model,effort,folder,title,state,auto}]}
+ *   GET  /api/desk/chats   -> {chats:[{id,engine,model,effort,folder,title,state,auto,last_activity?}]}
+ *                              most recently used first (last_activity RFC3339 UTC)
  *   POST /api/desk/chats   {engine,model,folder,title,first_message,effort,auto,mutation_id,ts,sig}
  *                              -> 201 {id,engine,model,effort,folder,title,state,auto}; errors {error,detail}.
  *   POST /api/desk/chats/{id}/auto {auto,mutation_id,ts,sig} -> {id,auto}
@@ -98,13 +99,15 @@ class DeskChatCreated(
     val folder: String, val title: String, val state: String, val auto: Boolean = false,
 )
 
-/** One row of GET /api/desk/chats: a chat summary as the Chats tab shows it, AUTO state included. */
+/** One row of GET /api/desk/chats: a chat summary as the Chats tab shows it, AUTO state included.
+ *  [lastActivity] is when the chat was last used (RFC3339 UTC, "" when the daemon sent none). */
 class DeskChatSummary(
     val id: String, val engine: String, val model: String, val effort: String,
     val folder: String, val title: String, val state: String, val auto: Boolean,
+    val lastActivity: String = "",
 ) {
     /** Same row with a new AUTO state (the toggle's confirmed answer, before the next list refresh). */
-    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a)
+    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a, lastActivity)
 }
 
 /** The answer of POST /api/desk/chats/{id}/auto. */
@@ -203,9 +206,15 @@ object DeskParse {
                     id = c.strStrict("id"), engine = c.strStrict("engine"), model = c.strStrict("model"),
                     effort = c.strStrict("effort"), folder = c.strStrict("folder"), title = c.strStrict("title"),
                     state = c.strStrict("state"), auto = c.boolStrict("auto") == true,
+                    lastActivity = c.strStrict("last_activity"),
                 )
             }
             .distinctBy { it.id }
+            // Most recently used first. The daemon/Pi already send that
+            // order; sorting here too means an older relay can never bury
+            // the chat Filip just used. Rows without a stamp sink last,
+            // keeping their relative order (stable sort).
+            .sortedWith(compareByDescending<DeskChatSummary> { it.lastActivity })
     }
 
     /** Null unless id is a string and auto a real bool: a missing/"false" auto must never read as a confirmed OFF. */

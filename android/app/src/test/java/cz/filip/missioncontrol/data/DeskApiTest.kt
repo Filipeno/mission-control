@@ -406,18 +406,21 @@ class DeskApiTest {
         assertTrue(refused is DeskResult.Error)
         assertEquals(403, (refused as DeskResult.Error).status); assertEquals("fingerprint", refused.code)
 
-        // Chat list: AUTO state per chat, wrong-typed auto reads off, junk/duplicate rows dropped.
+        // Chat list: AUTO state per chat, wrong-typed auto reads off, junk/duplicate rows dropped,
+        // most recently used first (c-2's last_activity is newer, so it leads despite arriving second).
         t.script.add(RawReply(200, JSONObject("""{"chats":[
-            {"id":"c-1","engine":"claude","model":"sonnet","folder":"D:\\projekty\\x","title":"Fix it","state":"working","auto":true},
-            {"id":"c-2","engine":"local","title":"Night","state":"idle","auto":"true"},
+            {"id":"c-1","engine":"claude","model":"sonnet","folder":"D:\\projekty\\x","title":"Fix it","state":"working","auto":true,"last_activity":"2026-12-17T09:00:00Z"},
+            {"id":"c-2","engine":"local","title":"Night","state":"idle","auto":"true","last_activity":"2026-12-18T11:00:00Z"},
             {"id":"c-1","title":"duplicate"},{"title":"no id"},"junk"]}""")))
         val chats = c.fetchChats()
         assertTrue(chats is DeskResult.Ok)
         val rows = (chats as DeskResult.Ok).value
-        assertEquals(listOf("c-1", "c-2"), rows.map { it.id })
-        assertTrue(rows[0].auto); assertFalse(rows[1].auto)
-        assertEquals("Fix it", rows[0].title); assertEquals("working", rows[0].state)
-        assertFalse(rows[0].withAuto(false).auto); assertEquals("c-1", rows[0].withAuto(false).id)
+        assertEquals(listOf("c-2", "c-1"), rows.map { it.id })
+        assertFalse(rows[0].auto); assertTrue(rows[1].auto)
+        assertEquals("2026-12-18T11:00:00Z", rows[0].lastActivity)
+        assertEquals("Fix it", rows[1].title); assertEquals("working", rows[1].state)
+        assertFalse(rows[1].withAuto(false).auto); assertEquals("c-1", rows[1].withAuto(false).id)
+        assertEquals("2026-12-17T09:00:00Z", rows[1].withAuto(false).lastActivity)
         assertEquals(Triple("GET", "/api/desk/chats", null), t.sent.last())
         assertEquals(emptyList<DeskChatSummary>(), DeskParse.chats(JSONObject("{}")))
         // Created echo: auto parsed strictly.

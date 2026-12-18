@@ -67,8 +67,9 @@ A replayed successful `mutation_id` (same payload, within 10 minutes) returns th
 
 ### `GET /api/desk/chats` → daemon `GET /api/chats`
 
-Read-only, no signature. Returns `{"chats": [{id, engine, model, effort, folder, title, state, auto}, …]}`
-(≤ 100 rows, daemon order, duplicate ids dropped, rows whose id the phone could not toggle back dropped).
+Read-only, no signature. Returns `{"chats": [{id, engine, model, effort, folder, title, state, auto, last_activity?}, …]}`
+(≤ 100 rows, most recently used first — daemon order by `last_activity` desc, RFC3339 UTC, kept
+through the relay; duplicate ids dropped, rows whose id the phone could not toggle back dropped).
 Only known fields reach the app, strings cleaned/capped and the token redacted; `auto` is `true` only
 when the daemon sent a real boolean.
 

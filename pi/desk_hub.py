@@ -75,6 +75,7 @@ AUTO_FIELDS = frozenset(("auto", "mutation_id", "ts", "sig"))
 MAX_CHATS = 100                     # chat summaries per list answer; the daemon's order is kept
 # A chat id the phone may toggle: the needs_hub id shape. ".." is refused separately (path games).
 CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
+_STAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
 LOAD_STATES = ("idle", "loading", "loaded", "failed")   # daemon load status; a POST answers loading|loaded
 MAX_TITLE = 120
 MAX_FIRST_MESSAGE = 64 * 1024       # bytes of UTF-8, as the daemon counts it
@@ -278,10 +279,18 @@ class DeskHub:
         cid = self._clean(raw.get("id"), 128)
         if not CHAT_ID_RE.match(cid) or ".." in cid:
             return None
-        return {"id": cid, "engine": self._clean(raw.get("engine"), 40),
+        chat = {"id": cid, "engine": self._clean(raw.get("engine"), 40),
                 "model": self._clean(raw.get("model"), MAX_MODEL), "effort": self._clean(raw.get("effort"), 16),
                 "folder": self._clean(raw.get("folder"), MAX_FOLDER), "title": self._clean(raw.get("title"), 200),
                 "state": self._clean(raw.get("state"), 40), "auto": raw.get("auto") is True}
+        # last_activity (RFC3339 UTC) drives the phone's most-recent-first
+        # order; only a well-shaped stamp passes, anything else is absent
+        # (the row keeps its daemon position either way: chats() never
+        # reorders).
+        stamp = raw.get("last_activity")
+        if isinstance(stamp, str) and _STAMP_RE.match(stamp):
+            chat["last_activity"] = stamp
+        return chat
 
     def chats(self) -> dict:
         """GET /api/desk/chats -> {"chats": [sanitized summaries incl. auto]} (read, app bearer only)."""

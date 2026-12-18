@@ -258,7 +258,8 @@ fun GateConfigDialog(current: String, hasKey: Boolean, onClose: () -> Unit) {
 }
 
 @Composable
-fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
+                autoToggle: @Composable () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -314,6 +315,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 }
             }
         }
+        autoToggle()   // AUTO toggle for mc-desk chats (DeskChats.kt); renders nothing otherwise
         HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 8.dp))
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }

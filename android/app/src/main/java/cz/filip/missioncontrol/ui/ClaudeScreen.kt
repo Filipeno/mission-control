@@ -78,6 +78,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.ApiError
+import cz.filip.missioncontrol.data.DeskChatSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -129,6 +130,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     var bigPicture by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var live by remember { mutableStateOf<JSONObject?>(null) }       // /api/sessions
     var openSid by remember { mutableStateOf<String?>(null) }
+    var openDesk by remember { mutableStateOf<DeskChatSummary?>(null) }   // summary the open chat came from (AUTO toggle)
     var gateConfig by remember { mutableStateOf(false) }
     var newSheet by remember { mutableStateOf(false) }
     var newChatSheet by remember { mutableStateOf(false) }
@@ -149,10 +151,11 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     }
 
     val wantS = cz.filip.missioncontrol.MainActivity.wantSession.value
-    LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
+    LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDesk = null; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
     openSid?.let { sid ->
         SessionView(sid, hasKey = live?.optBoolean("has_key") == true || data?.optBoolean("has_key") == true,
-            onBack = { openSid = null; scope.launch { load() } }, onLoggedOut = onLoggedOut, modifier = modifier)
+            onBack = { openSid = null; openDesk = null; scope.launch { load() } }, onLoggedOut = onLoggedOut, modifier = modifier,
+            autoToggle = { DeskAutoToggle(sid, openDesk) })
         return
     }
 
@@ -237,9 +240,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     return@Column
                 }
                 if (section == ClaudeSection.Chats) {
-                    DeskChatsSection()   // mc-desk chats with their AUTO state + toggle (DeskChats.kt)
+                    DeskChatsSection(onOpen = { openDesk = it; openSid = it.id })   // mc-desk chats, tap opens (DeskChats.kt)
                     val l = live
-                    if (l != null) SessionList(l, onOpen = { openSid = it }, onConfig = { gateConfig = true }, part = SessionPart.Sessions)
+                    if (l != null) SessionList(l, onOpen = { openDesk = null; openSid = it }, onConfig = { gateConfig = true }, part = SessionPart.Sessions)
                     Label(if (l != null) "Other AIs" else "Sessions")
                     Sessions(if (l != null) emptyList() else sessions, d.optJSONObject("parked") ?: JSONObject(), d.optJSONObject("usage") ?: JSONObject())
                     return@Column
@@ -265,7 +268,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 if (questions.isNotEmpty()) Label("Helper questions · ${questions.count { it.optString("state") != "answered" }}", Mc.Warn)
                 questions.forEach { q -> HelperQuestionCard(q) { text -> sendAnswer(q.getString("id"), text) } }
 
-                live?.let { SessionList(it, onOpen = { sid -> openSid = sid }, onConfig = { gateConfig = true }, part = SessionPart.Asks) }
+                live?.let { SessionList(it, onOpen = { sid -> openDesk = null; openSid = sid }, onConfig = { gateConfig = true }, part = SessionPart.Asks) }
             }
         }
         if (section == ClaudeSection.Chats) IdeaDock(audioMode = data?.optBoolean("ideas_audio") == true)

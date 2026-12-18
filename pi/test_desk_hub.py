@@ -377,6 +377,21 @@ class Chats(Base):
         self.assertEqual((call["method"], call["url"]), ("GET", "http://127.0.0.1:17871/api/chats"))
         self.assertEqual(call["headers"]["authorization"], "Bearer " + TOKEN)
 
+    def test_list_keeps_daemon_order_and_last_activity(self):
+        # Most recently used first is the daemon's order; the relay must
+        # not reorder, and last_activity passes only when well-shaped.
+        raw = {"chats": [dict(CHAT, id="c-new", last_activity="2026-12-18T11:00:00Z"),
+                         dict(CHAT, id="c-old", last_activity="2026-12-17T09:00:00Z"),
+                         dict(CHAT, id="c-bad", last_activity="yesterday " + TOKEN),
+                         dict(CHAT, id="c-none")]}
+        out = self.hub(FakeOpener((200, raw))).chats()
+        self.assertEqual([c["id"] for c in out["chats"]], ["c-new", "c-old", "c-bad", "c-none"])
+        self.assertEqual(out["chats"][0]["last_activity"], "2026-12-18T11:00:00Z")
+        self.assertEqual(out["chats"][1]["last_activity"], "2026-12-17T09:00:00Z")
+        self.assertNotIn("last_activity", out["chats"][2])
+        self.assertNotIn("last_activity", out["chats"][3])
+        self.assertNotIn(TOKEN, json.dumps(out))
+
     def test_list_malformed_shapes(self):
         for raw in ({}, {"chats": {"x": 1}}, {"chats": None}):
             self.assertEqual(self.hub(FakeOpener((200, raw))).chats(), {"chats": []})
