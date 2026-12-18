@@ -35,6 +35,32 @@ class NeedsLogicTest {
         assertEquals(9, NeedsLogic.total(snap)); assertEquals(0, NeedsLogic.total(null))
     }
 
+    @Test fun badgeUsesBadgeTotalWhenPresent() {
+        // Round 6m: badge_total (still decidable) wins over total; absent, total is the fallback.
+        val withBadge = NeedsParse.snapshot(JSONObject(
+            """{"items":[],"total":9,"badge_total":2,"mc_online":true}"""))
+        assertEquals(2, NeedsLogic.total(withBadge))
+        val zero = NeedsParse.snapshot(JSONObject(
+            """{"items":[],"total":9,"badge_total":0,"mc_online":true}"""))
+        assertEquals(0, NeedsLogic.total(zero))
+        assertNull(snap.badgeTotal)
+    }
+
+    @Test fun expiredAndNonDecidableGoToInfoGroup() {
+        val s = NeedsParse.snapshot(JSONObject("""{"items":[
+          {"id":"approval:a1","kind":"approval","approval_id":"a1","tool":"Bash","created_at":"2026-12-18T10:00:00Z",
+           "decidable":true,"expires_at":"2026-12-18T21:00:00Z","expired":false,
+           "tiers":{"allow":"0","deny":"0","deny_text":"0","always":null}},
+          {"id":"approval:a2","kind":"approval","approval_id":"a2","tool":"Bash","created_at":"2026-12-18T11:00:00Z",
+           "decidable":false,"expires_at":"2026-12-18T19:00:00Z","expired":true}
+        ],"total":2,"badge_total":1,"mc_online":true}"""))
+        val g = NeedsLogic.groups(s.items)
+        assertEquals(listOf("a1"), g[0].items.map { it.approvalId })
+        assertEquals(listOf("a2"), g[1].items.map { it.approvalId })
+        assertTrue(s.items[1].expired); assertFalse(s.items[1].decidable)
+        assertEquals("2026-12-18T21:00:00Z", s.items[0].expiresAt)
+    }
+
     @Test fun offlineBanner() {
         assertEquals("mc-desk offline, last seen 7 min", NeedsLogic.banner(snap))
         assertNull(NeedsLogic.banner(null))

@@ -17,6 +17,7 @@ object Tabs {
     /** Board segments. */
     const val BOARD_DOCS = 0
     const val BOARD_TODO = 1
+    const val BOARD_PLAN = 2
     /** Systems segments. */
     const val SYS_DEVICES = 0
     const val SYS_HARDWARE = 1
@@ -53,6 +54,6 @@ object Tabs {
         else -> OVERVIEW
     }
 
-    /** Needs badge: every item mc-desk lists (its total, not the possibly truncated list) plus what the Pi's own gates/approvals/helper questions hold. */
+    /** Needs badge: mc-desk's badge_total (still-decidable items; total on an old daemon) plus what the Pi's own gates/approvals/helper questions hold. */
     fun badge(deskTotal: Int, legacy: Int): Int = maxOf(0, deskTotal) + maxOf(0, legacy)
 }

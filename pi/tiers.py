@@ -236,4 +236,17 @@ def palette_action_tier(action, command: str = "") -> str:
 
 def artifact_tier() -> str:
     """Listing/previewing/downloading a chat artifact from the phone: a read, no fingerprint."""
+# ---- mc-desk Plan (plan_hub.py): projects / items / timeline from the phone ----
+PLAN_ACTIONS = ("projects", "items", "timeline", "create", "update", "delete")
+PLAN_STATUSES = ("todo", "doing", "done", "blocked")
+
+
+def plan_tier(action, status=None) -> str:
+    """One Plan read or write from the phone: no fingerprint (everyday, Filip 2026-12-18).
+    An unknown action, or a create/update carrying a status outside PLAN_STATUSES, stays H
+    fail-closed; plan_hub refuses both with 400 before this is ever asked to verify."""
+    if action not in PLAN_ACTIONS:
+        return "H"
+    if status is not None and status not in PLAN_STATUSES:
+        return "H"
     return "0"

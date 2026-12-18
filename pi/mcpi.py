@@ -41,6 +41,7 @@ from sessions_hub import SessionsHub
 from needs_hub import NeedsError, NeedsHub
 from desk_hub import DeskHub
 from palette_artifacts_hub import PaletteArtifactsHub
+from plan_hub import PlanHub
 from docs_hub import DocsHub
 from todo_hub import TodoHub
 from system_hub import SystemHub
@@ -454,6 +455,7 @@ class AppState:
                               on_seq=self.store.set_needs_seq, log=self.system.log)
         self.desk = DeskHub(cfg, self.claude, log=self.system.log)   # New chat relay (desk_hub.py), same MCDESK_* pair
         self.palette = PaletteArtifactsHub(cfg, self.claude, log=self.system.log)   # palette + artifacts (palette_artifacts_hub.py)
+        self.plan = PlanHub(cfg, load_json, save_json, self.claude, log=self.system.log)   # Plan relay (plan_hub.py)
         self.loop = LoopHub()
         self.usage = UsageHub(load_json, save_json, self.deliver, self.claude, self.sessions, self.system.log)
         self.ai = AiHub(load_json, save_json, self.deliver, self.claude, self.todos, self.docs,
@@ -630,7 +632,7 @@ def make_app(state: AppState):
 
     @app.get("/api/health")
     def health():
-        caps = (["needs"] if state.needs.configured else []) + \
+        caps = (["needs", "plan"] if state.needs.configured else []) + \
             (["palette", "artifacts"] if state.palette.configured else [])
         return {"ok": True, "service": "mc-pi", "caps": caps}
 
@@ -1125,6 +1127,40 @@ def make_app(state: AppState):
     @app.post("/api/needs/rules/{rid}/remove")
     def needs_rule_remove(req: Request, rid: str, d: dict = Body(default={})):
         return needs_call(req, lambda: state.needs.remove_rule(_hash_token(bearer(req)), rid, d))
+
+    # ------------------------------------------------------------ Plan relay to mc-desk (plan_hub.py)
+    def plan_call(req: Request, fn):
+        need_app(req)
+        if not state.plan.configured:
+            return JSONResponse({"error": "not_configured", "detail": "plan relay is not configured"}, status_code=404)
+        try:
+            return fn()
+        except NeedsError as e:
+            return JSONResponse(e.body(), status_code=e.status)
+
+    @app.get("/api/plan/projects")
+    def plan_projects(req: Request):
+        return plan_call(req, state.plan.projects)
+
+    @app.get("/api/plan/items")
+    def plan_items(req: Request, project_id: str = "", status: str = ""):
+        return plan_call(req, lambda: state.plan.items(project_id, status))
+
+    @app.post("/api/plan/items")
+    def plan_item_create(req: Request, d: dict = Body(default={})):
+        return plan_call(req, lambda: state.plan.create_item(_hash_token(bearer(req)), d))
+
+    @app.post("/api/plan/items/{iid}")
+    def plan_item_update(req: Request, iid: str, d: dict = Body(default={})):
+        return plan_call(req, lambda: state.plan.update_item(_hash_token(bearer(req)), iid, d))
+
+    @app.post("/api/plan/items/{iid}/delete")
+    def plan_item_delete(req: Request, iid: str, d: dict = Body(default={})):
+        return plan_call(req, lambda: state.plan.delete_item(_hash_token(bearer(req)), iid, d))
+
+    @app.get("/api/plan/timeline")
+    def plan_timeline(req: Request, limit: int = 0):
+        return plan_call(req, lambda: state.plan.timeline(limit))
 
     # ------------------------------------------------------------ New chat relay to mc-desk (desk_hub.py)
     def desk_call(req: Request, fn):

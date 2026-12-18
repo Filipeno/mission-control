@@ -6,7 +6,9 @@ hub_approve_rules_list / _remove) and GET /api/events (SSE). It is never logged,
 or sent to the phone: every error text passes through _redact().
 
 What the app gets (all behind the app bearer token):
-  GET  /api/needs                          items + seq + mc_online + age_s (last good list is kept on disk)
+  GET  /api/needs                          items (each with decidable / expires_at / expired) + badge_total
+                                         (the badge count; falls back to total on an old daemon) + seq +
+                                         mc_online + age_s (last good list is kept on disk)
   POST /api/needs/approvals/{id}/answer    {decision allow|deny, always?, text?, expected_version, mutation_id, ts, sig}
   POST /api/needs/questions/{id}/answer    {answers, other, skip, expected_version, mutation_id, ts, sig}
   GET  /api/needs/rules                    mc-desk rules + desktop rules ("source": "mc-desk" | "desktop")
@@ -179,7 +181,7 @@ class NeedsHub:
         c = c if isinstance(c, dict) else {}
         self.had_cache = bool(c)
         self.items = c.get("items") if isinstance(c.get("items"), list) else []
-        self.meta = {k: c.get(k) for k in ("seq", "epoch", "counts", "total", "truncated", "sources")}
+        self.meta = {k: c.get(k) for k in ("seq", "epoch", "counts", "total", "badge_total", "truncated", "sources")}
         self.rules_cache = c.get("rules") if isinstance(c.get("rules"), list) else []
         self.at = c.get("at")                # when the list was last fetched from mc-desk (epoch seconds)
         self.rules_at = c.get("rules_at")
@@ -255,6 +257,10 @@ class NeedsHub:
 
     @staticmethod
     def _decidable(item: dict) -> bool:
+        # Round 6m: the daemon says per item whether it can still be decided (decidable / expired);
+        # an old daemon sends neither and the legacy shape decides. Expired is never decidable.
+        if item.get("expired") is True or item.get("decidable") is False:
+            return False
         return item.get("kind") in (KIND_APPROVAL, KIND_QUESTION) and not item.get("informational") \
             and bool(item.get("approval_id"))
 
@@ -307,7 +313,7 @@ class NeedsHub:
             self.pending = set(cur)
             self.had_cache = True
             self.items = items
-            self.meta = {k: out.get(k) for k in ("counts", "total", "truncated", "sources")}
+            self.meta = {k: out.get(k) for k in ("counts", "total", "badge_total", "truncated", "sources")}
             self.meta["seq"] = out.get("seq")
             self.meta["epoch"] = self.mc_epoch
             self.at = time.time()
@@ -351,9 +357,14 @@ class NeedsHub:
             items, meta, at = list(self.items), dict(self.meta), self.at
             online, err = bool(self.online), self.last_error
             seq = self.pi_seq
+        total = meta.get("total") or len(items)
+        badge_total = meta.get("badge_total")
+        if not isinstance(badge_total, int) or isinstance(badge_total, bool) or badge_total < 0:
+            badge_total = total        # an old daemon sends no badge_total: the badge falls back to total
         out = {"items": [self._enrich(i) for i in items], "seq": meta.get("seq"), "epoch": meta.get("epoch"),
                "needs_seq": seq, "mc_online": online, "age_s": None if at is None else max(0, int(time.time() - at)),
-               "cached": not online, "counts": meta.get("counts") or {}, "total": meta.get("total") or len(items),
+               "cached": not online, "counts": meta.get("counts") or {}, "total": total,
+               "badge_total": badge_total,
                "truncated": bool(meta.get("truncated")), "sources": meta.get("sources") or {}}
         if not online:
             out["error"] = err or "mc_offline"
@@ -361,7 +372,13 @@ class NeedsHub:
 
     def _enrich(self, item: dict) -> dict:
         it = dict(item)
-        if self._decidable(item):
+        # Round 6m fields pass through, normalised so an old daemon's rows carry them too:
+        # decidable (can the phone still answer it), expires_at (daemon stamp or None), expired.
+        it["decidable"] = self._decidable(item)
+        it["expires_at"] = item.get("expires_at") if isinstance(item.get("expires_at"), (str, int, float)) \
+            and not isinstance(item.get("expires_at"), bool) else None
+        it["expired"] = item.get("expired") is True
+        if it["decidable"]:
             if item.get("kind") == KIND_QUESTION:
                 it["tiers"] = {"answer": "0", "other": "0", "skip": "0"}
             else:
@@ -490,6 +507,9 @@ class NeedsHub:
             raise NeedsError(400, "informational", "this request is answered on the PC / phone gate, not here")
         if item.get("kind") != kind:
             raise NeedsError(400, "wrong_kind", "this is a " + str(item.get("kind")) + ": use its own answer route")
+        if not self._decidable(item):        # expired / no longer decidable (round 6m): never relay the answer
+            raise NeedsError(409, "already_decided", "this request has expired" if item.get("expired") else
+                             "this request can no longer be answered", gone=True, expired=item.get("expired") is True)
         if always:
             if tiers.always_refused(item.get("tool")):
                 raise NeedsError(400, "always_not_allowed",

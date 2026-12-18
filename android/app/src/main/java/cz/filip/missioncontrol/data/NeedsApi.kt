@@ -34,6 +34,10 @@ sealed class Need {
     abstract val createdAt: String
     abstract val informational: Boolean
     abstract val source: String
+    /** Round 6m: can the phone still answer it (daemon decidable, false once expired). */
+    abstract val decidable: Boolean
+    abstract val expiresAt: String?
+    abstract val expired: Boolean
 }
 
 class ApprovalNeed(
@@ -41,10 +45,11 @@ class ApprovalNeed(
     override val folder: String, override val chatId: String, override val chatTitle: String, override val createdAt: String,
     override val informational: Boolean, override val source: String,
     val input: String, val tiers: ApprovalTiers?,
+    override val decidable: Boolean = true, override val expiresAt: String? = null, override val expired: Boolean = false,
 ) : Need() {
     override val kind get() = "approval"
     /** Always is offered only when mc-pi says so and it makes sense (never for question/plan tools, never without a folder). */
-    val canAlways: Boolean get() = !informational && tiers?.always != null && tool !in NEVER_ALWAYS_TOOLS && folder.isNotBlank()
+    val canAlways: Boolean get() = !informational && decidable && !expired && tiers?.always != null && tool !in NEVER_ALWAYS_TOOLS && folder.isNotBlank()
 }
 
 class QuestionNeed(
@@ -52,6 +57,7 @@ class QuestionNeed(
     override val folder: String, override val chatId: String, override val chatTitle: String, override val createdAt: String,
     override val informational: Boolean, override val source: String,
     val questions: List<Question>, val tiers: QuestionTiers?,
+    override val decidable: Boolean = true, override val expiresAt: String? = null, override val expired: Boolean = false,
 ) : Need() {
     override val kind get() = "question"
 }
@@ -61,11 +67,14 @@ class UnknownNeed(
     override val kind: String, override val id: String, override val approvalId: String, override val version: Int,
     override val tool: String, override val folder: String, override val chatId: String, override val chatTitle: String,
     override val createdAt: String, override val informational: Boolean, override val source: String,
+    override val decidable: Boolean = false, override val expiresAt: String? = null, override val expired: Boolean = false,
 ) : Need()
 
 class NeedsSnapshot(
     val items: List<Need>, val seq: Long?, val epoch: Long?, val needsSeq: Long, val mcOnline: Boolean, val cached: Boolean,
     val ageS: Int?, val counts: Map<String, Int>, val total: Int, val truncated: Boolean, val error: String?,
+    /** Round 6m: the daemon's badge count (still-decidable items). Null on an old Pi/daemon: fall back to [total]. */
+    val badgeTotal: Int? = null,
 ) {
     /** "mc_offline" | "relay_auth" | null. */
     val relayAuthProblem get() = error == "relay_auth"
@@ -100,6 +109,7 @@ object NeedsParse {
             ageS = if (j.isNull("age_s") || !j.has("age_s")) null else j.optInt("age_s"),
             counts = counts, total = j.optInt("total", items.size), truncated = j.optBoolean("truncated"),
             error = j.str("error"),
+            badgeTotal = if (j.has("badge_total") && !j.isNull("badge_total")) maxOf(0, j.optInt("badge_total")) else null,
         )
     }
 
@@ -110,11 +120,17 @@ object NeedsParse {
         val tool = o.strOr("tool"); val folder = o.strOr("folder")
         val chatId = o.strOr("chat_id"); val chatTitle = o.strOr("chat_title"); val created = o.strOr("created_at")
         val info = o.optBoolean("informational"); val source = o.strOr("source")
+        val expired = o.optBoolean("expired")
+        val kind0 = o.strOr("kind")
+        val decidable = !expired && (if (o.has("decidable") && !o.isNull("decidable")) o.optBoolean("decidable")
+            else !info && (kind0 == "approval" || kind0 == "question"))
+        val expiresAt = o.str("expires_at")
         val t = o.optJSONObject("tiers")
-        return when (val kind = o.strOr("kind")) {
+        return when (val kind = kind0) {
             "approval" -> ApprovalNeed(id, aid, ver, tool, folder, chatId, chatTitle, created, info, source,
                 input = o.strOr("input"),
-                tiers = t?.let { ApprovalTiers(it.str("allow"), it.str("deny"), it.str("deny_text"), it.str("always")) })
+                tiers = t?.let { ApprovalTiers(it.str("allow"), it.str("deny"), it.str("deny_text"), it.str("always")) },
+                decidable = decidable, expiresAt = expiresAt, expired = expired)
             "question" -> {
                 val qa = o.optJSONArray("questions") ?: JSONArray()
                 val qs = (0 until qa.length()).mapNotNull { qa.optJSONObject(it) }.map { q ->
@@ -124,9 +140,11 @@ object NeedsParse {
                         q.optBoolean("multiSelect"))
                 }
                 QuestionNeed(id, aid, ver, tool, folder, chatId, chatTitle, created, info, source, qs,
-                    t?.let { QuestionTiers(it.str("answer"), it.str("other"), it.str("skip")) })
+                    t?.let { QuestionTiers(it.str("answer"), it.str("other"), it.str("skip")) },
+                    decidable = decidable, expiresAt = expiresAt, expired = expired)
             }
-            else -> UnknownNeed(kind, id, aid, ver, tool, folder, chatId, chatTitle, created, info, source)
+            else -> UnknownNeed(kind, id, aid, ver, tool, folder, chatId, chatTitle, created, info, source,
+                decidable = false, expiresAt = expiresAt, expired = expired)
         }
     }
 
@@ -327,7 +345,7 @@ class NeedsClient(
     /** Allow / deny (with optional [text]) / always-allow. No fingerprint for any of them (Filip 2026-12-17). */
     fun prepareApproval(need: ApprovalNeed, decision: String, always: Boolean = false, text: String = ""): NeedsResult<Prepared> {
         if (decision != "allow" && decision != "deny") return NeedsResult.Invalid("bad_args", "decision must be allow or deny")
-        if (need.informational || need.tiers == null) return NeedsResult.Invalid("informational", "answered on the PC / phone gate")
+        if (need.informational || !need.decidable || need.tiers == null) return NeedsResult.Invalid("informational", "answered on the PC / phone gate")
         if (always) {
             if (decision != "allow") return NeedsResult.Invalid("bad_args", "always needs decision allow")
             if (need.tool in NEVER_ALWAYS_TOOLS) return NeedsResult.Invalid("always_not_allowed", "always-allow is not available for ${need.tool}")
@@ -354,7 +372,7 @@ class NeedsClient(
      * [other]: question text -> free text. [skip]: skip the whole card (answers/other are then ignored).
      */
     fun prepareQuestion(need: QuestionNeed, answers: Map<String, List<String>>, other: Map<String, String> = emptyMap(), skip: Boolean = false): NeedsResult<Prepared> {
-        if (need.informational || need.tiers == null) return NeedsResult.Invalid("informational", "answered on the PC / phone gate")
+        if (need.informational || !need.decidable || need.tiers == null) return NeedsResult.Invalid("informational", "answered on the PC / phone gate")
         val multi = need.questions.filter { it.multiSelect }.map { it.question }.toSet()
         val ans: Map<String, Any?> = if (skip) emptyMap() else answers.filterValues { it.isNotEmpty() }
             .mapValues { (q, v) -> if (q in multi) v else v.first() }

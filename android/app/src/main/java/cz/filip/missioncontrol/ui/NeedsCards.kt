@@ -190,6 +190,6 @@ fun NeedInfoCard(n: Need) {
     McCard {
         Label("${n.kind.replaceFirstChar { it.uppercase() }} · ${cz.filip.missioncontrol.ui.toolShort(n.tool)}", Mc.Muted)
         Where(n)
-        Text("Answer this one on the PC.", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        Text(if (n.expired) "Expired: it can no longer be answered." else "Answer this one on the PC.", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }

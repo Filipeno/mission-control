@@ -67,6 +67,7 @@ class Stub:
         self.rules = [{"id": "ab12cd34", "tool": "Bash", "folder": "D:\\proj", "created_at": "2026-12-15T10:00:00Z",
                        "created_by": "main", "last_used_at": None, "use_count": 0}]
         self.override, self.delay, self.drop = {}, 0.0, False
+        self.badge_total = None            # round 6m: set to make hub_needs carry badge_total
         self.sse_frames = []                  # [(id, event, data dict)] sent to the next /api/events, then it closes
         self.token = TOKEN
         self.port = 0
@@ -136,9 +137,12 @@ class Stub:
 
     def handle(self, tool, body):
         if tool == "hub_needs":
-            return 200, {"seq": self.seq, "version": self.seq, "total": len(self.items), "truncated": False,
-                         "counts": {"approval": len(self.items)}, "items": copy.deepcopy(self.items),
-                         "sources": {"approvals": "ok"}}
+            out = {"seq": self.seq, "version": self.seq, "total": len(self.items), "truncated": False,
+                   "counts": {"approval": len(self.items)}, "items": copy.deepcopy(self.items),
+                   "sources": {"approvals": "ok"}}
+            if self.badge_total is not None:
+                out["badge_total"] = self.badge_total
+            return 200, out
         if tool in ("hub_approve", "hub_answer"):
             it = self.find(body.get("id"))
             if not it:
@@ -961,6 +965,55 @@ class DesktopGates(unittest.TestCase):
         self.assertIsNotNone(again.match("Bash", "d:\\proj"))
 
 
+class BadgeTotal(Base):
+    """Round 6m: badge_total + per-item decidable / expires_at / expired pass through the view."""
+
+    def test_badge_total_passes_through_and_falls_back_to_total(self):
+        v = self.hub.view()                                    # old daemon: no badge_total
+        self.assertEqual((v["total"], v["badge_total"]), (4, 4))
+        self.stub.badge_total = 2                              # only 2 still decidable
+        v = self.hub.view()
+        self.assertEqual((v["total"], v["badge_total"]), (4, 2))
+        self.stub.badge_total = "junk"                         # malformed: fall back, never crash
+        self.assertEqual(self.hub.view()["badge_total"], 4)
+        self.stub.badge_total = 0
+        self.assertEqual(self.hub.view()["badge_total"], 0)    # a real zero is kept
+
+    def test_decidable_expires_expired_pass_through(self):
+        self.stub.items = [
+            item_approval("a1", decidable=True, expires_at="2026-12-18T21:00:00Z", expired=False),
+            item_approval("a2", decidable=False, expires_at="2026-12-18T19:00:00Z", expired=True),
+            item_approval("a3"),                               # old daemon row: normalised here
+            item_approval("g1", informational=True, source="gate"),
+        ]
+        self.stub.badge_total = 1
+        v = self.hub.view()
+        by = {i["approval_id"]: i for i in v["items"]}
+        self.assertEqual((by["a1"]["decidable"], by["a1"]["expires_at"], by["a1"]["expired"]),
+                         (True, "2026-12-18T21:00:00Z", False))
+        self.assertIn("tiers", by["a1"])
+        self.assertEqual((by["a2"]["decidable"], by["a2"]["expired"]), (False, True))
+        self.assertNotIn("tiers", by["a2"])                    # expired: no answer offered
+        self.assertEqual((by["a3"]["decidable"], by["a3"]["expires_at"], by["a3"]["expired"]), (True, None, False))
+        self.assertFalse(by["g1"]["decidable"])
+        self.assertEqual(v["badge_total"], 1)
+
+    def test_expired_answer_is_409_and_never_relayed(self):
+        self.stub.items = [item_approval("a2", decidable=False, expired=True,
+                                         expires_at="2026-12-18T19:00:00Z")]
+        e = self.err(self.hub.decide, TH, "approval", "a2",
+                     {"decision": "allow", "expected_version": 1, "mutation_id": "x" * 12})
+        self.assertEqual((e.status, e.code, e.fields.get("expired")), (409, "already_decided", True))
+        self.assertEqual(self.relayed("hub_approve"), [])
+
+    def test_badge_total_survives_cache(self):
+        self.stub.badge_total = 2
+        self.hub.view()
+        self.stub.drop = True
+        v = self.make().view()                                 # fresh hub over the persisted cache
+        self.assertEqual(v["badge_total"], 2)
+
+
 @unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class Http(Base):
     def setUp(self):
@@ -985,7 +1038,7 @@ class Http(Base):
         return d
 
     def test_health_caps_and_auth(self):
-        self.assertEqual(self.c.get("/api/health").json(), {"ok": True, "service": "mc-pi", "caps": ["needs"]})
+        self.assertEqual(self.c.get("/api/health").json(), {"ok": True, "service": "mc-pi", "caps": ["needs", "plan"]})
         off = mcpi.AppState(dict(mcpi.DEFAULTS, PC_TOKEN="x"))
         self.assertEqual(TestClient(mcpi.make_app(off)).get("/api/health").json()["caps"], [])
         self.assertEqual(self.c.get("/api/needs").status_code, 401)

@@ -23,8 +23,8 @@ object NeedsLogic {
             val w = s.firstOrNull { wantedId.isNotBlank() && (it.id == wantedId || it.approvalId == wantedId) }
             if (w == null) s else listOf(w) + s.filter { it !== w }
         }
-        val approvals = items.filter { it is ApprovalNeed && !it.informational }
-        val questions = items.filter { it is QuestionNeed && !it.informational }
+        val approvals = items.filter { it is ApprovalNeed && !it.informational && it.decidable && !it.expired }
+        val questions = items.filter { it is QuestionNeed && !it.informational && it.decidable && !it.expired }
         val info = items.filter { it !in approvals && it !in questions }
         return listOf(
             Group(KIND_APPROVAL, "Approvals", order(approvals)),
@@ -46,8 +46,8 @@ object NeedsLogic {
 
     fun ageMinutes(ageS: Int): String = if (ageS < 60) "under 1 min" else if (ageS < 3600) "${ageS / 60} min" else "${ageS / 3600} h"
 
-    /** Badge on the Needs tab. */
-    fun total(s: NeedsSnapshot?): Int = s?.let { maxOf(it.total, it.items.size) } ?: 0
+    /** Desk part of the Needs badge: badge_total when the daemon sends it, else total (never below the list shown). */
+    fun total(s: NeedsSnapshot?): Int = s?.let { it.badgeTotal ?: maxOf(it.total, it.items.size) } ?: 0
 
     fun relTime(created: String?, nowSec: Long = System.currentTimeMillis() / 1000): String {
         if (created.isNullOrBlank()) return ""

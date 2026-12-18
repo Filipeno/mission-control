@@ -8,15 +8,19 @@ import androidx.compose.ui.unit.dp
 import cz.filip.missioncontrol.MainActivity
 import cz.filip.missioncontrol.Tabs
 
-/** Board = Docs | To-do. A doc waiting to open (notification, plan card) forces the Docs segment, because only Docs can open it. */
+/** Board = Docs | To-do | Plan. A doc waiting to open (notification, plan card) forces the Docs segment, because only Docs can open it. */
 @Composable
 fun BoardScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     val docWaiting = MainActivity.wantDoc.value.isNotBlank()
     val shown = if (docWaiting) Tabs.BOARD_DOCS else seg
     Column(modifier) {
-        SegmentBar(listOf("Docs", if (TodoCount.open > 0) "To-do · ${TodoCount.open}" else "To-do"), shown, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
+        SegmentBar(listOf("Docs", if (TodoCount.open > 0) "To-do · ${TodoCount.open}" else "To-do", "Plan"), shown, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
         val m = Modifier.weight(1f)
-        if (shown == Tabs.BOARD_DOCS) DocsScreen(onSettings, onLoggedOut, m) else TodoScreen(onSettings, onLoggedOut, m)
+        when (shown) {
+            Tabs.BOARD_PLAN -> PlanScreen(onSettings, onLoggedOut, m)
+            Tabs.BOARD_TODO -> TodoScreen(onSettings, onLoggedOut, m)
+            else -> DocsScreen(onSettings, onLoggedOut, m)
+        }
     }
 }
 
