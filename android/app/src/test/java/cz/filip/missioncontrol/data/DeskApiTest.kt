@@ -148,7 +148,14 @@ class DeskApiTest {
         assertNotNull(DeskChat.validate(req("codex", "", "D:\\projekty\\x"), d.engine("codex"), d.folderRoots))  // unavailable
         assertEquals("codex is not signed in",
             DeskChat.validate(req("codex", "", "D:\\projekty\\x"), d.engine("codex"), d.folderRoots))
-        assertNotNull(DeskChat.validate(req("claude", "sonnet", "D:\\projekty\\x", msg = "  "), d.engine("claude"), d.folderRoots))
+        // Round 6i: the first message is optional; an empty/blank one starts a ready chat.
+        assertNull(DeskChat.validate(req("claude", "sonnet", "D:\\projekty\\x", msg = ""), d.engine("claude"), d.folderRoots))
+        assertNull(DeskChat.validate(req("claude", "sonnet", "D:\\projekty\\x", msg = "  "), d.engine("claude"), d.folderRoots))
+        assertNull(DeskChat.validate(req("local", "qwen", "", msg = ""), d.engine("local"), d.folderRoots))
+        // A blank first message posts as "" exactly (mc-pi accepts "", refuses whitespace-only).
+        val blankReq = DeskChatRequest("claude", "sonnet", "D:\\projekty\\x", "", "  \n ", "").normalized()
+        assertEquals("", blankReq.firstMessage)
+        assertEquals("", JSONObject(DeskChat.body(blankReq, "mutation-1", 1L, "SIG").toString()).getString("first_message"))
         assertNotNull(DeskChat.validate(req("claude", "nope", "D:\\projekty\\x"), d.engine("claude"), d.folderRoots))
         assertNotNull(DeskChat.validate(req("claude", "sonnet", "D:\\projekty\\x", effort = "max"), d.engine("claude"), d.folderRoots))
         assertNotNull(DeskChat.validate(req("claude", "sonnet", "C:\\x"), d.engine("claude"), d.folderRoots))
@@ -436,5 +443,195 @@ class DeskApiTest {
         assertTrue(DeskParse.created(JSONObject("""{"id":"c9","auto":true}""")).auto)
         assertFalse(DeskParse.created(JSONObject("""{"id":"c9","auto":"true"}""")).auto)
         assertFalse(DeskParse.created(JSONObject("""{"id":"c9"}""")).auto)
+    }
+
+    @Test fun queueParsingValidAndMalformed() {
+        val st = DeskParse.queueState(JSONObject("""{"id":"c-1","state":"working","queue":[
+            {"qid":"q-1","text":"first\nline","origin":"phone","created_at":"2026-12-18T18:00:00Z"},
+            {"qid":"q-2","text":"second","origin":"web","created_at":"2026-12-18T18:01:00Z"},
+            {"qid":"q-1","text":"duplicate dropped"},{"text":"no qid dropped"},"junk",
+            {"qid":"q-3","text":42,"origin":7,"created_at":null}]}"""))!!
+        assertEquals("c-1", st.id); assertEquals("working", st.state)
+        assertEquals(listOf("q-1", "q-2", "q-3"), st.queue.map { it.qid })
+        assertEquals("first\nline", st.queue[0].text); assertEquals("phone", st.queue[0].origin)
+        assertEquals("2026-12-18T18:00:00Z", st.queue[0].createdAt)
+        assertEquals("", st.queue[2].text); assertEquals("", st.queue[2].origin); assertEquals("", st.queue[2].createdAt)
+        assertNull(st.queued); assertEquals("", st.qid)          // GET answer: no queued/qid
+        assertEquals("edited", st.queue[0].withText("edited").text)
+        assertEquals("q-1", st.queue[0].withText("edited").qid)
+        // Add answer: queued/qid parsed strictly ("true" is not a bool).
+        val added = DeskParse.queueState(JSONObject(
+            """{"id":"c-1","state":"working","queued":true,"qid":"q-9","queue":[]}"""))!!
+        assertEquals(true, added.queued); assertEquals("q-9", added.qid); assertTrue(added.queue.isEmpty())
+        assertEquals(false, DeskParse.queueState(JSONObject(
+            """{"id":"c-1","queued":false,"queue":[]}"""))!!.queued)
+        assertNull(DeskParse.queueState(JSONObject(
+            """{"id":"c-1","queued":"true","queue":[]}"""))!!.queued)
+        // Malformed: no queue array is null, never a confirmed empty queue.
+        assertNull(DeskParse.queueState(JSONObject("""{"id":"c-1","state":"idle"}""")))
+        assertNull(DeskParse.queueState(JSONObject("""{"id":"c-1","queue":"none"}""")))
+        assertNull(DeskParse.queueState(JSONObject("{}")))
+        // Long queued text is kept whole (the edit dialog saves it back; 64 KiB cap, not 2000).
+        val long = DeskParse.queueState(JSONObject().put("id", "c-1").put("queue", JSONArray().put(
+            JSONObject().put("qid", "q-1").put("text", "x".repeat(5000)))))!!
+        assertEquals(5000, long.queue[0].text.length)
+        // Hostile size: capped.
+        val many = JSONArray()
+        repeat(100) { i -> many.put(JSONObject().put("qid", "q$i").put("text", "t$i")) }
+        assertEquals(64, DeskParse.queueState(
+            JSONObject().put("id", "c-1").put("queue", many))!!.queue.size)
+    }
+
+    @Test fun commandsParsingAndSlashLogic() {
+        val cmds = DeskParse.commands(JSONObject("""{"commands":[
+            {"name":"think","args":"off|on|auto|deep","description":"Thinking depth","engines":["local"]},
+            {"name":"help","args":"","description":"List commands","engines":["local","claude"]},
+            {"name":"stop","description":"Interrupt","engines":"local"},
+            {"name":"think","args":"duplicate dropped"},{"args":"no name dropped"},"junk",
+            {"name":"model","args":42,"description":null,"engines":["claude",7,null,""]}]}"""))!!
+        assertEquals(listOf("think", "help", "stop", "model"), cmds.map { it.name })
+        assertEquals("off|on|auto|deep", cmds[0].args); assertEquals(listOf("local"), cmds[0].engines)
+        assertEquals("", cmds[2].args); assertEquals(emptyList<String>(), cmds[2].engines)   // wrong-typed engines
+        assertEquals("", cmds[3].args); assertEquals("", cmds[3].description)
+        assertEquals(listOf("claude"), cmds[3].engines)      // only real strings survive
+        assertNull(DeskParse.commands(JSONObject("{}")))
+        assertNull(DeskParse.commands(JSONObject("""{"commands":"none"}""")))
+        assertTrue(DeskParse.commands(JSONObject("""{"commands":[]}"""))!!.isEmpty())
+
+        // Slash menu: shows only while "/name" is being typed; filter is a case-insensitive prefix.
+        assertTrue(DeskCommands.shouldShow("/"))
+        assertTrue(DeskCommands.shouldShow("/th"))
+        assertFalse(DeskCommands.shouldShow(""))
+        assertFalse(DeskCommands.shouldShow("hi /th"))
+        assertFalse(DeskCommands.shouldShow("/think deep"))
+        assertFalse(DeskCommands.shouldShow("/think\n"))
+        assertEquals(listOf("think", "help", "stop", "model"), DeskCommands.filter(cmds, "/").map { it.name })
+        assertEquals(listOf("think"), DeskCommands.filter(cmds, "/th").map { it.name })
+        assertEquals(listOf("think"), DeskCommands.filter(cmds, "/TH").map { it.name })
+        assertTrue(DeskCommands.filter(cmds, "/zz").isEmpty())
+        assertTrue(DeskCommands.filter(cmds, "/think deep").isEmpty())
+        // Tap inserts "/name " with args, "/name" without.
+        assertEquals("/think ", DeskCommands.insertText(cmds[0]))
+        assertEquals("/help", DeskCommands.insertText(cmds[1]))
+        assertEquals("/api/desk/commands", DeskQueue.commandsPath(""))
+        assertEquals("/api/desk/commands?engine=local", DeskQueue.commandsPath("local"))
+        assertEquals("/api/desk/commands?engine=a%2Fb", DeskQueue.commandsPath("a/b"))
+    }
+
+    @Test fun queueSigningBodiesTiersAndClient() {
+        // Tiers mirror pi/tiers.py chat_queue_tier: add/edit/send_now M, move/remove 0, unknown H.
+        assertEquals("M", DeskQueue.tier("add")); assertEquals("M", DeskQueue.tier("edit"))
+        assertEquals("M", DeskQueue.tier("send_now"))
+        assertEquals("0", DeskQueue.tier("move")); assertEquals("0", DeskQueue.tier("remove"))
+        assertEquals("H", DeskQueue.tier("bogus"))
+        // Vectors: sha256 of the canonical JSON, computed with Python like the desk-chat vectors.
+        assertEquals(
+            "95a8cd017b46ba9fd7f05ba7999dfc90587937e5ada405fb46a3fe9069a7c397",
+            NeedsSigning.contentHash(DeskQueue.contentAdd("c-1", "hi there")),
+        )
+        assertEquals(
+            "desk-chat-queue-add|mid-12345678|1700000000|95a8cd017b46ba9fd7f05ba7999dfc90587937e5ada405fb46a3fe9069a7c397",
+            DeskQueue.signedTextAdd("mid-12345678", 1700000000, "c-1", "hi there"),
+        )
+        assertEquals(
+            "desk-chat-queue|mid-12345678|1700000000|257a58b21f687e93a16c55618f1c20d030b229165a89a15f99e3f90e676d8e32",
+            DeskQueue.signedTextAction("mid-12345678", 1700000000, "c-1", "q-1", "edit", "new text", null),
+        )
+        assertEquals(
+            "desk-chat-queue|mid-12345678|1700000000|f61fafb1c98b504078bc8ca91779fd1fb79ae6ebc70cf0ac511fa5279d1cb49d",
+            DeskQueue.signedTextAction("mid-12345678", 1700000000, "c-1", "q-1", "move", null, 0),
+        )
+        assertEquals(
+            "desk-chat-queue|mid-12345678|1700000000|877d4b505a26dda3d4c00f63af237df0feae4908eafd555418c6994c329270c2",
+            DeskQueue.signedTextAction("mid-12345678", 1700000000, "c-1", "q-1", "remove", null, null),
+        )
+        assertEquals(
+            "desk-chat-queue|mid-12345678|1700000000|674bd04a4e9e1d86572ff71952d4ac265cb43a6c5f6f88c23808f9a791bc6183",
+            DeskQueue.signedTextAction("mid-12345678", 1700000000, "c-1", "q-1", "send_now", null, null),
+        )
+        assertEquals("/api/desk/chats/c-1/queue", DeskQueue.queuePath("c-1"))
+        assertEquals("/api/desk/chats/c-1/queue/q-1", DeskQueue.actionPath("c-1", "q-1"))
+        assertEquals("/api/desk/chats/a%2Fb/queue/q%201", DeskQueue.actionPath("a/b", "q 1"))
+
+        val t = FakeDeskTransport()
+        var ids = 0
+        val c = DeskClient(t, { "mutation-${++ids}" }, { 1_700_000_000L })
+        val add = c.prepareQueueAdd(" c-1 ", " hi there ")
+        assertEquals("c-1", add.chatId); assertEquals("hi there", add.text)   // trimmed once, signed == posted
+        assertEquals(DeskQueue.signedTextAdd("mutation-1", 1_700_000_000L, "c-1", "hi there"), add.signedText)
+        val ab = JSONObject(add.body("SIG"))
+        assertEquals("hi there", ab.getString("text")); assertEquals("mutation-1", ab.getString("mutation_id"))
+        assertEquals(1_700_000_000L, ab.getLong("ts")); assertEquals("SIG", ab.getString("sig"))
+        assertEquals(4, ab.length())
+
+        t.script.add(RawReply(200, JSONObject(
+            """{"id":"c-1","state":"working","queued":true,"qid":"q-9","queue":[{"qid":"q-9","text":"hi there","origin":"phone","created_at":"2026-12-18T18:00:00Z"}]}""")))
+        val queued = c.sendQueueAdd(add, "SIG")
+        assertTrue(queued is DeskResult.Ok)
+        val qv = (queued as DeskResult.Ok).value
+        assertEquals(true, qv.queued); assertEquals("q-9", qv.qid); assertEquals(1, qv.queue.size)
+        assertEquals("POST", t.sent.last().first); assertEquals("/api/desk/chats/c-1/queue", t.sent.last().second)
+
+        // Action bodies carry text only for edit and to only for move, exactly as signed.
+        val edit = c.prepareQueueAction("c-1", "q-1", "edit", text = " new text ")
+        val eb = JSONObject(edit.body("SIG"))
+        assertEquals("edit", eb.getString("action")); assertEquals("new text", eb.getString("text"))
+        assertFalse(eb.has("to")); assertEquals(5, eb.length())
+        val move = c.prepareQueueAction("c-1", "q-1", "move", to = 0)
+        val mb = JSONObject(move.body(""))
+        assertEquals(0, mb.getInt("to")); assertFalse(mb.has("text")); assertEquals("", mb.getString("sig"))
+        assertEquals(5, mb.length())
+        val remove = c.prepareQueueAction("c-1", "q-1", "remove")
+        val rb = JSONObject(remove.body(""))
+        assertFalse(rb.has("text")); assertFalse(rb.has("to")); assertEquals(4, rb.length())
+
+        t.script.add(RawReply(200, JSONObject("""{"id":"c-1","state":"working","queue":[]}""")))
+        assertTrue(c.sendQueueAction(move, "") is DeskResult.Ok)
+        assertEquals("/api/desk/chats/c-1/queue/q-1", t.sent.last().second)
+        assertEquals("", JSONObject(t.sent.last().third!!).getString("sig"))   // tier 0 posts sig ""
+
+        // Queue list + commands reads.
+        t.script.add(RawReply(200, JSONObject("""{"id":"c-1","state":"idle","queue":[]}""")))
+        val list = c.fetchQueue("c-1")
+        assertTrue(list is DeskResult.Ok); assertEquals("idle", (list as DeskResult.Ok).value.state)
+        assertEquals(Triple("GET", "/api/desk/chats/c-1/queue", null), t.sent.last())
+        t.script.add(RawReply(200, JSONObject(
+            """{"commands":[{"name":"help","args":"","description":"List","engines":["local"]}]}""")))
+        val cmds = c.fetchCommands("local")
+        assertTrue(cmds is DeskResult.Ok); assertEquals("help", (cmds as DeskResult.Ok).value[0].name)
+        assertEquals(Triple("GET", "/api/desk/commands?engine=local", null), t.sent.last())
+
+        // An answer about another chat, or with no queue/commands array, is an error.
+        for (reply in listOf("""{"id":"c-2","queue":[]}""", """{"id":"c-1"}""", """{"id":"c-1","queue":"x"}""")) {
+            t.script.add(RawReply(200, JSONObject(reply)))
+            val r = c.fetchQueue("c-1")
+            assertTrue(r is DeskResult.Error)
+            assertEquals("relay_bad_response", (r as DeskResult.Error).code)
+        }
+        t.script.add(RawReply(200, JSONObject("{}")))
+        assertTrue(c.fetchCommands("") is DeskResult.Error)
+        // Refusals keep mc-pi's words; 404 not_configured and offline map like the other calls.
+        t.script.add(RawReply(400, JSONObject("""{"error":"bad_args","detail":"queue is full"}""")))
+        val refused = c.sendQueueAdd(add, "SIG")
+        assertTrue(refused is DeskResult.Error)
+        assertEquals("queue is full", (refused as DeskResult.Error).detail)
+        t.script.add(RawReply(404, JSONObject("""{"error":"not_configured"}""")))
+        assertTrue(c.fetchQueue("c-1") is DeskResult.NotConfigured)
+        t.script.add(IOException("down"))
+        assertTrue(c.fetchCommands("local") is DeskResult.Offline)
+
+        // Chat summaries: queue_count parses strictly, absent stays null, withAuto keeps it.
+        val rows = DeskParse.chats(JSONObject("""{"chats":[
+            {"id":"c-1","engine":"local","queue_count":3},
+            {"id":"c-2","engine":"local","queue_count":"3"},
+            {"id":"c-3","engine":"local","queue_count":2.5},
+            {"id":"c-4","engine":"local","queue_count":99},
+            {"id":"c-5","engine":"local"}]}"""))
+        assertEquals(3, rows.first { it.id == "c-1" }.queueCount)
+        assertNull(rows.first { it.id == "c-2" }.queueCount)
+        assertNull(rows.first { it.id == "c-3" }.queueCount)
+        assertNull(rows.first { it.id == "c-4" }.queueCount)
+        assertNull(rows.first { it.id == "c-5" }.queueCount)
+        assertEquals(3, rows.first { it.id == "c-1" }.withAuto(true).queueCount)
     }
 }

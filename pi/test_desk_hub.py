@@ -49,6 +49,18 @@ LOCAL_ENGINES = {"engines": [
                     "speed_notes": "steady", "good_for": "coding"}}]}],
     "folder_roots": []}
 LOAD_OK = {"ok": True, "state": "loading", "model": "qwen36", "loaded_id": "qwen", "token": TOKEN}
+QUEUE = {"id": "c-1", "state": "working", "token": TOKEN, "queue": [
+    {"qid": "q-1", "text": "first\nsecond " + TOKEN, "origin": "phone",
+     "created_at": "2026-12-18T18:00:00Z", "secret": "drop me"},
+    {"qid": "q-2", "text": "later", "origin": "web", "created_at": "2026-12-18T18:01:00+01:00"}]}
+COMMANDS = {"commands": [
+    {"name": "think", "args": "off|on|auto|deep", "description": "thinking " + TOKEN,
+     "engines": ["local", "bogus", "local"], "secret": "drop me"},
+    {"name": "help", "args": "", "description": "list commands", "engines": ["claude", "local"]},
+    {"name": "bad name!", "args": "", "description": "drop", "engines": []},
+    {"name": "think", "args": "dup", "description": "drop", "engines": []},
+    "junk"],
+    "extra": "drop me"}
 
 
 class Resp:
@@ -128,6 +140,23 @@ class Base(unittest.TestCase):
                                       ensure_ascii=False).encode("utf-8")).hexdigest()
         return {"model": model, "mutation_id": mid, "ts": ts,
                 "sig": (key or self.key).sign(f"desk-local-load|{mid}|{ts}|{h}")}
+
+    def signed_queue_add(self, chat_id="c-1", text="next please", key=None, mid=None, sig=True):
+        mid = mid or secrets.token_hex(8)
+        ts = int(time.time())
+        h = hashlib.sha256(json.dumps({"chat_id": chat_id, "text": text}, sort_keys=True,
+                                      separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        return {"text": text, "mutation_id": mid, "ts": ts,
+                "sig": (key or self.key).sign(f"desk-chat-queue-add|{mid}|{ts}|{h}") if sig else ""}
+
+    def signed_queue_action(self, chat_id="c-1", qid="q-1", action="edit", key=None, mid=None, sig=True, **k):
+        content = dict({"chat_id": chat_id, "qid": qid, "action": action}, **k)
+        mid = mid or secrets.token_hex(8)
+        ts = int(time.time())
+        h = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":"),
+                                      ensure_ascii=False).encode("utf-8")).hexdigest()
+        return dict({"action": action}, **k, mutation_id=mid, ts=ts,
+                    sig=(key or self.key).sign(f"desk-chat-queue|{mid}|{ts}|{h}") if sig else "")
 
     def err(self, fn, *a, **k):
         with self.assertRaises(NeedsError) as cm:
@@ -245,6 +274,15 @@ class Create(Base):
         self.assertEqual(self.verifies[0][1].get("tier"), "H")          # every-time fingerprint, never the window
         self.assertNotIn("fix the bug", json.dumps(self.logs))          # the first message is not logged
 
+    def test_empty_first_message_creates_an_idle_chat(self):
+        # Round 6i: the prompt is optional - "" is forwarded as-is (signed content too) and the
+        # daemon preloads/lands idle. Whitespace-only stays a 400 (validation table).
+        op = FakeOpener((201, dict(CHAT, state="idle", title="codex")))
+        status, chat = self.hub(op).create_chat(TH, self.signed(first_message=""))
+        self.assertEqual((status, chat["state"]), (201, "idle"))
+        self.assertEqual(op.calls[0]["body"]["first_message"], "")
+        self.assertEqual(self.verifies[0][1].get("tier"), "H")          # still a fingerprint every time
+
     def test_local_empty_folder_and_unc_and_posix(self):
         for k in ({"engine": "local", "folder": "", "model": "Qwen3.6-35B-A3B:q4", "effort": ""},
                   {"folder": "\\\\pc\\share\\proj"}, {"folder": "/home/filip/proj"}):
@@ -276,7 +314,7 @@ class Create(Base):
     def test_validation_table(self):
         cases = [
             {"engine": "chatgpt"}, {"engine": ""}, {"effort": "max"}, {"effort": "LOW"},
-            {"title": "x" * 121}, {"title": "a\nb"}, {"first_message": ""}, {"first_message": "   "},
+            {"title": "x" * 121}, {"title": "a\nb"}, {"first_message": "   "}, {"first_message": "\n\t"},
             {"first_message": "x" * (64 * 1024 + 1)}, {"first_message": "a\x00b"},
             {"model": "has space"}, {"model": "x" * 129}, {"folder": "relative\\path"}, {"folder": "D:proj"},
             {"folder": ""},                                            # empty folder only for local
@@ -404,6 +442,16 @@ class Chats(Base):
         self.assertEqual(out[1]["agent"], "codex")
         self.assertNotIn("context_pct", out[2])          # bool is not a percent
         self.assertNotIn("agent", out[3])
+
+    def test_list_queue_count_passthrough(self):
+        # Round 6i: a real count within the per-chat cap passes; junk/absent stay absent.
+        raw = {"chats": [dict(CHAT, id="c-1", queue_count=3), dict(CHAT, id="c-2", queue_count=0),
+                         dict(CHAT, id="c-3", queue_count="3"), dict(CHAT, id="c-4", queue_count=True),
+                         dict(CHAT, id="c-5", queue_count=21), dict(CHAT, id="c-6")]}
+        out = self.hub(FakeOpener((200, raw))).chats()["chats"]
+        self.assertEqual((out[0]["queue_count"], out[1]["queue_count"]), (3, 0))
+        for chat in out[2:]:
+            self.assertNotIn("queue_count", chat, chat["id"])
 
     def test_list_malformed_shapes(self):
         for raw in ({}, {"chats": {"x": 1}}, {"chats": None}):
@@ -618,6 +666,281 @@ class Load(Base):
         self.assertNotIn(TOKEN, json.dumps(out))
 
 
+class QueueCommands(Base):
+    def test_commands_sanitised_and_engine_validated(self):
+        op = FakeOpener((200, COMMANDS))
+        out = self.hub(op).commands("local")
+        self.assertEqual(out, {"commands": [
+            {"name": "think", "args": "off|on|auto|deep", "description": "thinking ***", "engines": ["local"]},
+            {"name": "help", "args": "", "description": "list commands", "engines": ["claude", "local"]}]})
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"]),
+                         ("GET", "http://127.0.0.1:17871/api/commands?engine=local"))
+        self.assertEqual(call["headers"]["authorization"], "Bearer " + TOKEN)
+        self.assertNotIn(TOKEN, json.dumps(out))
+        op = FakeOpener((200, {"commands": []}))
+        self.assertEqual(self.hub(op).commands(), {"commands": []})     # engine optional
+        self.assertEqual(op.calls[0]["url"], "http://127.0.0.1:17871/api/commands")
+        for bad in ("chatgpt", "local?x=1", 5, ["local"]):
+            op = FakeOpener((200, COMMANDS))
+            e = self.err(self.hub(op).commands, bad)
+            self.assertEqual((e.status, e.code), (400, "bad_args"), bad)
+            self.assertEqual(op.calls, [], bad)
+
+    def test_commands_malformed_daemon_shapes_do_not_crash_or_leak(self):
+        for raw in ({}, {"commands": {"x": 1}}, {"commands": None}):
+            self.assertEqual(self.hub(FakeOpener((200, raw))).commands("claude"), {"commands": []})
+        raw = {"commands": [{"name": "model", "args": 5, "description": ["x"], "engines": "local"},
+                            {"name": "x" * 41}, {"name": 5}]}
+        out = self.hub(FakeOpener((200, raw))).commands()
+        self.assertEqual(out, {"commands": [{"name": "model", "args": "", "description": "", "engines": []}]})
+
+    def test_queue_list_sanitised(self):
+        op = FakeOpener((200, QUEUE))
+        out = self.hub(op).queue_list("c-1")
+        self.assertEqual(out, {"id": "c-1", "state": "working", "queue": [
+            {"qid": "q-1", "text": "first\nsecond ***", "origin": "phone",
+             "created_at": "2026-12-18T18:00:00Z"},
+            {"qid": "q-2", "text": "later", "origin": "web", "created_at": "2026-12-18T18:01:00+01:00"}]})
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"]),
+                         ("GET", "http://127.0.0.1:17871/api/chats/c-1/queue"))
+        self.assertEqual(call["headers"]["authorization"], "Bearer " + TOKEN)
+        self.assertNotIn(TOKEN, json.dumps(out))
+
+    def test_queue_list_malformed_rows_dropped_bad_answer_502(self):
+        raw = {"id": "c-1", "state": "idle", "queue": [
+            {"qid": "q-1", "text": "ok", "origin": "hub", "created_at": "2026-12-18T18:00:00Z"},
+            {"qid": "q-1", "text": "duplicate", "origin": "phone", "created_at": "2026-12-18T18:00:00Z"},
+            {"qid": "bad id!", "text": "drop"}, {"qid": "..", "text": "drop"},
+            {"qid": "q-3", "text": 5}, "junk",
+            {"qid": "q-4", "text": "a\x01b\u202ec", "origin": "evil " + TOKEN, "created_at": "yesterday"}]}
+        out = self.hub(FakeOpener((200, raw))).queue_list("c-1")
+        self.assertEqual([q["qid"] for q in out["queue"]], ["q-1", "q-4"])
+        self.assertEqual(out["queue"][1], {"qid": "q-4", "text": "abc", "origin": "", "created_at": ""})
+        self.assertNotIn(TOKEN, json.dumps(out))
+        for bad in ({"id": "c-2", "queue": []}, {"id": "c-1", "queue": {"x": 1}}, {"queue": []}, {}):
+            e = self.err(self.hub(FakeOpener((200, bad))).queue_list, "c-1")
+            self.assertEqual((e.status, e.code), (502, "relay_bad_response"), bad)
+        for chat_id in ("bad id!", "..", "a/../b", ""):
+            op = FakeOpener((200, QUEUE))
+            self.assertEqual(self.err(self.hub(op).queue_list, chat_id).status, 400, chat_id)
+            self.assertEqual(op.calls, [], chat_id)
+
+    def test_queue_add_queued_forwards_only_text_tier_m(self):
+        op = FakeOpener((200, dict(QUEUE, queued=True, qid="q-2")))
+        d = self.signed_queue_add()
+        status, result = self.hub(op).queue_add(TH, "c-1", d)
+        self.assertEqual((status, result["queued"], result["qid"]), (200, True, "q-2"))
+        self.assertEqual([q["qid"] for q in result["queue"]], ["q-1", "q-2"])
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"]),
+                         ("POST", "http://127.0.0.1:17871/api/chats/c-1/queue"))
+        self.assertEqual(call["body"], {"text": "next please"})         # exactly {text}, no mutation_id
+        args, kwargs = self.verifies[0]
+        h = hashlib.sha256(b'{"chat_id":"c-1","text":"next please"}').hexdigest()
+        self.assertEqual(args[1], f"desk-chat-queue-add|{d['mutation_id']}|{d['ts']}|{h}")
+        self.assertEqual(kwargs.get("tier"), "M")                       # like a message into a session
+        self.assertNotIn("next please", json.dumps(self.logs))          # the text is not logged
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_queue_add_sent_immediately_and_max_text(self):
+        op = FakeOpener((200, {"id": "c-1", "state": "working", "queued": False, "queue": []}))
+        status, result = self.hub(op).queue_add(TH, "c-1", self.signed_queue_add(text="/stop"))
+        self.assertEqual((status, result["queued"], result["queue"]), (200, False, []))
+        self.assertNotIn("qid", result)
+        op = FakeOpener((200, {"id": "c-1", "state": "working", "queued": True, "qid": "q-9", "queue": []}))
+        self.assertEqual(self.hub(op).queue_add(TH, "c-1",
+                                                self.signed_queue_add(text="x" * (64 * 1024)))[0], 200)
+
+    def test_queue_add_denied_and_validation_table(self):
+        op = FakeOpener((200, dict(QUEUE, queued=True, qid="q-2")))
+        hub = self.hub(op)
+        e = self.err(hub.queue_add, TH, "c-1", self.signed_queue_add(sig=False))
+        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "M"))
+        d = self.signed_queue_add()
+        d["text"] = "tampered after signing"
+        self.assertEqual(self.err(hub.queue_add, TH, "c-1", d).code, "fingerprint")
+        d = self.signed_queue_add(chat_id="c-2")                        # signed for another chat
+        self.assertEqual(self.err(hub.queue_add, TH, "c-1", d).code, "fingerprint")
+        self.assertEqual(op.calls, [])
+        cases = [("c-1", dict(self.signed_queue_add(), extra=True)),
+                 ("c-1", self.signed_queue_add(text="")), ("c-1", self.signed_queue_add(text="   ")),
+                 ("c-1", self.signed_queue_add(text="x" * (64 * 1024 + 1))),
+                 ("c-1", self.signed_queue_add(text="a\x00b")),
+                 ("c-1", dict(self.signed_queue_add(), text=None)),
+                 ("c-1", dict(self.signed_queue_add(), mutation_id="short")),
+                 ("c-1", dict(self.signed_queue_add(), ts="now")),
+                 ("bad id!", self.signed_queue_add()), ("..", self.signed_queue_add()),
+                 ("c-1", "not-a-dict")]
+        for chat_id, d in cases:
+            op = FakeOpener((200, dict(QUEUE, queued=True, qid="q-2")))
+            e = self.err(self.hub(op).queue_add, TH, chat_id, d)
+            self.assertEqual((e.status, e.code), (400, "bad_args"), (chat_id, str(d)[:80]))
+            self.assertEqual(op.calls, [], (chat_id, str(d)[:80]))
+
+    def test_queue_add_replay_dedupe_and_mutation_reuse(self):
+        op = FakeOpener((200, dict(QUEUE, queued=True, qid="q-2")))
+        hub = self.hub(op)
+        d = self.signed_queue_add()
+        self.assertEqual(hub.queue_add(TH, "c-1", d)[1]["qid"], "q-2")
+        again = hub.queue_add(TH, "c-1", d)                             # lost response: same body replays
+        self.assertEqual((again[0], again[1].get("deduped")), (200, True))
+        self.assertEqual(len(op.calls), 1)                              # not queued twice, sig not rechecked
+        other = self.signed_queue_add(text="different", mid=d["mutation_id"])
+        e = self.err(hub.queue_add, TH, "c-1", other)
+        self.assertEqual((e.status, e.code), (409, "mutation_id_reused"))
+        # the same mutation_id cannot cross over to an action either (one shared cache)
+        act = self.signed_queue_action(action="remove", mid=d["mutation_id"], sig=False)
+        self.assertEqual(self.err(hub.queue_action, TH, "c-1", "q-1", act).status, 409)
+        self.assertEqual(len(op.calls), 1)
+
+    def test_queue_add_malformed_daemon_answer_502_and_signature_released(self):
+        for echo in ({"id": "c-2", "queued": True, "qid": "q-2", "queue": []},
+                     {"id": "c-1", "queued": "yes", "qid": "q-2", "queue": []},
+                     {"id": "c-1", "queued": True, "queue": []},        # queued without a qid
+                     {"id": "c-1", "queued": True, "qid": "bad id!", "queue": []},
+                     {"id": "c-1", "queued": True, "qid": "q-2", "queue": "nope"}, {}):
+            op = FakeOpener((200, echo), (200, dict(QUEUE, queued=True, qid="q-2")))
+            hub = self.hub(op)
+            d = self.signed_queue_add()
+            self.assertEqual(self.err(hub.queue_add, TH, "c-1", d).status, 502, echo)
+            self.assertEqual(hub.queue_add(TH, "c-1", d)[1]["qid"], "q-2", echo)   # retry, same sig
+        op = FakeOpener((409, {"error": "queue_full", "detail": "nope " + TOKEN}))
+        hub = self.hub(op)
+        d = self.signed_queue_add()
+        e = self.err(hub.queue_add, TH, "c-1", d)
+        self.assertEqual((e.status, e.code), (409, "queue_full"))
+        self.assertNotIn(TOKEN, e.detail)
+        self.assertEqual(self.err(hub.queue_add, TH, "c-1", d).status, 403)   # daemon decided: re-sign
+
+    def test_queue_action_edit_and_send_now_tier_m(self):
+        # edit reply, send_now queue read-back, send_now reply.
+        op = FakeOpener((200, QUEUE), (200, QUEUE),
+                        (200, {"id": "c-1", "state": "working", "queue": []}))
+        hub = self.hub(op)
+        d = self.signed_queue_action(action="edit", text="edited\ntext")
+        status, result = hub.queue_action(TH, "c-1", "q-1", d)
+        self.assertEqual((status, [q["qid"] for q in result["queue"]]), (200, ["q-1", "q-2"]))
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"]),
+                         ("POST", "http://127.0.0.1:17871/api/chats/c-1/queue/q-1"))
+        self.assertEqual(call["body"], {"action": "edit", "text": "edited\ntext"})
+        args, kwargs = self.verifies[0]
+        h = hashlib.sha256(json.dumps({"action": "edit", "chat_id": "c-1", "qid": "q-1",
+                                       "text": "edited\ntext"}, sort_keys=True,
+                                      separators=(",", ":")).encode()).hexdigest()
+        self.assertEqual(args[1], f"desk-chat-queue|{d['mutation_id']}|{d['ts']}|{h}")
+        self.assertEqual(kwargs.get("tier"), "M")
+        self.assertNotIn("edited", json.dumps(self.logs))
+        e = self.err(hub.queue_action, TH, "c-1", "q-1",
+                     self.signed_queue_action(action="send_now", sig=False))
+        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "M"))
+        # send_now first reads the queue back (tier-H slash check), then forwards.
+        status, result = hub.queue_action(TH, "c-1", "q-1", self.signed_queue_action(action="send_now"))
+        self.assertEqual((status, result["queue"]), (200, []))
+        self.assertEqual((op.calls[1]["method"], op.calls[2]["body"]),
+                         ("GET", {"action": "send_now"}))
+
+    def test_queue_action_move_and_remove_need_no_fingerprint(self):
+        op = FakeOpener((200, QUEUE), (200, QUEUE))
+        hub = self.hub(op)
+        status, _ = hub.queue_action(TH, "c-1", "q-2",
+                                     self.signed_queue_action(qid="q-2", action="move", to=0, sig=False))
+        self.assertEqual(status, 200)
+        self.assertEqual(op.calls[0]["url"], "http://127.0.0.1:17871/api/chats/c-1/queue/q-2")
+        self.assertEqual(op.calls[0]["body"], {"action": "move", "to": 0})
+        self.assertEqual(self.verifies[0][1].get("tier"), "0")
+        status, _ = hub.queue_action(TH, "c-1", "q-1",
+                                     self.signed_queue_action(action="remove", sig=False))
+        self.assertEqual(status, 200)
+        self.assertEqual(op.calls[1]["body"], {"action": "remove"})
+        # A signature sent anyway must still be valid (tier 0 rule): a bogus one is refused.
+        d = dict(self.signed_queue_action(action="remove", sig=False), sig="AAAA")
+        self.assertEqual(self.err(self.hub(FakeOpener()).queue_action, TH, "c-1", "q-1", d).status, 403)
+
+    def test_queue_action_validation_table(self):
+        cases = [("c-1", "q-1", self.signed_queue_action(action="delete")),
+                 ("c-1", "q-1", dict(self.signed_queue_action(), extra=True)),
+                 ("c-1", "q-1", self.signed_queue_action(action="edit")),            # edit without text
+                 ("c-1", "q-1", self.signed_queue_action(action="edit", text="")),
+                 ("c-1", "q-1", self.signed_queue_action(action="edit", text="x" * (64 * 1024 + 1))),
+                 ("c-1", "q-1", self.signed_queue_action(action="edit", text="ok", to=0)),
+                 ("c-1", "q-1", self.signed_queue_action(action="move")),            # move without to
+                 ("c-1", "q-1", self.signed_queue_action(action="move", to=-1)),
+                 ("c-1", "q-1", self.signed_queue_action(action="move", to=20)),
+                 ("c-1", "q-1", self.signed_queue_action(action="move", to=True)),
+                 ("c-1", "q-1", self.signed_queue_action(action="move", to="0")),
+                 ("c-1", "q-1", self.signed_queue_action(action="move", to=0, text="no")),
+                 ("c-1", "q-1", self.signed_queue_action(action="remove", text="no")),
+                 ("c-1", "q-1", self.signed_queue_action(action="send_now", to=0)),
+                 ("c-1", "q-1", dict(self.signed_queue_action(), mutation_id="short")),
+                 ("c-1", "bad id!", self.signed_queue_action()),
+                 ("c-1", "..", self.signed_queue_action()),
+                 ("bad id!", "q-1", self.signed_queue_action()),
+                 ("c-1", "q-1", "not-a-dict")]
+        for chat_id, qid, d in cases:
+            op = FakeOpener((200, QUEUE))
+            e = self.err(self.hub(op).queue_action, TH, chat_id, qid, d)
+            self.assertEqual((e.status, e.code), (400, "bad_args"), (chat_id, qid, str(d)[:80]))
+            self.assertEqual(op.calls, [], (chat_id, qid, str(d)[:80]))
+        # signed for another qid / tampered action: fingerprint, daemon not called
+        op = FakeOpener((200, QUEUE))
+        hub = self.hub(op)
+        d = self.signed_queue_action(qid="q-2", action="send_now")
+        self.assertEqual(self.err(hub.queue_action, TH, "c-1", "q-1", d).code, "fingerprint")
+        d = self.signed_queue_action(action="edit", text="ok")
+        d["text"] = "tampered"
+        self.assertEqual(self.err(hub.queue_action, TH, "c-1", "q-1", d).code, "fingerprint")
+        self.assertEqual(op.calls, [])
+
+    def test_queue_action_replay_and_malformed_daemon_answer(self):
+        op = FakeOpener((200, QUEUE))
+        hub = self.hub(op)
+        d = self.signed_queue_action(action="edit", text="edited")
+        self.assertEqual(hub.queue_action(TH, "c-1", "q-1", d)[0], 200)
+        again = hub.queue_action(TH, "c-1", "q-1", d)                  # lost response: replays
+        self.assertEqual((again[0], again[1].get("deduped")), (200, True))
+        self.assertEqual(len(op.calls), 1)
+        for echo in ({"id": "c-2", "queue": []}, {"id": "c-1", "queue": None}, {}):
+            op = FakeOpener((200, echo), (200, QUEUE))
+            hub = self.hub(op)
+            d = self.signed_queue_action(action="edit", text="edited")
+            self.assertEqual(self.err(hub.queue_action, TH, "c-1", "q-1", d).status, 502, echo)
+            self.assertEqual(hub.queue_action(TH, "c-1", "q-1", d)[0], 200, echo)   # retry, same sig
+
+
+    def test_queue_tier_h_slash_refused_add_edit_send_now(self):
+        # Devil 6i blocker: tier-M message text must not arm AUTO / load a model / create a chat
+        # through daemon slash handling (the Pi forwards with the main token).
+        blocked = ["/auto on", "/AUTO YES", "  /auto true do it", "/auto\ton", "/model qwen36",
+                   "/Model opus rest", "/clear", "/clear please"]
+        for text in blocked:
+            op = FakeOpener((200, dict(QUEUE, queued=True, qid="q-2")))
+            e = self.err(self.hub(op).queue_add, TH, "c-1", self.signed_queue_add(text=text))
+            self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "tier_h_command", "H"), text)
+            self.assertEqual(op.calls, [], text)          # daemon never called, sig not consumed
+            op = FakeOpener((200, QUEUE))
+            e = self.err(self.hub(op).queue_action, TH, "c-1", "q-1",
+                         self.signed_queue_action(action="edit", text=text))
+            self.assertEqual((e.status, e.code), (403, "tier_h_command"), text)
+            self.assertEqual(op.calls, [], text)
+        # Disarm / read-only / ordinary slash text stays allowed at tier M.
+        for text in ("/auto off", "/auto", "/model", "/stop", "/think deep", "please /auto on",
+                     "/usr/bin/tool"):
+            op = FakeOpener((200, {"id": "c-1", "state": "working", "queued": False, "queue": []}))
+            status, _ = self.hub(op).queue_add(TH, "c-1", self.signed_queue_add(text=text))
+            self.assertEqual(status, 200, text)
+        # send_now of a web-queued tier-H command is refused after the queue read-back.
+        evil = {"id": "c-1", "state": "working", "queue": [
+            {"qid": "q-1", "text": "/auto on", "origin": "web", "created_at": "2026-12-18T18:00:00Z"}]}
+        op = FakeOpener((200, evil), (200, {"id": "c-1", "state": "working", "queue": []}))
+        e = self.err(self.hub(op).queue_action, TH, "c-1", "q-1",
+                     self.signed_queue_action(action="send_now"))
+        self.assertEqual((e.status, e.code), (403, "tier_h_command"))
+        self.assertEqual([c["method"] for c in op.calls], ["GET"])   # send_now never forwarded
+
+
 class Adversarial(Base):
     """Reviewer probes: malformed unicode / huge ints / token reassembly / device paths must be clean errors."""
 
@@ -704,6 +1027,14 @@ class Tiers(unittest.TestCase):
     def test_local_load_is_h(self):
         self.assertEqual(tiers.local_load_tier(), "H")
 
+    def test_chat_queue_tiers(self):
+        for action in ("add", "edit", "send_now"):
+            self.assertEqual(tiers.chat_queue_tier(action), "M", action)   # text into a chat: like a message
+        for action in ("move", "remove"):
+            self.assertEqual(tiers.chat_queue_tier(action), "0", action)   # no new content
+        for bad in ("delete", "", None, 1):
+            self.assertEqual(tiers.chat_queue_tier(bad), "H", bad)         # malformed never slips in lower
+
     def test_chat_auto_on_is_h_off_is_0(self):
         self.assertEqual(tiers.chat_auto_tier(True), "H")               # one fingerprint arms the chat
         self.assertEqual(tiers.chat_auto_tier(False), "0")              # disarming never waits
@@ -782,6 +1113,39 @@ class Http(Base):
         client = TestClient(mcpi.make_app(off))
         for r in (client.post("/api/desk/local/load", headers=h2, json={}),
                   client.get("/api/desk/local/load", headers=h2)):
+            self.assertEqual((r.status_code, r.json()["error"]), (404, "not_configured"))
+
+    def test_commands_and_queue_routes_auth_and_not_configured(self):
+        self.state.desk.opener = FakeOpener(
+            (200, COMMANDS), (200, QUEUE),
+            (200, dict(QUEUE, queued=True, qid="q-2")), (200, QUEUE))
+        self.assertEqual(self.c.get("/api/desk/commands").status_code, 401)
+        self.assertEqual(self.c.get("/api/desk/chats/c-1/queue").status_code, 401)
+        self.assertEqual(self.c.post("/api/desk/chats/c-1/queue", json={}).status_code, 401)
+        self.assertEqual(self.c.post("/api/desk/chats/c-1/queue/q-1", json={}).status_code, 401)
+        r = self.c.get("/api/desk/commands?engine=local", headers=self.h)
+        self.assertEqual((r.status_code, r.json()["commands"][0]["name"]), (200, "think"))
+        r = self.c.get("/api/desk/chats/c-1/queue", headers=self.h)
+        self.assertEqual((r.status_code, r.json()["queue"][0]["qid"]), (200, "q-1"))
+        # An add without a fingerprint is refused at the Pi; the daemon queue is not called for it.
+        r = self.c.post("/api/desk/chats/c-1/queue", headers=self.h,
+                        json=self.signed_queue_add(sig=False))
+        self.assertEqual((r.status_code, r.json()["error"], r.json()["tier"]), (403, "fingerprint", "M"))
+        r = self.c.post("/api/desk/chats/c-1/queue", headers=self.h, json=self.signed_queue_add())
+        self.assertEqual((r.status_code, r.json()["queued"], r.json()["qid"]), (200, True, "q-2"))
+        # Remove needs no fingerprint.
+        r = self.c.post("/api/desk/chats/c-1/queue/q-1", headers=self.h,
+                        json=self.signed_queue_action(action="remove", sig=False))
+        self.assertEqual((r.status_code, r.json()["id"]), (200, "c-1"))
+        self.assertNotIn(TOKEN, r.text)
+        off = mcpi.AppState(dict(mcpi.DEFAULTS, PC_TOKEN="pc-test"))
+        t2 = off.add_token("x")
+        h2 = {"Authorization": "Bearer " + t2}
+        client = TestClient(mcpi.make_app(off))
+        for r in (client.get("/api/desk/commands", headers=h2),
+                  client.get("/api/desk/chats/c-1/queue", headers=h2),
+                  client.post("/api/desk/chats/c-1/queue", headers=h2, json={}),
+                  client.post("/api/desk/chats/c-1/queue/q-1", headers=h2, json={})):
             self.assertEqual((r.status_code, r.json()["error"]), (404, "not_configured"))
 
 

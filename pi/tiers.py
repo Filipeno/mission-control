@@ -18,7 +18,9 @@ Unchanged (not approval answers): change auto-approve (H), a new session
 model (H), key registration (H), and messages typed into a session (M).
 Per-chat AUTO mode (desk_hub.py): arming it is H (one fingerprint, then the
 chat auto-allows its approvals overnight), disarming it is "0" (stopping a
-chat must never wait on a fingerprint).
+chat must never wait on a fingerprint). Queued messages (desk_hub.py):
+adding/editing/send-now is M, like a message typed into a session (it is
+one, just deferred); move/remove is "0" (no new content reaches the chat).
 The destructive-pattern classifier below is retained as risk_tier so an
 always-allow rule still never auto-allows a destructive command; it no
 longer raises an approval answer's fingerprint tier.
@@ -186,3 +188,16 @@ def chat_auto_tier(auto) -> str:
     must never wait on a fingerprint. Anything that is not exactly False is treated as ON (H), so a
     malformed value can never slip through at tier 0; desk_hub refuses non-booleans before this anyway."""
     return "0" if auto is False else "H"
+
+
+def chat_queue_tier(action) -> str:
+    """A queued-message op from the phone (desk_hub.py): add/edit/send_now put text into the chat (now or
+    later), so they are M like a message typed into a session - the 5-minute window key is enough, the app
+    bearer alone is not. move/remove only reorder or drop already-queued text: "0", never waiting on a
+    fingerprint. Anything unknown is H, so a malformed action can never slip through at a lower tier;
+    desk_hub refuses unknown actions before this anyway."""
+    if action in ("add", "edit", "send_now"):
+        return "M"
+    if action in ("move", "remove"):
+        return "0"
+    return "H"

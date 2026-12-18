@@ -83,7 +83,8 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(chat.title.ifBlank { chat.engine.ifBlank { chat.id } }, color = Mc.Text, fontSize = 15.sp,
                             fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val sub = listOf(chat.engine, chat.model, chat.state, chat.folder)
+                        val sub = listOf(chat.engine, chat.model, chat.state,
+                            chat.queueCount?.takeIf { it > 0 }?.let { "queued $it" } ?: "", chat.folder)
                             .filter { it.isNotBlank() }.joinToString(" · ")
                         if (sub.isNotBlank()) Text(sub, color = Mc.Muted, fontSize = 12.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)

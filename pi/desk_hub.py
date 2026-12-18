@@ -2,7 +2,7 @@
 
 mc-pi holds mc-desk's MAIN token (MCDESK_URL / MCDESK_TOKEN in mc-pi.env, the same pair needs_hub.py uses).
 The Android app never sees it: it talks to mc-pi with its own app bearer token, and mc-pi forwards exactly
-six calls to the daemon, with only the validated fields and no app headers:
+these calls to the daemon, with only the validated fields and no app headers:
 
   GET  /api/desk/engines          -> daemon GET  /api/engines          (read; app bearer only, like GET /api/needs)
   GET  /api/desk/chats            -> daemon GET  /api/chats            (read; chat summaries, sanitised, incl. auto)
@@ -10,6 +10,11 @@ six calls to the daemon, with only the validated fields and no app headers:
   POST /api/desk/chats/{id}/auto  -> daemon POST /api/chats/{id}/auto  (AUTO on: tier H; off: tier 0)
   POST /api/desk/local/load       -> daemon POST /api/local/load       (tier H: a fingerprint every time)
   GET  /api/desk/local/load       -> daemon GET  /api/local/load       (read; app bearer only)
+  GET  /api/desk/commands         -> daemon GET  /api/commands         (read; slash-command registry, sanitised)
+  GET  /api/desk/chats/{id}/queue -> daemon GET  /api/chats/{id}/queue (read; queued messages, sanitised)
+  POST /api/desk/chats/{id}/queue -> daemon POST /api/chats/{id}/queue (send-or-queue; tier M, like a message)
+  POST /api/desk/chats/{id}/queue/{qid}
+                                  -> daemon POST .../queue/{qid}       (edit/send_now tier M; move/remove tier 0)
 
 POST body: {engine, model, folder, title, first_message, effort, auto, mutation_id, ts, sig}; unknown fields
 are refused. `auto` (per-chat AUTO mode: the chat auto-allows its tool approvals and answers its own
@@ -42,6 +47,26 @@ Before forwarding, the Pi fetches the daemon's engines and validates the model a
 it received; it then forwards exactly {model}. The load is async on the daemon (202 loading|loaded); the app
 polls GET /api/desk/local/load. The same 10-minute mutation replay cache as chats applies (separate cache).
 
+Queued messages and the slash-command registry ride the same relay. The two reads are app-bearer only,
+sanitised like engines/chats (queue items keep only qid/text/origin/created_at, text capped and redacted
+with newlines kept; commands keep only name/args/description/engines). Queue mutations are signed like the
+AUTO toggle, {text|action,text?,to?, mutation_id, ts, sig} over
+"desk-chat-queue-add|<mutation_id>|<ts>|<content_hash({chat_id, text})>" for an add and
+"desk-chat-queue|<mutation_id>|<ts>|<content_hash({chat_id, qid, action, text?, to?})>" for an action
+(tiers.chat_queue_tier: add/edit/send_now are M - text entering a chat, like a session message;
+move/remove are "0"). Exactly {text} / {action, text?, to?} is forwarded (no mutation_id: the daemon's
+queue bodies have no such field); the 10-minute mutation replay cache is Pi-side only (one cache for both
+queue mutations). The daemon must echo the same chat id and a well-shaped queue (and, for an add, a boolean
+queued plus a qid when queued) - anything else is a 502 relay_bad_response and the signature is released.
+A chat may also be created with an empty first_message (the sheet's prompt is optional; the daemon
+preloads and lands idle) - "" is the only relaxation, whitespace-only is still refused.
+Tier boundary: queue add/edit/send_now are tier M, but the daemon executes slash commands in message
+text with the Pi's main token, so text that would arm AUTO (/auto on), load/switch a model
+(/model <id>) or create a chat (/clear, inheriting AUTO) is refused here with tier_h_command - those
+keep their tier-H fingerprint routes (AUTO toggle, model load sheet, new-chat sheet). /auto off,
+/auto and /model with no arg stay allowed (disarm / read-only). Chat creation itself is tier H, so a
+slash first_message there already rode the fingerprint.
+
 Claude sessions already have their list / send (GET /api/sessions, POST /api/sessions/{sid}/message via the
 PC helper); this relay adds engine discovery, chat creation, the mc-desk chat list (summaries only, so the
 phone can show each chat's AUTO state) and the AUTO toggle against mc-desk. Contract: docs/desk-chats.md.
@@ -72,6 +97,12 @@ CONTENT_FIELDS = ("engine", "model", "folder", "title", "first_message", "effort
 BODY_FIELDS = frozenset(CONTENT_FIELDS + ("auto", "mutation_id", "ts", "sig"))
 LOAD_FIELDS = frozenset(("model", "mutation_id", "ts", "sig"))
 AUTO_FIELDS = frozenset(("auto", "mutation_id", "ts", "sig"))
+QUEUE_ADD_FIELDS = frozenset(("text", "mutation_id", "ts", "sig"))
+QUEUE_ACTION_FIELDS = frozenset(("action", "text", "to", "mutation_id", "ts", "sig"))
+QUEUE_ACTIONS = ("edit", "remove", "move", "send_now")
+MAX_QUEUE = 20                      # queued messages per chat (the daemon's cap); `to` is 0-based into it
+QUEUE_ORIGINS = ("web", "phone", "hub", "")
+MAX_COMMANDS = 64                   # slash commands per registry answer; the daemon's order is kept
 MAX_CHATS = 100                     # chat summaries per list answer; the daemon's order is kept
 # A chat id the phone may toggle: the needs_hub id shape. ".." is refused separately (path games).
 CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
@@ -121,6 +152,8 @@ class DeskHub:
         self._load_muts = {}
         self._auto_lock = threading.Lock()     # AUTO toggles likewise, in their own cache
         self._auto_muts = {}
+        self._queue_lock = threading.Lock()    # queue add/action likewise, sharing one cache (a mutation_id
+        self._queue_muts = {}                  # used for an add can never replay as an action, or vice versa)
 
     @property
     def configured(self) -> bool:
@@ -186,6 +219,14 @@ class DeskHub:
         # Strip, then redact, then cap: stripping first or "tok\x01en" reassembles past the redaction,
         # and capping before redacting would leak the token fragment that straddles the cap boundary.
         return self._redact(_strip(v))[:cap]
+
+    def _clean_text(self, v, cap: int) -> str:
+        """_clean for message text: tabs/newlines survive (a queued message is multiline), every other
+        control/bidi character is dropped, then redacted, then capped - same order as _clean."""
+        if not isinstance(v, str):
+            return ""
+        kept = "".join(c for c in v if c in "\t\n\r" or not _bad_char(c))
+        return self._redact(kept)[:cap]
 
     def _clean_bench(self, v):
         """A model's bench object, or None: tests (<=20, name+result required) / speed_notes / good_for,
@@ -298,6 +339,11 @@ class DeskHub:
         agent = self._clean(raw.get("agent"), 60) or self._clean(raw.get("engine"), 60)
         if agent:
             chat["agent"] = agent
+        # Round 6i: queued-message count (a real int within the daemon's per-chat cap, bool is not one).
+        # Absent on an old daemon: the key stays absent, never invented.
+        qcount = raw.get("queue_count")
+        if isinstance(qcount, int) and not isinstance(qcount, bool) and 0 <= qcount <= MAX_QUEUE:
+            chat["queue_count"] = qcount
         return chat
 
     def chats(self) -> dict:
@@ -339,9 +385,12 @@ class DeskHub:
             raise NeedsError(400, "bad_args", "effort must be one of " + ", ".join(e for e in EFFORTS if e) + " or empty")
         if len(c["title"]) > MAX_TITLE or _control(c["title"]):
             raise NeedsError(400, "bad_args", f"title must be at most {MAX_TITLE} characters, no control characters")
-        if _control(c["first_message"], allowed="\t\n\r") or not c["first_message"].strip() \
+        # "" is allowed (round 6i: the prompt is optional, the daemon preloads and lands idle); a
+        # whitespace-only message is still refused - empty means empty, not blank.
+        if _control(c["first_message"], allowed="\t\n\r") \
+                or (c["first_message"] and not c["first_message"].strip()) \
                 or len(c["first_message"].encode("utf-8")) > MAX_FIRST_MESSAGE:
-            raise NeedsError(400, "bad_args", "first_message must be 1 byte to 64 KiB of UTF-8 text")
+            raise NeedsError(400, "bad_args", "first_message must be empty or up to 64 KiB of UTF-8 text")
         if not DeskHub._model_ok(c["model"]):
             raise NeedsError(400, "bad_args", f"model must be at most {MAX_MODEL} characters, no spaces")
         folder = c["folder"]
@@ -540,3 +589,227 @@ class DeskHub:
         """GET /api/desk/local/load -> sanitized {state, model, loaded_id, error?} (read, app bearer only)."""
         _, out = self._call("GET", "/api/local/load", None, ENGINES_TIMEOUT)
         return self._clean_load(out, LOAD_STATES)
+
+    # ------------------------------------------------------------ slash commands + queued messages
+
+    def commands(self, engine: str = "") -> dict:
+        """GET /api/desk/commands?engine= -> {"commands": [sanitized registry]} (read, app bearer only).
+        `engine` is optional; when given it must be a known engine id, anything else is a 400 before any
+        relay. Rows keep only name/args/description/engines, capped and redacted; a row whose name is not
+        a command shape is dropped, as are unknown engines inside a row (engines()/chats() read pattern)."""
+        if engine is None:
+            engine = ""
+        if not isinstance(engine, str) or (engine and engine not in ENGINES):
+            raise NeedsError(400, "bad_args", "engine must be one of " + ", ".join(ENGINES) + " or empty")
+        path = "/api/commands" + ("?engine=" + urllib.parse.quote(engine, safe="") if engine else "")
+        _, out = self._call("GET", path, None, ENGINES_TIMEOUT)
+        raw = out.get("commands") if isinstance(out.get("commands"), list) else []
+        seen, commands = set(), []
+        for item in raw[:MAX_COMMANDS]:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            if not isinstance(name, str) or not _ID_RE.match(name) or name in seen:
+                continue
+            seen.add(name)
+            raw_engines = item.get("engines") if isinstance(item.get("engines"), list) else []
+            engines = [e for e in dict.fromkeys(x for x in raw_engines if isinstance(x, str)) if e in ENGINES]
+            commands.append({"name": name, "args": self._clean(item.get("args"), 120),
+                             "description": self._clean(item.get("description"), 300), "engines": engines})
+        return {"commands": commands}
+
+    @staticmethod
+    def _check_chat_id(chat_id) -> None:
+        if not isinstance(chat_id, str) or not CHAT_ID_RE.match(chat_id) or ".." in chat_id:
+            raise NeedsError(400, "bad_args", "bad chat id")
+
+    @staticmethod
+    def _check_qid(qid) -> None:
+        # A queue id the phone may act on: the same id shape as a chat id (the daemon mints uuids, which
+        # fit it); ".." is refused separately (path games).
+        if not isinstance(qid, str) or not CHAT_ID_RE.match(qid) or ".." in qid:
+            raise NeedsError(400, "bad_args", "bad queue id")
+
+    @staticmethod
+    def _check_queue_text(text) -> None:
+        if not isinstance(text, str) or not text.strip() or _control(text, allowed="\t\n\r") \
+                or len(text.encode("utf-8")) > MAX_FIRST_MESSAGE:
+            raise NeedsError(400, "bad_args", "text must be 1 byte to 64 KiB of UTF-8 text")
+
+    @staticmethod
+    def _check_no_tier_h_slash(text) -> None:
+        """Refuse message text the daemon would execute as a tier-H action. The Pi forwards with
+        mc-desk's main token, so daemon-side slash handling cannot tell a phone tier-M message from
+        Filip at the web UI: /auto on (arm AUTO), /model <id> (load/switch model) and /clear (new
+        chat inheriting AUTO) must go through their tier-H fingerprint routes, not message text.
+        Mirrors the daemon's parseSlash (first word, case-insensitive); whitespace splitting here is
+        deliberately at least as wide. /auto off/no/false, bare /auto and bare /model stay allowed."""
+        words = text.strip().split() if isinstance(text, str) else []
+        if not words or not words[0].startswith("/"):
+            return
+        name = words[0][1:].lower()
+        if "/" in name or "\\" in name:
+            return                      # a path, not a command (daemon parseSlash agrees)
+        arg = words[1].lower() if len(words) > 1 else ""
+        hint = None
+        if name == "auto" and arg in ("on", "yes", "true"):
+            hint = "/auto on needs the AUTO toggle in the chat (fingerprint), not a message"
+        elif name == "model" and arg:
+            hint = "/model needs the model picker / load sheet (fingerprint), not a message"
+        elif name == "clear":
+            hint = "/clear needs the new-chat sheet (fingerprint), not a message"
+        if hint:
+            raise NeedsError(403, "tier_h_command", hint, tier="H")
+
+    def _clean_queue(self, out: dict, chat_id: str) -> dict:
+        """A daemon queue answer, whitelisted to {"id", "state", "queue": [{qid, text, origin,
+        created_at}]}. The id must echo the chat asked about and `queue` must be a list - anything else
+        is a 502, never passed through for the app to guess at (the set_chat_auto echo pattern). Inside
+        the list, a malformed row (no usable qid, non-string text, a duplicate qid) is dropped like a
+        malformed chat summary; text keeps its newlines, capped at the 64 KiB message cap and redacted;
+        origin is whitelisted and created_at only passes well-shaped."""
+        if self._clean(out.get("id"), 128) != chat_id or not isinstance(out.get("queue"), list):
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return this chat's queue")
+        seen, queue = set(), []
+        for item in out["queue"][:MAX_QUEUE]:
+            if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+                continue
+            qid = self._clean(item.get("qid"), 128)
+            if not CHAT_ID_RE.match(qid) or ".." in qid or qid in seen:
+                continue
+            seen.add(qid)
+            origin = item.get("origin") if isinstance(item.get("origin"), str) else ""
+            stamp = item.get("created_at")
+            queue.append({"qid": qid, "text": self._clean_text(item["text"], MAX_FIRST_MESSAGE),
+                          "origin": origin if origin in QUEUE_ORIGINS else "",
+                          "created_at": stamp if isinstance(stamp, str) and _STAMP_RE.match(stamp) else ""})
+        return {"id": chat_id, "state": self._clean(out.get("state"), 40), "queue": queue}
+
+    def queue_list(self, chat_id: str) -> dict:
+        """GET /api/desk/chats/{id}/queue -> sanitized {"id", "state", "queue"} (read, app bearer only)."""
+        self._check_chat_id(chat_id)
+        _, out = self._call("GET", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/queue",
+                            None, ENGINES_TIMEOUT)
+        return self._clean_queue(out, chat_id)
+
+    def _queue_mutation(self, token_hash: str, d, content: dict, signed_prefix: str, tier: str,
+                        forward) -> tuple:
+        """The shared signed-mutation shell for queue add/action, mirroring set_chat_auto: mutation_id
+        shape, the 10-minute (token hash, mutation_id) replay cache, ts/sig shape, verify at `tier`, then
+        forward() -> (status, result). A NeedsError from forward() releases the signature unless the
+        daemon decided (400/409), so the same signed body may retry; the result is cached for replay."""
+        mid = str(d.get("mutation_id") or "")
+        if not MUT_RE.match(mid):
+            raise NeedsError(400, "bad_args", "mutation_id (8-128 letters, digits, - _) is required")
+        phash = content_hash(content)
+        with self._queue_lock:
+            now = time.time()
+            self._queue_muts = {k: e for k, e in self._queue_muts.items() if now - e["at"] <= MUTATION_TTL}
+            prev = self._queue_muts.get((token_hash, mid))
+            if prev is not None:
+                if prev["hash"] != phash:
+                    raise NeedsError(409, "mutation_id_reused", "this mutation_id was used for a different request")
+                status, result = prev["result"]
+                return status, dict(result, deduped=True)
+            ts = d.get("ts")
+            if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
+                raise NeedsError(400, "bad_args", "bad ts")
+            sig = d.get("sig") if isinstance(d.get("sig"), str) and len(d["sig"]) <= 512 else ""
+            try:
+                self.claude.verify(token_hash, f"{signed_prefix}|{mid}|{ts}|{phash}", sig, ts, tier=tier)
+            except PermissionError as e:
+                raise NeedsError(403, "fingerprint", str(e), tier=tier) from None
+            try:
+                status, result = forward()
+            except NeedsError as e:
+                if sig and e.status not in (400, 409):
+                    self.claude.release_sig(sig)   # nothing was decided: the signed body may be tried again
+                raise
+            self._queue_muts[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
+            return status, result
+
+    def queue_add(self, token_hash: str, chat_id: str, d) -> tuple:
+        """POST /api/desk/chats/{id}/queue -> (status, {"id", "state", "queued", "qid"?, "queue"}).
+        Send-or-queue, tier M (tiers.chat_queue_tier); exactly {text} is forwarded. The daemon must echo
+        this chat's queue plus a boolean `queued` (and a usable qid when it queued) - anything else is a
+        502 and the signature is released."""
+        self._check_chat_id(chat_id)
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - QUEUE_ADD_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        text = d.get("text")
+        self._check_queue_text(text)
+        self._check_no_tier_h_slash(text)
+
+        def forward():
+            status, out = self._call("POST", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/queue",
+                                     {"text": text}, CREATE_TIMEOUT)
+            result = self._clean_queue(out, chat_id)
+            if not isinstance(out.get("queued"), bool):
+                raise NeedsError(502, "relay_bad_response", "mc-desk did not say whether the message queued")
+            result["queued"] = out["queued"]
+            qid = self._clean(out.get("qid"), 128)
+            if out["queued"] and (not CHAT_ID_RE.match(qid) or ".." in qid):
+                raise NeedsError(502, "relay_bad_response", "mc-desk queued the message without a queue id")
+            if CHAT_ID_RE.match(qid) and ".." not in qid:
+                result["qid"] = qid
+            self.log("claude", "Message queued for a chat from the phone" if out["queued"]
+                               else "Message sent to a chat from the phone")
+            return status, result
+
+        return self._queue_mutation(token_hash, d, {"chat_id": chat_id, "text": text},
+                                    "desk-chat-queue-add", tiers.chat_queue_tier("add"), forward)
+
+    def queue_action(self, token_hash: str, chat_id: str, qid: str, d) -> tuple:
+        """POST /api/desk/chats/{id}/queue/{qid} -> (status, {"id", "state", "queue"}). edit requires
+        `text`, move requires `to` (0-based, within the per-chat cap), remove/send_now take neither;
+        exactly {action, text?, to?} is forwarded. Tier per tiers.chat_queue_tier."""
+        self._check_chat_id(chat_id)
+        self._check_qid(qid)
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - QUEUE_ACTION_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        action = d.get("action")
+        if action not in QUEUE_ACTIONS:
+            raise NeedsError(400, "bad_args", "action must be one of " + ", ".join(QUEUE_ACTIONS))
+        content = {"chat_id": chat_id, "qid": qid, "action": action}
+        body = {"action": action}
+        if action == "edit":
+            if "to" in d:
+                raise NeedsError(400, "bad_args", "to is only for move")
+            self._check_queue_text(d.get("text"))
+            self._check_no_tier_h_slash(d["text"])
+            content["text"] = body["text"] = d["text"]
+        elif action == "move":
+            if "text" in d:
+                raise NeedsError(400, "bad_args", "text is only for edit")
+            to = d.get("to")
+            if not isinstance(to, int) or isinstance(to, bool) or not 0 <= to < MAX_QUEUE:
+                raise NeedsError(400, "bad_args", f"to must be an integer 0-{MAX_QUEUE - 1}")
+            content["to"] = body["to"] = to
+        elif "text" in d or "to" in d:
+            raise NeedsError(400, "bad_args", f"{action} takes no text/to")
+
+        def forward():
+            if action == "send_now":
+                # The queued text itself may be a tier-H slash command queued from the web UI;
+                # send_now at tier M must not execute it. Read the queue back (after the signature
+                # check in _queue_mutation) and apply the same refusal as add/edit. A missing item
+                # falls through: the daemon answers not-found and nothing executes.
+                for item in self.queue_list(chat_id)["queue"]:
+                    if item["qid"] == qid:
+                        self._check_no_tier_h_slash(item["text"])
+                        break
+            status, out = self._call(
+                "POST", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/queue/"
+                        f"{urllib.parse.quote(qid, safe='')}", body, CREATE_TIMEOUT)
+            result = self._clean_queue(out, chat_id)
+            self.log("claude", f"Queued message {action} from the phone")
+            return status, result
+
+        return self._queue_mutation(token_hash, d, content, "desk-chat-queue",
+                                    tiers.chat_queue_tier(action), forward)

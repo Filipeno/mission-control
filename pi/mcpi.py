@@ -1165,6 +1165,28 @@ def make_app(state: AppState):
     def desk_local_load_status(req: Request):
         return desk_call(req, state.desk.load_status)
 
+    @app.get("/api/desk/commands")
+    def desk_commands(req: Request):
+        return desk_call(req, lambda: state.desk.commands(req.query_params.get("engine", "")))
+
+    @app.get("/api/desk/chats/{chat_id}/queue")
+    def desk_chat_queue(req: Request, chat_id: str):
+        return desk_call(req, lambda: state.desk.queue_list(chat_id))
+
+    @app.post("/api/desk/chats/{chat_id}/queue")
+    def desk_chat_queue_add(req: Request, chat_id: str, d: dict = Body(default={})):
+        def add():
+            status, result = state.desk.queue_add(_hash_token(bearer(req)), chat_id, d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, add)
+
+    @app.post("/api/desk/chats/{chat_id}/queue/{qid}")
+    def desk_chat_queue_action(req: Request, chat_id: str, qid: str, d: dict = Body(default={})):
+        def act():
+            status, result = state.desk.queue_action(_hash_token(bearer(req)), chat_id, qid, d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, act)
+
     @app.post("/api/ideas")
     async def idea(req: Request):
         need_app(req)

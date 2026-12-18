@@ -151,7 +151,7 @@ read).
 
 - `engine` ∈ `claude|local|codex|gemini`; `effort` ∈ `""|low|medium|high|xhigh`.
 - `title` ≤ 120 characters, no control characters.
-- `first_message` non-blank, ≤ 64 KiB of UTF-8, no control characters except tab/newline/CR.
+- `first_message` may be `""` (empty ready chat, round 6i) or non-blank, ≤ 64 KiB of UTF-8, no control characters except tab/newline/CR.
 - `model` ≤ 128 characters, no spaces, control characters or shell metacharacters, never starting with `-`
   (local names like `Qwen3.6-35B-A3B:q4` are fine).
 - `folder`: `""` only for `local` (its folder is fixed by the daemon); otherwise an absolute Windows
@@ -191,3 +191,21 @@ automatic retry.
 | 502 | `relay_auth` | daemon refused mc-pi's token (its 401/403 never reach the app) |
 | 502 | `relay_error` / `relay_bad_response` | daemon answered something unexpected (incl. a redirect, non-JSON, no chat id, a non-boolean or mismatched AUTO echo, an unknown load state) |
 | 503 | `mc_offline` | daemon unreachable; the signature is released, so the same signed body may be retried |
+
+## Round 6i: empty chat, queued messages, slash commands
+
+- `first_message` may be `""`: the chat is created and preloaded (local: model load; CLI: spawn),
+  landing `idle` = ready, title from project/model until the first user message. Whitespace-only
+  is still refused by the Pi relay.
+- Slash commands are a daemon registry: `GET /api/commands?engine=` (Pi: `GET /api/desk/commands`)
+  returns `{commands:[{name,args,description,engines}]}`. Commands run daemon-side in Send
+  (`/think`, `/tools` local; `/auto`, `/rename`, `/clear`, `/stop`, `/model`, `/help` everywhere;
+  `/compact` Claude passthrough; unknown `/x` passes to the CLI, local gets a system row).
+  Command-only input leaves a `system` event row, no user bubble, no AI turn.
+- Queued messages: sending from web/phone while a turn runs queues daemon-side (persisted in
+  `chat_queue`, cap 20, auto-send in order on turn end). Daemon routes:
+  `GET /api/chats/{id}/queue`, `POST /api/chats/{id}/queue {text}` (send-or-queue),
+  `POST /api/chats/{id}/queue/{qid} {action:edit|remove|move|send_now,text?,to?}`.
+  Pi relay mirrors them under `/api/desk/chats/{id}/queue[/{qid}]` with signed mutations
+  (add/edit/send_now tier M, move/remove tier 0). Hub callers keep old busy semantics unless
+  `hub_chat_send queue:true`; `hub_chat_queue` / `hub_commands` are the tool forms.

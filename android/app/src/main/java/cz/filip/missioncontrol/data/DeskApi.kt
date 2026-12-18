@@ -28,6 +28,12 @@ import kotlin.coroutines.resume
  *   POST /api/desk/chats/{id}/auto {auto,mutation_id,ts,sig} -> {id,auto}
  *   POST /api/desk/local/load {model,mutation_id,ts,sig} -> {state,model,loaded_id,error?}
  *   GET  /api/desk/local/load -> {state,model,loaded_id,error?}   (state: idle|loading|loaded|failed)
+ *   GET  /api/desk/commands?engine=<id> -> {commands:[{name,args,description,engines}]}
+ *   GET  /api/desk/chats/{id}/queue -> {id,state,queue:[{qid,text,origin,created_at}]}
+ *   POST /api/desk/chats/{id}/queue {text,mutation_id,ts,sig} -> {id,queued,qid?,queue:[...]}
+ *                              (send-or-queue: queued=false when it went straight into an idle chat)
+ *   POST /api/desk/chats/{id}/queue/{qid} {action,text?,to?,mutation_id,ts,sig} -> {id,queue:[...]}
+ *                              (action: edit|remove|move|send_now; to = 0-based target index for move)
  * Starting a writer chat and loading a local model are tier H: a fingerprint every time. Per-chat AUTO
  * mode (the chat auto-allows its tool approvals and answers its own questions, so it runs overnight
  * without babysitting): turning it ON is tier H (one fingerprint arms it; at creation it rides on the
@@ -36,6 +42,14 @@ import kotlin.coroutines.resume
  *     {engine,model,folder,title,first_message,effort,auto}>
  *   desk-chat-auto|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {chat_id,auto}>
  *   desk-local-load|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {model}>
+ * Queue mutations follow the same prepared/signed envelope as sendAuto (mutation_id/ts/sig in the
+ * body, unknown fields refused by mc-pi; tiers.chat_queue_tier in pi/tiers.py): add/edit/send_now
+ * are tier M — the 5-minute fingerprint window, like sending a message — and move/remove are
+ * tier 0 (sig "", reordering/dropping queued text never waits on a fingerprint). Their signed
+ * texts are
+ *   desk-chat-queue-add|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {chat_id,text}>
+ *   desk-chat-queue|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
+ *     {chat_id,qid,action} plus text only when present (edit) and to only when present (move)>
  * with the same canonical JSON as the Needs answers (NeedsSigning.contentHash).
  * The models, parsing, signing text and validation below touch no Android and are unit-tested on the JVM;
  * only [Desk] (bottom) talks to the Pi and the fingerprint prompt, like Needs.kt does for NeedsApi.kt.
@@ -90,7 +104,11 @@ class DeskChatRequest(
     val engine: String, val model: String, val folder: String, val title: String,
     val firstMessage: String, val effort: String, val auto: Boolean = false,
 ) {
-    /** Trimmed once, here, so the signed content and the posted body can never disagree. */
+    /**
+     * Trimmed once, here, so the signed content and the posted body can never disagree. A blank
+     * first message therefore posts as "" exactly — mc-pi accepts "" (empty chat) but refuses
+     * whitespace-only, so the trim is what makes the optional first message work.
+     */
     fun normalized() = DeskChatRequest(engine.trim(), model.trim(), folder.trim(), title.trim(), firstMessage.trim(), effort.trim(), auto)
 }
 
@@ -108,13 +126,35 @@ class DeskChatSummary(
     val lastActivity: String = "",
     /** Round 6h header facts; null / "" when the daemon/Pi does not send them (never invented). */
     val contextPct: Int? = null, val agent: String = "",
+    /** Round 6i queued-message count; null when the daemon/Pi does not send it (never invented). */
+    val queueCount: Int? = null,
 ) {
     /** Same row with a new AUTO state (the toggle's confirmed answer, before the next list refresh). */
-    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a, lastActivity, contextPct, agent)
+    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a, lastActivity, contextPct, agent, queueCount)
 }
 
 /** The answer of POST /api/desk/chats/{id}/auto. */
 class DeskAutoState(val id: String, val auto: Boolean)
+
+/** One queued message of a chat (round 6i). [origin] is web|phone|hub|""; [createdAt] RFC3339 or "". */
+class DeskQueuedItem(val qid: String, val text: String, val origin: String, val createdAt: String) {
+    /** Same row with edited text (the edit dialog's optimistic row, before mc-pi confirms). */
+    fun withText(t: String) = DeskQueuedItem(qid, t, origin, createdAt)
+}
+
+/**
+ * A chat's queue as GET/POST queue routes answer it: {id,state,queue}. [queued] / [qid] are
+ * only on the POST-add
+ * answer: queued=false means the text went straight into an idle chat instead of queueing;
+ * null when absent or wrong-typed (never read as a confirmed false).
+ */
+class DeskQueueState(
+    val id: String, val state: String, val queue: List<DeskQueuedItem>,
+    val queued: Boolean? = null, val qid: String = "",
+)
+
+/** One slash command of GET /api/desk/commands. [args] is "" for an arg-less command. */
+class DeskCommand(val name: String, val args: String, val description: String, val engines: List<String>)
 
 private fun JSONObject.str(k: String): String? = if (!has(k) || isNull(k)) null else optString(k)
 private fun JSONObject.strOr(k: String, d: String = ""): String = str(k) ?: d
@@ -145,6 +185,11 @@ private fun JSONObject.bench(): DeskBench? {
 private fun JSONArray?.strings(): List<String> =
     if (this == null) emptyList()
     else (0 until minOf(length(), 64)).map { optString(it) }.filter { it.isNotBlank() }
+/** Strict variant: only real strings survive, numbers/objects are dropped, never coerced. */
+private fun JSONArray?.stringsStrict(): List<String> =
+    if (this == null) emptyList()
+    else (0 until minOf(length(), 64)).mapNotNull { opt(it) as? String }
+        .map { it.take(200) }.filter { it.isNotBlank() }
 
 object DeskParse {
     fun engines(j: JSONObject): DeskEngines {
@@ -213,6 +258,9 @@ object DeskParse {
                     contextPct = (c.opt("context_pct") as? Number)?.toDouble()
                         ?.takeIf { it.isFinite() && it in 0.0..100.0 }?.let { kotlin.math.round(it).toInt() },
                     agent = c.strStrict("agent").ifBlank { c.strStrict("engine") },
+                    // A real whole number within the daemon's 20/chat cap; "2"/2.5/true/absent stay null.
+                    queueCount = (c.opt("queue_count") as? Number)?.toDouble()
+                        ?.takeIf { it.isFinite() && it % 1.0 == 0.0 && it in 0.0..20.0 }?.toInt(),
                 )
             }
             .distinctBy { it.id }
@@ -226,6 +274,50 @@ object DeskParse {
     /** Null unless id is a string and auto a real bool: a missing/"false" auto must never read as a confirmed OFF. */
     fun autoState(j: JSONObject): DeskAutoState? =
         j.boolStrict("auto")?.let { DeskAutoState(j.strStrict("id"), it) }
+
+    /**
+     * A queue answer, or null when it is malformed (no queue array): a missing queue must never
+     * read as a confirmed empty queue. Rows without a qid cannot be acted on and are dropped,
+     * duplicate qids keep the first, the list is capped well above the daemon's 20/chat cap.
+     * Text keeps the daemon's 64 KiB cap (not the 2000-char display cap): the edit dialog saves
+     * this text back, so truncating it here would silently cut the queued message.
+     */
+    fun queueState(j: JSONObject): DeskQueueState? {
+        val arr = j.opt("queue") as? JSONArray ?: return null
+        val items = (0 until minOf(arr.length(), 64)).mapNotNull { arr.optJSONObject(it) }
+            .filter { it.strStrict("qid").isNotBlank() }
+            .map { q ->
+                DeskQueuedItem(
+                    qid = q.strStrict("qid"),
+                    text = ((q.opt("text") as? String) ?: "").take(65536),
+                    origin = q.strStrict("origin"),
+                    createdAt = q.strStrict("created_at"),
+                )
+            }
+            .distinctBy { it.qid }
+        return DeskQueueState(
+            id = j.strStrict("id"), state = j.strStrict("state"), queue = items,
+            queued = j.boolStrict("queued"), qid = j.strStrict("qid"),
+        )
+    }
+
+    /**
+     * The slash-command registry, or null when malformed (no commands array). Rows without a
+     * name are dropped, duplicate names keep the first; wrong-typed fields parse to "" / empty.
+     */
+    fun commands(j: JSONObject): List<DeskCommand>? {
+        val arr = j.opt("commands") as? JSONArray ?: return null
+        return (0 until minOf(arr.length(), 64)).mapNotNull { arr.optJSONObject(it) }
+            .filter { it.strStrict("name").isNotBlank() }
+            .map { c ->
+                DeskCommand(
+                    name = c.strStrict("name"), args = c.strStrict("args"),
+                    description = c.strStrict("description"),
+                    engines = (c.opt("engines") as? JSONArray).stringsStrict(),
+                )
+            }
+            .distinctBy { it.name }
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ results
@@ -337,11 +429,14 @@ object DeskChat {
         return if (m.loaded == true) null else "Load ${m.label} first."
     }
 
-    /** Why this request must not be sent yet, or null when Start may be offered. [engine] is the picked row of the engines list. */
+    /**
+     * Why this request must not be sent yet, or null when Start may be offered. [engine] is the
+     * picked row of the engines list. The first message is optional (round 6i): an empty one
+     * starts a ready, preloaded chat that waits for the first message in the session view.
+     */
     fun validate(r: DeskChatRequest, engine: DeskEngine?, roots: List<String>): String? = when {
         engine == null || engine.id != r.engine -> "Pick an engine first."
         !engine.available -> engine.reason.ifBlank { "${engine.label} is not available right now." }
-        r.firstMessage.isBlank() -> "Write a first message."
         engine.models.isNotEmpty() && engine.models.none { it.id == r.model } -> "Pick one of ${engine.label}'s models."
         localLoadProblem(engine, r.model) != null -> localLoadProblem(engine, r.model)
         r.effort.isNotEmpty() && r.effort !in engine.efforts -> "That effort is not offered by ${engine.label}."
@@ -402,11 +497,116 @@ object DeskAuto {
     }
 }
 
+/**
+ * Queue mutations of one chat (round 6i): add (send-or-queue) and edit/remove/move/send_now on a
+ * queued row. Same prepared/signed envelope as [DeskAuto] — {fields, mutation_id, ts, sig}.
+ * Tiers mirror pi/tiers.py chat_queue_tier exactly: add/edit/send_now put text into the chat, so
+ * tier M (the 5-minute window, like a session message); move/remove only reorder/drop queued
+ * text, so tier 0 (sig ""); anything unknown is H, never a lower tier by accident.
+ * THE one place these signed texts are built.
+ */
+object DeskQueue {
+    val ACTIONS = listOf("edit", "remove", "move", "send_now")
+
+    fun tier(action: String): String = when (action) {
+        "add", "edit", "send_now" -> "M"
+        "move", "remove" -> "0"
+        else -> "H"
+    }
+
+    fun contentAdd(chatId: String, text: String): Map<String, Any?> =
+        mapOf("chat_id" to chatId, "text" to text)
+
+    /** `desk-chat-queue-add|<mutation_id>|<ts>|<content hash of {chat_id,text}>`. */
+    fun signedTextAdd(mutationId: String, ts: Long, chatId: String, text: String): String =
+        "desk-chat-queue-add|$mutationId|$ts|${NeedsSigning.contentHash(contentAdd(chatId, text))}"
+
+    fun bodyAdd(text: String, mutationId: String, ts: Long, sig: String): JSONObject = JSONObject()
+        .put("text", text).put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
+
+    /**
+     * The signed content of a row action: {chat_id,qid,action}, plus text only when present
+     * (edit) and to only when present (move) — exactly the optional fields the body carries,
+     * so mc-pi hashing the posted fields gets the same content.
+     */
+    fun contentAction(chatId: String, qid: String, action: String, text: String?, to: Int?): Map<String, Any?> {
+        val m = mutableMapOf<String, Any?>("chat_id" to chatId, "qid" to qid, "action" to action)
+        if (text != null) m["text"] = text
+        if (to != null) m["to"] = to
+        return m
+    }
+
+    /** `desk-chat-queue|<mutation_id>|<ts>|<content hash of {chat_id,qid,action,text?,to?}>`. */
+    fun signedTextAction(
+        mutationId: String, ts: Long, chatId: String, qid: String, action: String, text: String?, to: Int?,
+    ): String =
+        "desk-chat-queue|$mutationId|$ts|${NeedsSigning.contentHash(contentAction(chatId, qid, action, text, to))}"
+
+    fun bodyAction(action: String, text: String?, to: Int?, mutationId: String, ts: Long, sig: String): JSONObject {
+        val b = JSONObject().put("action", action)
+        if (text != null) b.put("text", text)
+        if (to != null) b.put("to", to)
+        return b.put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
+    }
+
+    /** Percent-encode anything outside the id shape mc-pi accepts, like [DeskAuto.path]. */
+    private fun enc(segment: String): String {
+        val safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~"
+        val out = StringBuilder()
+        for (b in segment.toByteArray(Charsets.UTF_8)) {
+            val u = b.toInt() and 0xFF
+            val ch = u.toChar()
+            if (ch in safe) out.append(ch) else out.append("%%%02X".format(u))
+        }
+        return out.toString()
+    }
+
+    fun queuePath(chatId: String): String = "/api/desk/chats/${enc(chatId)}/queue"
+
+    fun actionPath(chatId: String, qid: String): String = "/api/desk/chats/${enc(chatId)}/queue/${enc(qid)}"
+
+    /** The commands route; an empty [engine] asks for every engine's commands (no query at all). */
+    fun commandsPath(engine: String): String =
+        if (engine.isBlank()) "/api/desk/commands" else "/api/desk/commands?engine=${enc(engine.trim())}"
+}
+
+/** Pure slash-menu logic for the composer. No Android, unit-tested. */
+object DeskCommands {
+    /** The menu shows while the composer holds "/name" being typed: a leading slash, no space or newline yet. */
+    fun shouldShow(text: String): Boolean =
+        text.startsWith("/") && text.none { it == ' ' || it == '\n' || it == '\t' }
+
+    /** Commands whose name starts with what was typed after the slash (case-insensitive), registry order kept. */
+    fun filter(commands: List<DeskCommand>, text: String): List<DeskCommand> {
+        if (!shouldShow(text)) return emptyList()
+        val q = text.drop(1).lowercase()
+        return commands.filter { it.name.lowercase().startsWith(q) }
+    }
+
+    /** What tapping a command puts in the composer: "/name " when it takes args, else "/name". */
+    fun insertText(c: DeskCommand): String = if (c.args.isBlank()) "/${c.name}" else "/${c.name} "
+}
+
 /** An AUTO toggle attempt: sign [signedText] when turning ON (tier H); OFF posts [body] with sig "". */
 class DeskPreparedAuto(
     val chatId: String, val auto: Boolean, val mutationId: String, val ts: Long, val signedText: String,
 ) {
     fun body(sig: String): String = DeskAuto.body(auto, mutationId, ts, sig).toString()
+}
+
+/** A queue-add attempt: sign [signedText] (tier M), then [body] is what is posted. */
+class DeskPreparedQueueAdd(
+    val chatId: String, val text: String, val mutationId: String, val ts: Long, val signedText: String,
+) {
+    fun body(sig: String): String = DeskQueue.bodyAdd(text, mutationId, ts, sig).toString()
+}
+
+/** A queue-row action attempt: sign [signedText] at [DeskQueue.tier] (move/remove post sig ""), then [body]. */
+class DeskPreparedQueueAction(
+    val chatId: String, val qid: String, val action: String, val text: String?, val to: Int?,
+    val mutationId: String, val ts: Long, val signedText: String,
+) {
+    fun body(sig: String): String = DeskQueue.bodyAction(action, text, to, mutationId, ts, sig).toString()
 }
 
 /** A load attempt that still needs its fingerprint: sign [signedText] (tier H), then [body] is what is posted. */
@@ -491,6 +691,56 @@ class DeskClient(
             else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskAutoState>)
         }
 
+    /** The slash commands for [engine] ("" = all engines). A malformed answer is an error, never an empty menu. */
+    fun fetchCommands(engine: String): DeskResult<List<DeskCommand>> =
+        when (val r = exchange("GET", DeskQueue.commandsPath(engine), null)) {
+            is DeskResult.Ok -> DeskParse.commands(r.value)?.let { DeskResult.Ok(it) }
+                ?: DeskResult.Error(502, "relay_bad_response", "mc-pi sent no command list")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<List<DeskCommand>>)
+        }
+
+    /** One chat's queue. An answer about another chat, or with no queue array, is an error. */
+    fun fetchQueue(chatId: String): DeskResult<DeskQueueState> =
+        when (val r = exchange("GET", DeskQueue.queuePath(chatId.trim()), null)) {
+            is DeskResult.Ok -> queueAnswer(r.value, chatId.trim())
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskQueueState>)
+        }
+
+    /** One fresh mutation_id per queue attempt, exactly like [prepare]: a retry is a new attempt. */
+    fun prepareQueueAdd(chatId: String, text: String): DeskPreparedQueueAdd {
+        val id = chatId.trim(); val t = text.trim()
+        val mid = newId(); val ts = nowSec()
+        return DeskPreparedQueueAdd(id, t, mid, ts, DeskQueue.signedTextAdd(mid, ts, id, t))
+    }
+
+    /** Post one send-or-queue. The answer's queue is the confirmed list; queued=false = it sent at once. */
+    fun sendQueueAdd(p: DeskPreparedQueueAdd, sig: String): DeskResult<DeskQueueState> =
+        when (val r = exchange("POST", DeskQueue.queuePath(p.chatId), p.body(sig))) {
+            is DeskResult.Ok -> queueAnswer(r.value, p.chatId)
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskQueueState>)
+        }
+
+    /** One fresh mutation_id per row action, exactly like [prepare]. [text] is trimmed once, here. */
+    fun prepareQueueAction(chatId: String, qid: String, action: String, text: String? = null, to: Int? = null): DeskPreparedQueueAction {
+        val id = chatId.trim(); val q = qid.trim(); val a = action.trim(); val t = text?.trim()
+        val mid = newId(); val ts = nowSec()
+        return DeskPreparedQueueAction(id, q, a, t, to, mid, ts, DeskQueue.signedTextAction(mid, ts, id, q, a, t, to))
+    }
+
+    /** Post one edit/remove/move/send_now. The answer's queue is the confirmed list after the action. */
+    fun sendQueueAction(p: DeskPreparedQueueAction, sig: String): DeskResult<DeskQueueState> =
+        when (val r = exchange("POST", DeskQueue.actionPath(p.chatId, p.qid), p.body(sig))) {
+            is DeskResult.Ok -> queueAnswer(r.value, p.chatId)
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskQueueState>)
+        }
+
+    /** A queue answer is only trusted when it names the chat asked about and carries a queue array. */
+    private fun queueAnswer(j: JSONObject, chatId: String): DeskResult<DeskQueueState> {
+        val st = DeskParse.queueState(j)
+        return if (st != null && st.id == chatId) DeskResult.Ok(st)
+        else DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the queue for this chat")
+    }
+
     private fun exchange(method: String, path: String, body: String?): DeskResult<JSONObject> = try {
         val r = transport.send(method, path, body)
         DeskErrors.map(r.status, r.json)
@@ -521,6 +771,39 @@ object Desk {
     suspend fun fetchChats(c: Context): DeskResult<List<DeskChatSummary>> =
         withContext(Dispatchers.IO) { client(c).fetchChats() }
 
+    /** The slash commands for [engine] ("" = all engines), for the composer's slash menu. */
+    suspend fun fetchCommands(c: Context, engine: String): DeskResult<List<DeskCommand>> =
+        withContext(Dispatchers.IO) { client(c).fetchCommands(engine) }
+
+    /** One chat's queued messages, in send order. */
+    suspend fun fetchQueue(c: Context, chatId: String): DeskResult<DeskQueueState> =
+        withContext(Dispatchers.IO) { client(c).fetchQueue(chatId) }
+
+    /**
+     * Send-or-queue one message in a chat (tier M, the 5-minute window like a session message):
+     * it queues while the chat is working and sends at once when the chat is idle.
+     */
+    suspend fun queueAdd(act: FragmentActivity, chatId: String, text: String, promptTitle: String): DeskResult<DeskQueueState> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareQueueAdd(chatId, text)
+        return signed(act, p.signedText, promptTitle, tier = DeskQueue.tier("add")) { sig -> cl.sendQueueAdd(p, sig) }
+    }
+
+    /**
+     * Edit/remove/move/send_now one queued row. edit/send_now sign at tier M like [queueAdd];
+     * move/remove post straight away with sig "" (tier 0), so reordering never waits on a prompt.
+     */
+    suspend fun queueAction(
+        act: FragmentActivity, chatId: String, qid: String, action: String,
+        text: String? = null, to: Int? = null, promptTitle: String,
+    ): DeskResult<DeskQueueState> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareQueueAction(chatId, qid, action, text, to)
+        val tier = DeskQueue.tier(p.action)
+        if (tier == "0") return withContext(Dispatchers.IO) { cl.sendQueueAction(p, "") }
+        return signed(act, p.signedText, promptTitle, tier = tier) { sig -> cl.sendQueueAction(p, sig) }
+    }
+
     /**
      * Toggle one chat's AUTO mode. ON asks for the fingerprint first (tier H, one prompt arms the chat);
      * OFF posts straight away with no signature (tier 0), so disarming never waits on a prompt.
@@ -549,9 +832,12 @@ object Desk {
         return signed(act, p.signedText, promptTitle) { sig -> cl.sendLoad(p, sig) }
     }
 
-    /** Register if needed, tier-H fingerprint over [signedText], then [send] on IO. A refused key is re-registered. */
+    /**
+     * Register if needed, fingerprint over [signedText] at [tier] ("H" every time; "M" the
+     * 5-minute window, for queue mutations), then [send] on IO. A refused key is re-registered.
+     */
     private suspend fun <T> signed(
-        act: FragmentActivity, signedText: String, promptTitle: String,
+        act: FragmentActivity, signedText: String, promptTitle: String, tier: String = "H",
         send: (String) -> DeskResult<T>,
     ): DeskResult<T> {
         val c = act.applicationContext
@@ -563,10 +849,12 @@ object Desk {
             return DeskResult.Cancelled("Could not register the fingerprint key: ${e.message}")
         }
         val (sig, err) = suspendCancellableCoroutine<Pair<String?, String?>> { cont ->
-            Signer.sign(act, promptTitle, signedText, tier = "H") { s, e -> if (cont.isActive) cont.resume(s to e) }
+            Signer.sign(act, promptTitle, signedText, tier = tier) { s, e -> if (cont.isActive) cont.resume(s to e) }
         }
         if (sig == null) return DeskResult.Cancelled(err ?: "cancelled")
         val result = withContext(Dispatchers.IO) { send(sig) }
+        // A refused window signature re-vouches the window key next time, as in signedPostEx.
+        if (result is DeskResult.Error && result.status == 403 && tier == "M") Signer.forgetWindowKey(c)
         // A refused key (new fingerprints enrolled) is re-registered so the next attempt can succeed, as in Needs.run.
         if (result is DeskResult.Error && result.status == 403 && (result.code + " " + result.detail).contains("key", ignoreCase = true)) {
             try {

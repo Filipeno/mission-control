@@ -140,7 +140,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
     var folderTouched by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var firstMessage by remember { mutableStateOf("") }
-    var auto by remember { mutableStateOf(false) }   // AUTO mode from the first message (no babysitting)
+    var auto by remember { mutableStateOf(false) }   // AUTO mode from the start (no babysitting)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // The local model being loaded right now (fingerprint + poll); non-null blocks Start and a second load.
@@ -181,7 +181,8 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
     val engine = data?.engine(engineId)
     val request = DeskChatRequest(engineId, model, folder, title, firstMessage, effort, auto).normalized()
     val problem = if (data == null) "Loading engines…" else DeskChat.validate(request, engine, data.folderRoots)
-    // The folder problem is shown under the field; "write a first message" is not nagged about before typing.
+    // The folder problem is shown under the field. The first message is optional (round 6i):
+    // Start is enabled without it and the chat opens ready, waiting for its first message.
     val folderProblem = if (data == null || engine == null) null else DeskChat.folderProblem(engineId, request.folder, data.folderRoots)
     val anyBusy = busy || loadingModel != null
     val selectedModel = engine?.models?.firstOrNull { it.id == model }
@@ -407,7 +408,8 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                     OutlinedTextField(
                         value = firstMessage,
                         onValueChange = { if (it.length <= MAX_FIRST_MESSAGE) firstMessage = it },
-                        label = { Text("First message", maxLines = 1) },
+                        label = { Text("First message (optional)", maxLines = 1) },
+                        supportingText = { Text("Empty: the chat starts ready and waits for your first message.", color = Mc.Muted) },
                         minLines = 4, maxLines = 10, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                     )
                     // AUTO mode: armed by the same Start fingerprint; can be turned off any time in the Chats list.
@@ -444,7 +446,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                         Text(if (busy) "Starting…" else "Start chat (fingerprint)", fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (problem != null && !anyBusy && firstMessage.isNotBlank())
+                    if (problem != null && !anyBusy)
                         Text(problem, color = Mc.Muted, fontSize = 13.sp)
                 }
             }

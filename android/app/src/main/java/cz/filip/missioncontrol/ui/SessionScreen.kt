@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,7 +72,12 @@ import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.data.Api
+import cz.filip.missioncontrol.data.Desk
 import cz.filip.missioncontrol.data.DeskChatSummary
+import cz.filip.missioncontrol.data.DeskCommand
+import cz.filip.missioncontrol.data.DeskCommands
+import cz.filip.missioncontrol.data.DeskQueuedItem
+import cz.filip.missioncontrol.data.DeskResult
 import cz.filip.missioncontrol.data.ApiError
 import cz.filip.missioncontrol.data.Signer
 import kotlinx.coroutines.Dispatchers
@@ -285,6 +291,20 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     // Messages typed here, shown as a sending pill until the real user row appears (then deduped
     // by text + recency), or dropped after 3 min if no user row ever comes (old daemon).
     val sending = remember { mutableStateListOf<Pair<String, Long>>() }   // text to sent-at epoch ms
+    // Round 6i queue + slash menu. Explicit state holders (not delegated vars) so the poll loop
+    // and action callbacks always read the current values, never a stale captured copy.
+    // queueItems null = not loaded yet / not a desk chat; queueAvailable false = old Pi or not an
+    // mc-desk chat (stop polling, hide the panel, composer falls back to the message route).
+    val queueItems = remember { mutableStateOf<List<DeskQueuedItem>?>(null) }
+    val queueAvailable = remember { mutableStateOf<Boolean?>(null) }
+    val queuePending = remember { mutableStateOf<Map<String, String>>(emptyMap()) }   // qid -> pending label
+    val queueError = remember { mutableStateOf<String?>(null) }
+    var commands by remember { mutableStateOf<List<DeskCommand>>(emptyList()) }
+    var commandsFor by remember { mutableStateOf<String?>(null) }   // engine the commands were fetched for
+    var queueAddBusy by remember { mutableStateOf(false) }
+    var stopBusy by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<DeskQueuedItem?>(null) }
+    var editText by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
     BackHandler(onBack = onBack)
 
@@ -292,8 +312,63 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
         try { data = withContext(Dispatchers.IO) { Api.get(ctx, "/api/sessions/$sid") }; error = null }
         catch (e: ApiError) { if (e.code == 401) onLoggedOut() else error = e.message }
     }
+    /** The chat's queue, polled with the session load. A pending row keeps its optimistic state:
+     *  the poll must not wipe an edit/move/add that mc-pi has not answered yet. */
+    suspend fun loadQueue() {
+        if (queueAvailable.value == false) return
+        when (val r = Desk.fetchQueue(ctx, sid)) {
+            is DeskResult.Ok -> {
+                queueAvailable.value = true
+                if (queuePending.value.isEmpty()) queueItems.value = r.value.queue
+            }
+            is DeskResult.NotConfigured -> { queueAvailable.value = false; queueItems.value = null }
+            is DeskResult.Unauthorized -> onLoggedOut()
+            is DeskResult.Error -> if (r.status == 404) { queueAvailable.value = false; queueItems.value = null }
+            else -> Unit   // offline/cancelled: keep the last known queue, retry next cycle
+        }
+    }
+    /** One queue-row action with instant pending feedback: [label] + spinner on the row at once,
+     *  [optimistic] applied to the shown list, the confirmed list from mc-pi replaces it. */
+    fun queueAction(item: DeskQueuedItem, action: String, label: String, text: String? = null, to: Int? = null,
+                    optimistic: (List<DeskQueuedItem>) -> List<DeskQueuedItem> = { it }) {
+        if (item.qid in queuePending.value) return
+        val act = ctx as? FragmentActivity
+        if (act == null) { Toast.makeText(ctx, "No activity to ask for a fingerprint.", Toast.LENGTH_LONG).show(); return }
+        queuePending.value = queuePending.value + (item.qid to label)
+        queueError.value = null
+        queueItems.value = queueItems.value?.let(optimistic)
+        scope.launch {
+            var failed = false
+            try {
+                when (val r = Desk.queueAction(act, sid, item.qid, action, text, to, label.removeSuffix("…"))) {
+                    is DeskResult.Ok -> { queueAvailable.value = true; queueItems.value = r.value.queue }
+                    is DeskResult.Cancelled -> { failed = true; queueError.value = r.reason }
+                    is DeskResult.NotConfigured -> {
+                        failed = true; queueAvailable.value = false; queueItems.value = null
+                        queueError.value = "Queue is not set up on the Pi yet."
+                    }
+                    is DeskResult.Unauthorized -> onLoggedOut()
+                    is DeskResult.Offline -> {
+                        failed = true
+                        queueError.value = "${r.message} The change may still have landed; the queue shows the real state."
+                    }
+                    is DeskResult.Error -> {
+                        failed = true
+                        queueError.value = r.detail.ifBlank { "Queue not changed: ${r.code} (${r.status})" }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed = true; queueError.value = "Queue not changed: ${e.message}"
+            } finally {
+                queuePending.value = queuePending.value - item.qid
+                if (failed && queueAvailable.value != false) loadQueue()   // revert the optimistic row
+            }
+        }
+    }
     LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
-    LaunchedEffect(resumed) { while (resumed) { load(); delay(1500) } }
+    LaunchedEffect(resumed) { while (resumed) { load(); loadQueue(); delay(1500) } }
     val speech = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { text = if (text.isBlank()) it else "$text $it" }
     }
@@ -311,6 +386,23 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     val s = data?.optJSONObject("session")
     val working = s?.optString("state")?.lowercase() in setOf("working", "running", "busy") ||
         rows.any { it.optBoolean("running") }
+    // An mc-desk chat (opened from the desk list, or its queue route answered) gets the queue
+    // panel, slash menu, Queue primary button and Stop; a plain Claude Desktop session does not.
+    val isDeskChat = desk != null || queueAvailable.value == true
+    val commandsEngine = desk?.engine?.takeIf { it.isNotBlank() }
+        ?: s?.optString("engine")?.takeIf { it.isNotBlank() }
+        ?: s?.optString("agent")?.takeIf { it.lowercase() in setOf("claude", "codex", "gemini", "local") }
+        ?: ""
+    val slashOpen = isDeskChat && DeskCommands.shouldShow(text)
+    LaunchedEffect(commandsEngine, slashOpen, isDeskChat) {
+        if (!isDeskChat || commandsFor == commandsEngine) return@LaunchedEffect
+        when (val r = Desk.fetchCommands(ctx, commandsEngine)) {
+            is DeskResult.Ok -> { commands = r.value; commandsFor = commandsEngine }
+            is DeskResult.NotConfigured -> { commands = emptyList(); commandsFor = commandsEngine }
+            is DeskResult.Error -> if (r.status == 404) { commands = emptyList(); commandsFor = commandsEngine }
+            else -> Unit   // offline: retry when the slash menu opens again or the engine settles
+        }
+    }
     // Live elapsed ticking: one 1 s clock while anything runs (or a sending pill may expire).
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(working, sending.isNotEmpty()) {
@@ -392,7 +484,13 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 if (s == null) Text(if (d.optJSONArray("gates").objs().isEmpty()) "This session is not running any more."
                     else "A background Claude session (not in the list) asks you:", color = Mc.Warn, fontSize = 14.sp)
                 if (!d.optBoolean("fresh", true)) Text("The PC is not reporting right now (asleep or helper off). This may be old.", color = Mc.Warn, fontSize = 13.sp)
-                if (rows.isEmpty() && s != null) Text(if (d.optBoolean("gone")) "No activity from the PC for this chat yet." else "Loading activity from the PC…", color = Mc.Muted, fontSize = 14.sp)
+                if (rows.isEmpty() && s != null) Text(when {
+                    d.optBoolean("gone") -> "No activity from the PC for this chat yet."
+                    working -> "Loading activity from the PC…"
+                    state.lowercase() in setOf("idle", "ready") ->
+                        "Ready — no messages yet. Write below, or type / for commands."
+                    else -> "Loading activity from the PC…"
+                }, color = Mc.Muted, fontSize = 14.sp)
                 rows.forEachIndexed { i, r -> key(rowKeys.getOrElse(i) { "row$i" }) { ActivityRow(r, nowMs) } }
                 if (working) {
                     val a by androidx.compose.animation.core.rememberInfiniteTransition(label = "w").animateFloat(0.35f, 1f,
@@ -473,29 +571,123 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             HorizontalDivider(color = Mc.Border)
             if (!desktop) Text("Messages from the phone work only for Claude Desktop sessions. Use the Claude app link above.",
                 color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-            // Composer (Variant A): round message field + round mic/send. No Interrupt chip:
-            // there is no interrupt route the phone can call — mc-pi relays only engines/chats/
-            // auto/local-load (desk_hub.py) and session messages (sessions_hub.py), and the
-            // daemon HTTP API has only /api/chats + /api/chats/{id}/auto; hub_chat_interrupt is
-            // an MCP tool, not exposed to the phone. Add the chip when a relay route exists.
-            if (desktop) Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Message…", maxLines = 1) },
-                    maxLines = 5, shape = RoundedCornerShape(24.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
-                    modifier = Modifier.weight(1f))
-                IconButton(onClick = {
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    runCatching { speech.launch(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)) }
-                        .onFailure { Toast.makeText(ctx, "No speech recognition on this phone", Toast.LENGTH_LONG).show() }
-                }, modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(CircleShape).background(Mc.ButtonDark)) {
-                    Icon(MicIconS, contentDescription = "Speak", tint = Mc.Text)
+            // Composer (Variant A + round 6i): queue panel and slash menu above the composer,
+            // a Stop chip while the chat works (sends "/stop" through the signed message route;
+            // the daemon interrupts), and the primary button becomes Queue while working.
+            if (desktop) {
+                val items = queueItems.value.orEmpty()
+                if (items.isNotEmpty()) QueuePanel(items, queuePending.value,
+                    onEdit = { item -> editing = item; editText = item.text },
+                    onRemove = { item -> queueAction(item, "remove", "Removing…") },
+                    onMove = { item, to ->
+                        queueAction(item, "move",
+                            if (to < items.indexOfFirst { it.qid == item.qid }) "Moving up…" else "Moving down…",
+                            to = to) { cur ->
+                            val from = cur.indexOfFirst { it.qid == item.qid }
+                            if (from < 0 || to !in cur.indices) cur
+                            else cur.toMutableList().apply { add(to, removeAt(from)) }
+                        }
+                    },
+                    onSendNow = { item -> queueAction(item, "send_now", "Sending now…") },
+                )
+                queueError.value?.let {
+                    Text(it, color = Mc.Bad, fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
-                IconButton(enabled = !busy && text.isNotBlank(), onClick = {
+                if (slashOpen) SlashMenu(DeskCommands.filter(commands, text), loaded = commandsFor == commandsEngine) { cmd ->
+                    text = DeskCommands.insertText(cmd)
+                }
+                if (working && isDeskChat) Row(
+                    Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark)
+                            .clickable(enabled = !stopBusy) {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                stopBusy = true   // instant pending state on the chip itself
+                                signedPostEx(ctx, "Stop $title".take(60), "msg|$sid|/stop", "/api/sessions/$sid/message",
+                                    JSONObject().put("text", "/stop"), hasKey,
+                                    onSigned = {}, tier = "M") { err ->
+                                    stopBusy = false
+                                    Toast.makeText(ctx,
+                                        if (err == null) "Stop sent" else if (err == "cancelled") err else "Not sent: $err",
+                                        Toast.LENGTH_LONG).show()
+                                    scope.launch { load(); loadQueue() }
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (stopBusy) {
+                            CircularProgressIndicator(Modifier.size(13.dp), color = Mc.Bad, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (stopBusy) "Stopping…" else "■ Stop", color = Mc.Bad, fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
+                }
+                // Send, or queue while the chat works. The queue route is used when it answered
+                // (the panel then shows the confirmed list); otherwise the signed message route,
+                // which the daemon also queues for phone sends while working.
+                fun sendComposer() {
+                    if (busy || queueAddBusy || text.isBlank()) return
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    val t = text.trim()
+                    if (working && queueAvailable.value == true) {
+                        val act = ctx as? FragmentActivity
+                        if (act == null) {
+                            Toast.makeText(ctx, "No activity to ask for a fingerprint.", Toast.LENGTH_LONG).show(); return
+                        }
+                        // Instant feedback: an optimistic queued row with a Queueing… label and a
+                        // clear field on the tap itself, before fingerprint + Pi answer.
+                        val tempQid = "pending-${System.currentTimeMillis()}"
+                        queueAddBusy = true; text = ""; queueError.value = null
+                        queuePending.value = queuePending.value + (tempQid to "Queueing…")
+                        queueItems.value = queueItems.value.orEmpty() + DeskQueuedItem(tempQid, t, "phone", "")
+                        scope.launch {
+                            var failed = false
+                            try {
+                                when (val r = Desk.queueAdd(act, sid, t, "Queue message · $title".take(60))) {
+                                    is DeskResult.Ok -> {
+                                        queueItems.value = r.value.queue
+                                        if (r.value.queued == false)
+                                            Toast.makeText(ctx, "Sent", Toast.LENGTH_SHORT).show()
+                                    }
+                                    is DeskResult.Cancelled -> { failed = true; queueError.value = r.reason }
+                                    is DeskResult.NotConfigured -> {
+                                        failed = true; queueAvailable.value = false
+                                        queueError.value = "Queue is not set up on the Pi yet."
+                                    }
+                                    is DeskResult.Unauthorized -> onLoggedOut()
+                                    is DeskResult.Offline -> {
+                                        failed = true
+                                        queueError.value = "${r.message} It may still have queued; the queue shows the real state."
+                                    }
+                                    is DeskResult.Error -> {
+                                        failed = true
+                                        queueError.value = r.detail.ifBlank { "Not queued: ${r.code} (${r.status})" }
+                                    }
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                failed = true; queueError.value = "Not queued: ${e.message}"
+                            } finally {
+                                queueAddBusy = false
+                                queuePending.value = queuePending.value - tempQid
+                                if (failed) {
+                                    queueItems.value = queueItems.value.orEmpty().filter { it.qid != tempQid }
+                                    if (text.isBlank()) text = t
+                                    if (queueAvailable.value != false) loadQueue()
+                                }
+                            }
+                        }
+                        return
+                    }
                     // Instant feedback: the sending pill is in place and the field is clear on
                     // the tap itself, before the fingerprint prompt and the Pi answer.
-                    val t = text.trim(); val entry = t to System.currentTimeMillis()
+                    val entry = t to System.currentTimeMillis()
                     busy = true; text = ""; sending.add(entry)
                     signedPostEx(ctx, "Send to $title".take(60), "msg|$sid|$t", "/api/sessions/$sid/message",
                         JSONObject().put("text", t), hasKey,
@@ -508,12 +700,200 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         }
                         // On success the pill stays until the user row appears (dedup effect
                         // above) or the 3-minute cap drops it; it is not removed here.
-                        scope.launch { load() }
+                        scope.launch { load(); loadQueue() }
                     }
-                }, modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(CircleShape)
-                    .background(if (!busy && text.isNotBlank()) Mc.Accent else Mc.ButtonDark)) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
-                        tint = if (!busy && text.isNotBlank()) Mc.OnAccent else Mc.Muted)
+                }
+                Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Message…", maxLines = 1) },
+                        maxLines = 5, shape = RoundedCornerShape(24.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
+                        modifier = Modifier.weight(1f))
+                    IconButton(onClick = {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        runCatching { speech.launch(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)) }
+                            .onFailure { Toast.makeText(ctx, "No speech recognition on this phone", Toast.LENGTH_LONG).show() }
+                    }, modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(CircleShape).background(Mc.ButtonDark)) {
+                        Icon(MicIconS, contentDescription = "Speak", tint = Mc.Text)
+                    }
+                    if (working && isDeskChat) {
+                        // Primary button while working: Queue (label + icon), with a spinner and
+                        // a Queueing… label while the queue add is in flight.
+                        val queueEnabled = !busy && !queueAddBusy && text.isNotBlank()
+                        Row(
+                            Modifier.padding(bottom = 3.dp).heightIn(min = 50.dp).clip(RoundedCornerShape(25.dp))
+                                .background(if (queueEnabled || queueAddBusy) Mc.Accent else Mc.ButtonDark)
+                                .clickable(enabled = queueEnabled) { sendComposer() }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (queueAddBusy) {
+                                CircularProgressIndicator(Modifier.size(15.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
+                                Spacer(Modifier.width(7.dp))
+                            }
+                            Text(if (queueAddBusy) "Queueing…" else "Queue",
+                                color = if (queueEnabled || queueAddBusy) Mc.OnAccent else Mc.Muted,
+                                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            if (!queueAddBusy) {
+                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Queue message",
+                                    tint = if (queueEnabled) Mc.OnAccent else Mc.Muted, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                    } else {
+                        IconButton(enabled = !busy && text.isNotBlank(), onClick = { sendComposer() },
+                            modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(CircleShape)
+                                .background(if (!busy && text.isNotBlank()) Mc.Accent else Mc.ButtonDark)) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
+                                tint = if (!busy && text.isNotBlank()) Mc.OnAccent else Mc.Muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Edit one queued message; Save applies the new text to the row at once (Saving… pending
+    // label in the panel) and mc-pi's confirmed queue replaces it.
+    editing?.let { item ->
+        AlertDialog(onDismissRequest = { editing = null }, containerColor = Mc.Card,
+            title = { Text("Edit queued message") },
+            text = {
+                OutlinedTextField(value = editText, onValueChange = { editText = it },
+                    minLines = 3, maxLines = 8, shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                TextButton(enabled = editText.isNotBlank(), onClick = {
+                    val t = editText.trim(); editing = null
+                    queueAction(item, "edit", "Saving…", text = t) { cur ->
+                        cur.map { if (it.qid == item.qid) it.withText(t) else it }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } })
+    }
+}
+
+/**
+ * The queued messages above the composer (round 6i): numbered rows in send order, each with
+ * up/down reorder, Edit, Remove and Send now. A row with an action in flight shows that
+ * action's own pending label with a spinner (Saving…/Removing…/Moving up…/Sending now…/
+ * Queueing…) and its buttons are disabled; other rows stay usable. 360dp-safe: the action
+ * row wraps nothing, the message text ellipsizes.
+ */
+@Composable
+private fun QueuePanel(
+    items: List<DeskQueuedItem>, pending: Map<String, String>,
+    onEdit: (DeskQueuedItem) -> Unit, onRemove: (DeskQueuedItem) -> Unit,
+    onMove: (DeskQueuedItem, Int) -> Unit, onSendNow: (DeskQueuedItem) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Queued · ${items.size}", color = Mc.Text, fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(8.dp))
+            Text("sends in order when the current turn ends", color = Mc.Idle, fontSize = 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 264.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items.forEachIndexed { i, item ->
+                key(item.qid) {
+                    val label = pending[item.qid]
+                    val rowBusy = label != null
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Mc.Card)
+                            .border(1.dp, if (rowBusy) Mc.Accent else Mc.Border, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text("${i + 1}", color = Mc.OnAccent, fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                                modifier = Modifier.clip(CircleShape).background(Mc.Accent)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(item.text, color = Mc.Text, fontSize = 14.sp, lineHeight = 19.sp,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (label != null) {
+                                CircularProgressIndicator(Modifier.size(13.dp), color = Mc.Accent, strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text(label, color = Mc.Accent, fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            } else if (item.origin.isNotBlank()) {
+                                Text("from ${item.origin}", color = Mc.Idle, fontSize = 12.sp,
+                                    maxLines = 1, softWrap = false)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            QueueActionText("↑", enabled = !rowBusy && i > 0) { onMove(item, i - 1) }
+                            QueueActionText("↓", enabled = !rowBusy && i < items.size - 1) { onMove(item, i + 1) }
+                            QueueActionText("Edit", enabled = !rowBusy) { onEdit(item) }
+                            QueueActionText("Remove", enabled = !rowBusy, color = Mc.Bad) { onRemove(item) }
+                            QueueActionText("Send now", enabled = !rowBusy, color = Mc.Accent, bold = true) { onSendNow(item) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One compact queue-row action. Disabled reads muted and does not click; enabled keeps its colour. */
+@Composable
+private fun QueueActionText(
+    label: String, enabled: Boolean, color: Color = Mc.Muted, bold: Boolean = false, onClick: () -> Unit,
+) {
+    Text(label, color = if (enabled) color else Mc.Idle, fontSize = 13.sp,
+        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 8.dp, vertical = 8.dp))
+}
+
+/**
+ * The slash-command menu above the composer (round 6i), shown while "/name" is being typed and
+ * filtered as typed. Tapping a command inserts "/name " (or "/name" when it takes no args) into
+ * the composer; sending is still the primary button. [loaded] false = commands still fetching.
+ */
+@Composable
+private fun SlashMenu(commands: List<DeskCommand>, loaded: Boolean, onPick: (DeskCommand) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mc.Card)
+                .border(1.dp, Mc.Border, RoundedCornerShape(14.dp))
+                .heightIn(max = 232.dp).verticalScroll(rememberScrollState())
+                .padding(vertical = 4.dp),
+        ) {
+            when {
+                commands.isEmpty() && !loaded ->
+                    Text("Loading commands…", color = Mc.Muted, fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                commands.isEmpty() ->
+                    Text("No matching command", color = Mc.Muted, fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                else -> commands.forEachIndexed { i, c ->
+                    if (i > 0) HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(horizontal = 14.dp))
+                    Column(
+                        Modifier.fillMaxWidth().clickable { onPick(c) }
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("/${c.name}", color = Mc.Text, fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            if (c.args.isNotBlank()) Text(" ${c.args}", color = Mc.Muted, fontSize = 13.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        }
+                        if (c.description.isNotBlank()) Text(c.description, color = Mc.Muted, fontSize = 13.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
