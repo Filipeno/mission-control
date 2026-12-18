@@ -73,6 +73,51 @@ object Api {
         }
     }
 
+    /**
+     * GET raw bytes with a hard cap (artifact downloads): refuses before reading when the
+     * declared length is over [maxBytes], and while reading when the body grows past it.
+     * Throws ApiError(413) over the cap, ApiError(0) when mc-pi can't be reached. Blocking.
+     */
+    fun bytesCapped(c: Context, path: String, maxBytes: Long, timeoutMs: Int = 60_000): ByteArray {
+        val base = Store.baseUrl(c)
+        if (base.isBlank()) throw ApiError(0, "No Pi address set")
+        val conn = try {
+            URL(base + path).openConnection() as HttpURLConnection
+        } catch (e: Exception) {
+            throw ApiError(0, "Bad Pi address")
+        }
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 4000
+            conn.readTimeout = timeoutMs
+            Store.token(c)?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+            val code = conn.responseCode
+            if (code >= 400) {
+                val text = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                val err = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
+                throw ApiError(code, err.ifBlank { "Error $code" })
+            }
+            if (conn.contentLengthLong > maxBytes) throw ApiError(413, "too_large")
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            conn.inputStream.use { input ->
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    if (out.size().toLong() + n > maxBytes) throw ApiError(413, "too_large")
+                    out.write(buf, 0, n)
+                }
+            }
+            return out.toByteArray()
+        } catch (e: ApiError) {
+            throw e
+        } catch (e: IOException) {
+            throw ApiError(0, "Pi not reachable (home Wi-Fi or VPN?)")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     fun get(c: Context, path: String) = call(c, "GET", path)
     fun post(c: Context, path: String, body: JSONObject = JSONObject()) = call(c, "POST", path, body)
 }

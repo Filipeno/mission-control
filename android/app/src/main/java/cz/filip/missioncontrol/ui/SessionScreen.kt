@@ -305,9 +305,15 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     var queueAddBusy by remember { mutableStateOf(false) }
     var stopBusy by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<DeskQueuedItem?>(null) }
+    var showArtifacts by remember { mutableStateOf(false) }   // this chat's artifacts (round palette/artifacts)
     var editText by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
     BackHandler(onBack = onBack)
+    if (showArtifacts) {
+        ArtifactsScreen(chatId = sid, chatTitle = desk?.title ?: "",
+            onBack = { showArtifacts = false }, onLoggedOut = onLoggedOut, modifier = modifier)
+        return
+    }
 
     suspend fun load() {
         try { data = withContext(Dispatchers.IO) { Api.get(ctx, "/api/sessions/$sid") }; error = null }
@@ -474,6 +480,10 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/code/$rc"))) }
                         }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
+            }
+            if (isDeskChat) TextButton(onClick = { showArtifacts = true },
+                modifier = Modifier.padding(top = 2.dp)) {
+                Text("Artifacts", color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(Modifier.padding(start = 8.dp)) { autoToggle() }   // AUTO pill (DeskChats.kt); nothing for non-desk sessions
         }

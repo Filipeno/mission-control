@@ -40,6 +40,7 @@ from claude_hub import ClaudeHub, approval_notification
 from sessions_hub import SessionsHub
 from needs_hub import NeedsError, NeedsHub
 from desk_hub import DeskHub
+from palette_artifacts_hub import PaletteArtifactsHub
 from docs_hub import DocsHub
 from todo_hub import TodoHub
 from system_hub import SystemHub
@@ -452,6 +453,7 @@ class AppState:
         self.needs = NeedsHub(cfg, load_json, save_json, self.deliver, self.claude, self.sessions.rules,
                               on_seq=self.store.set_needs_seq, log=self.system.log)
         self.desk = DeskHub(cfg, self.claude, log=self.system.log)   # New chat relay (desk_hub.py), same MCDESK_* pair
+        self.palette = PaletteArtifactsHub(cfg, self.claude, log=self.system.log)   # palette + artifacts (palette_artifacts_hub.py)
         self.loop = LoopHub()
         self.usage = UsageHub(load_json, save_json, self.deliver, self.claude, self.sessions, self.system.log)
         self.ai = AiHub(load_json, save_json, self.deliver, self.claude, self.todos, self.docs,
@@ -628,7 +630,9 @@ def make_app(state: AppState):
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "service": "mc-pi", "caps": ["needs"] if state.needs.configured else []}
+        caps = (["needs"] if state.needs.configured else []) + \
+            (["palette", "artifacts"] if state.palette.configured else [])
+        return {"ok": True, "service": "mc-pi", "caps": caps}
 
     @app.post("/api/login")
     def login(req: Request, d: dict = Body(default={})):
@@ -1186,6 +1190,51 @@ def make_app(state: AppState):
             status, result = state.desk.queue_action(_hash_token(bearer(req)), chat_id, qid, d)
             return JSONResponse(result, status_code=status)
         return desk_call(req, act)
+
+    # ------------------------------------------------------------ Palette + artifacts relay (palette_artifacts_hub.py)
+    def palette_call(req: Request, fn):
+        need_app(req)
+        if not state.palette.configured:
+            return JSONResponse({"error": "not_configured", "detail": "palette relay is not configured"}, status_code=404)
+        try:
+            return fn()
+        except NeedsError as e:
+            return JSONResponse(e.body(), status_code=e.status)
+
+    @app.get("/api/palette")
+    def palette_search(req: Request):
+        return palette_call(req, lambda: state.palette.palette(
+            req.query_params.get("q", ""), req.query_params.get("limit", "")))
+
+    @app.post("/api/palette/run")
+    def palette_run(req: Request, d: dict = Body(default={})):
+        def run():
+            status, result = state.palette.palette_run(_hash_token(bearer(req)), d)
+            return JSONResponse(result, status_code=status)
+        return palette_call(req, run)
+
+    @app.get("/api/artifacts")
+    def artifacts_list(req: Request):
+        return palette_call(req, lambda: state.palette.artifacts(req.query_params.get("chat_id", "")))
+
+    @app.get("/api/artifacts/{artifact_id}")
+    def artifact_one(req: Request, artifact_id: str):
+        return palette_call(req, lambda: state.palette.artifact(
+            artifact_id, req.query_params.get("version", ""),
+            req.query_params.get("chat_id", "")))
+
+    @app.get("/api/artifacts/{artifact_id}/download")
+    def artifact_download(req: Request, artifact_id: str):
+        def download():
+            data, mime, filename = state.palette.artifact_download(
+                artifact_id, req.query_params.get("version", ""),
+                req.query_params.get("chat_id", ""))
+            return Response(content=data, media_type=mime, headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "sandbox",
+                "Cache-Control": "no-store"})
+        return palette_call(req, download)
 
     @app.post("/api/ideas")
     async def idea(req: Request):

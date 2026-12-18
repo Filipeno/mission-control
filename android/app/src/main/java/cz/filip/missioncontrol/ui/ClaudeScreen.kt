@@ -152,6 +152,15 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
 
     val wantS = cz.filip.missioncontrol.MainActivity.wantSession.value
     LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDesk = null; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
+    // The command palette's engine rows land here: open New chat with that engine preselected.
+    var paletteEngine by remember { mutableStateOf("") }
+    val wantNew = cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value
+    LaunchedEffect(wantNew) {
+        if (wantNew.isNotEmpty()) {
+            paletteEngine = wantNew.trim(); openSid = null; openDesk = null; newChatSheet = true
+            cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value = ""
+        }
+    }
     openSid?.let { sid ->
         SessionView(sid, hasKey = live?.optBoolean("has_key") == true || data?.optBoolean("has_key") == true,
             onBack = { openSid = null; openDesk = null; scope.launch { load() } }, onLoggedOut = onLoggedOut, modifier = modifier,
@@ -285,7 +294,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         )
     }
     if (newSheet) NewSessionSheet { newSheet = false; scope.launch { load() } }
-    if (newChatSheet) NewChatSheet(onClose = { newChatSheet = false }, onStarted = { scope.launch { load() } })
+    if (newChatSheet) NewChatSheet(onClose = { newChatSheet = false }, onStarted = { scope.launch { load() } }, initialEngine = paletteEngine)
     if (gateConfig) GateConfigDialog(live?.optJSONObject("gate_config")?.optString("auto") ?: "none",
         live?.optBoolean("has_key") == true) { gateConfig = false; scope.launch { load() } }
     bigPicture?.let { (id, n) ->

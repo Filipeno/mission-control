@@ -1,0 +1,445 @@
+"""Palette + artifacts relay: command palette search/run and per-chat artifacts through mc-pi.
+
+Same trust shape as desk_hub.py: mc-pi holds mc-desk's MAIN token, the app never sees it, and only
+validated fields are forwarded. Contract for the daemon side: docs/palette-artifacts.md.
+
+  GET  /api/palette?q=&limit=            -> daemon GET  /api/palette?q=&limit=   (read; app bearer)
+  POST /api/palette/run                  -> daemon POST /api/palette/run         (tier 0, signed envelope)
+  GET  /api/artifacts?chat_id=           -> daemon GET  /api/artifacts?chat_id=  (read; app bearer)
+  GET  /api/artifacts/{id}?version=      -> daemon GET  /api/artifacts/{id}      (read; metadata only)
+  GET  /api/artifacts/{id}/download?version=
+                                         -> daemon GET  .../download           (read; bytes, capped)
+
+Palette items are sanitised to {id, kind, title, subtitle, score?, tier, action:{type, target_id,
+params}} with kind/action/param whitelists; a daemon row outside them is dropped, never passed
+through for the app to guess at. Kinds: chat, engine, command, needs, plan, graphify, artifact.
+
+Running an action is tier 0 for the everyday set only (tiers.palette_action_tier): toggle_auto,
+load_model, run_command (a slash command in a chat, args included), queue_message. Navigation
+actions (open_chat, new_chat, open_needs, open_plan, open_artifacts) are the app's own job and are
+refused here as not_runnable. Tier-H actions - key/device registration and gate-config, by action
+name or by slash-command name - are refused Pi-side with 403 tier_h_refused before any relay, even
+if a daemon (or a crafted app body) offers them: the palette can never become a fingerprint bypass.
+Unknown actions fail closed (400). AUTO on (toggle_auto, run_command /auto on, a queued
+"/auto on") answers every pending approval for the chat: the daemon refuses it with 409
+auto_pending_confirm (count in the detail) unless params.confirm_pending is true, which the
+app sends only after showing that count and getting an explicit confirm; the 409 passes
+through this relay untouched. Toggle rows carry params.pending_count when > 0 (or -1 when
+the daemon could not count). Body {action, target_id, params, mutation_id, ts, sig}, signed
+over "palette-run|<mutation_id>|<ts>|<content_hash({action, target_id, params})>"; sig may be ""
+(tier 0), a sent signature must be valid, and the 10-minute mutation replay cache matches desk_hub.
+
+Artifacts are versioned daemon objects (md/html/code/image/diff/table/pdf/text/other), read
+per-chat only: list, get and download all require the owning chat_id and a row belonging to
+another chat is dropped/refused, never relayed. List/get are
+metadata only; the bytes ride the download route. The Pi checks the metadata first (size over the
+25 MiB spec cap is a 413 before a byte moves), then relays at most cap+1 bytes and refuses anything
+over the cap, with a whitelisted content type and a sanitised filename. The app previews HTML in a
+sandboxed WebView (no same-origin, no network by default); nothing here mints a public link.
+"""
+import http.client
+import json
+import re
+import socket
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import tiers
+from desk_hub import CHAT_ID_RE, DeskHub, _ID_RE, _STAMP_RE, _control
+from needs_hub import MUT_RE, NeedsError, content_hash
+
+READ_TIMEOUT = 8
+RUN_TIMEOUT = 15
+MUTATION_TTL = 600
+MAX_QUERY = 200
+MAX_ITEMS = 50
+MAX_ARTIFACTS = 100
+MAX_VERSIONS = 50
+MAX_DOWNLOAD = 25 * 1024 * 1024      # spec cap per artifact (FEATURE-SPECS #4)
+MAX_ARGS = 2000
+MAX_TEXT = 64 * 1024                 # queue_message text, as the daemon counts message bytes
+
+KINDS = ("chat", "engine", "command", "needs", "plan", "graphify", "artifact", "action")
+NAV_ACTIONS = ("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify")
+RUN_ACTIONS = ("toggle_auto", "load_model", "run_command", "queue_message")
+H_ACTIONS = ("register_key", "key_registration", "gate_config", "set_gate_config",
+             "auto_approve_config", "gate-config", "register-key")
+ACTION_TYPES = NAV_ACTIONS + RUN_ACTIONS + H_ACTIONS
+PARAM_KEYS = ("chat_id", "engine", "model", "command", "args", "text", "auto",
+              "needs_id", "artifact_id", "path", "args_required", "args_hint",
+              "pending_count", "confirm_pending")
+ARTIFACT_KINDS = ("md", "html", "code", "image", "diff", "table", "pdf", "text", "other")
+_MIME_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$")
+_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+_FILENAME_BAD = re.compile(r"[^A-Za-z0-9._ -]+")
+
+
+_ITEM_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")   # palette rows are namespaced: "chat:c-1"
+
+
+def _id_ok(v) -> bool:
+    return isinstance(v, str) and bool(CHAT_ID_RE.match(v)) and ".." not in v
+
+
+class PaletteArtifactsHub(DeskHub):
+    """DeskHub transport/sanitising, plus the palette and artifacts routes."""
+
+    def __init__(self, cfg: dict, claude, log=None, opener=None):
+        super().__init__(cfg, claude, log=log, opener=opener)
+        self._run_lock = threading.Lock()
+        self._run_muts = {}
+
+    # ------------------------------------------------------------ palette search
+
+    def _clean_params(self, raw) -> dict:
+        """Whitelisted scalar params only: known keys, bounded strings, a real bool for auto."""
+        if not isinstance(raw, dict):
+            return {}
+        params = {}
+        for k in PARAM_KEYS:
+            if k not in raw:
+                continue
+            v = raw[k]
+            if k in ("auto", "confirm_pending"):
+                if isinstance(v, bool):
+                    params[k] = v
+            elif k == "pending_count":
+                if isinstance(v, int) and not isinstance(v, bool) and -1 <= v <= 100000:
+                    params[k] = v
+            elif isinstance(v, str):
+                cap = MAX_TEXT if k == "text" else MAX_ARGS if k == "args" else 1024
+                cleaned = self._clean_text(v, cap) if k in ("text", "args") else self._clean(v, cap)
+                if cleaned:
+                    params[k] = cleaned
+        return params
+
+    def _clean_item(self, raw):
+        if not isinstance(raw, dict):
+            return None
+        item_id, kind = self._clean(raw.get("id"), 128), raw.get("kind")
+        title = self._clean(raw.get("title"), 200)
+        action = raw.get("action") if isinstance(raw.get("action"), dict) else {}
+        atype = action.get("type")
+        if not _ITEM_ID_RE.match(item_id) or ".." in item_id or kind not in KINDS or not title or atype not in ACTION_TYPES:
+            return None
+        target = self._clean(action.get("target_id"), 128)
+        if target and not _id_ok(target):
+            return None
+        item = {"id": item_id, "kind": kind, "title": title,
+                "subtitle": self._clean(raw.get("subtitle"), 300),
+                # A daemon "H" is shown locked in the app; anything else reads as everyday.
+                # The Pi's own run refusal never trusts this field either way.
+                "tier": "H" if raw.get("tier") == "H" or atype in H_ACTIONS else "0",
+                "action": {"type": atype, "target_id": target,
+                           "params": self._clean_params(action.get("params"))}}
+        score = raw.get("score")
+        if isinstance(score, (int, float)) and not isinstance(score, bool) and 0 <= score <= 1_000_000:
+            item["score"] = score
+        return item
+
+    def palette(self, q: str = "", limit=None) -> dict:
+        """GET /api/palette?q=&limit= -> {"items": [...], "query": q} (read, app bearer only).
+        The daemon does the fuzzy search; the app re-ranks client-side as the user types."""
+        if q is None:
+            q = ""
+        if not isinstance(q, str) or len(q) > MAX_QUERY or _control(q):
+            raise NeedsError(400, "bad_args", f"q must be at most {MAX_QUERY} characters, no control characters")
+        if limit in (None, ""):
+            limit = 30
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            raise NeedsError(400, "bad_args", "limit must be an integer") from None
+        if isinstance(limit, bool) or not 1 <= limit <= MAX_ITEMS:
+            raise NeedsError(400, "bad_args", f"limit must be 1-{MAX_ITEMS}")
+        path = "/api/palette?" + urllib.parse.urlencode({"q": q, "limit": limit})
+        _, out = self._call("GET", path, None, READ_TIMEOUT)
+        raw = out.get("items") if isinstance(out.get("items"), list) else None
+        if raw is None:
+            raise NeedsError(502, "relay_bad_response", "mc-desk sent no palette items")
+        seen, items = set(), []
+        for entry in raw[:MAX_ITEMS]:
+            item = self._clean_item(entry)
+            if item and item["id"] not in seen:
+                seen.add(item["id"])
+                items.append(item)
+        return {"items": items, "query": q}
+
+    # ------------------------------------------------------------ palette run (tier 0)
+
+    @staticmethod
+    def _validate_run(d) -> dict:
+        """The run content exactly as signed and forwarded; anything else is refused before relay.
+        Tier-H is refused here, Pi-side, whatever the daemon offered (403 tier_h_refused)."""
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - {"action", "target_id", "params", "mutation_id", "ts", "sig"})
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        action, target, params = d.get("action"), d.get("target_id"), d.get("params")
+        if not isinstance(action, str) or not action:
+            raise NeedsError(400, "bad_args", "action (a string) is required")
+        if action in H_ACTIONS:
+            raise NeedsError(403, "tier_h_refused",
+                             "key registration and gate-config need a fingerprint; the palette cannot run them",
+                             tier="H")
+        if action in NAV_ACTIONS:
+            raise NeedsError(400, "not_runnable", f"{action} is navigation; the app does it itself")
+        if action not in RUN_ACTIONS:
+            raise NeedsError(400, "bad_args", "action must be one of " + ", ".join(RUN_ACTIONS))
+        if not isinstance(params, dict):
+            raise NeedsError(400, "bad_args", "params (an object) is required")
+        if not isinstance(target, str) or not target:
+            raise NeedsError(400, "bad_args", "target_id (a string) is required")
+
+        def only(*keys):
+            extra = sorted(set(params) - set(keys))
+            if extra:
+                raise NeedsError(400, "bad_args", f"{action} takes no param(s): " + ", ".join(extra)[:120])
+
+        if action == "toggle_auto":
+            only("auto", "confirm_pending")
+            if "confirm_pending" in params and not isinstance(params["confirm_pending"], bool):
+                raise NeedsError(400, "bad_args", "params.confirm_pending must be a boolean")
+            if not _id_ok(target):
+                raise NeedsError(400, "bad_args", "bad chat id")
+            if not isinstance(params.get("auto"), bool):
+                raise NeedsError(400, "bad_args", "params.auto (a boolean) is required")
+        elif action == "load_model":
+            only()
+            if not DeskHub._model_ok(target):
+                raise NeedsError(400, "bad_args", "bad model id")
+        elif action == "run_command":
+            only("chat_id", "args", "confirm_pending")
+            if "confirm_pending" in params and not isinstance(params["confirm_pending"], bool):
+                raise NeedsError(400, "bad_args", "params.confirm_pending must be a boolean")
+            if not _ID_RE.match(target):
+                raise NeedsError(400, "bad_args", "bad command name")
+            if tiers.palette_action_tier(action, target) == "H":
+                raise NeedsError(403, "tier_h_refused",
+                                 f"/{target} changes gate/key settings; the palette cannot run it", tier="H")
+            if not _id_ok(params.get("chat_id")):
+                raise NeedsError(400, "bad_args", "params.chat_id (a chat id) is required")
+            args = params.get("args", "")
+            if not isinstance(args, str) or len(args) > MAX_ARGS or _control(args, allowed="\t"):
+                raise NeedsError(400, "bad_args", f"params.args must be at most {MAX_ARGS} characters")
+            confirm = params.get("confirm_pending")
+            params = {"chat_id": params["chat_id"]}
+            if args:
+                params["args"] = args
+            if confirm is not None:
+                params["confirm_pending"] = confirm
+        elif action == "queue_message":
+            only("text", "confirm_pending")
+            if "confirm_pending" in params and not isinstance(params["confirm_pending"], bool):
+                raise NeedsError(400, "bad_args", "params.confirm_pending must be a boolean")
+            if not _id_ok(target):
+                raise NeedsError(400, "bad_args", "bad chat id")
+            text = params.get("text")
+            if not isinstance(text, str) or not text.strip() or _control(text, allowed="\t\n\r") \
+                    or len(text.encode("utf-8")) > MAX_TEXT:
+                raise NeedsError(400, "bad_args", "params.text must be 1 byte to 64 KiB of UTF-8 text")
+        return {"action": action, "target_id": target, "params": params}
+
+    def palette_run(self, token_hash: str, d) -> tuple:
+        """POST /api/palette/run -> (status, {"ok", "action", "target_id", "detail"?}). Tier 0."""
+        content = self._validate_run(d)
+        mid = str(d.get("mutation_id") or "")
+        if not MUT_RE.match(mid):
+            raise NeedsError(400, "bad_args", "mutation_id (8-128 letters, digits, - _) is required")
+        phash = content_hash(content)
+        with self._run_lock:
+            now = time.time()
+            self._run_muts = {k: e for k, e in self._run_muts.items() if now - e["at"] <= MUTATION_TTL}
+            prev = self._run_muts.get((token_hash, mid))
+            if prev is not None:
+                if prev["hash"] != phash:
+                    raise NeedsError(409, "mutation_id_reused", "this mutation_id was used for a different request")
+                status, result = prev["result"]
+                return status, dict(result, deduped=True)
+            ts = d.get("ts")
+            if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
+                raise NeedsError(400, "bad_args", "bad ts")
+            sig = self._sig(d)
+            tier = tiers.palette_action_tier(content["action"], content["target_id"])
+            try:
+                self.claude.verify(token_hash, f"palette-run|{mid}|{ts}|{phash}", sig, ts, tier=tier)
+            except PermissionError as e:
+                raise NeedsError(403, "fingerprint", str(e), tier=tier) from None
+            try:
+                status, out = self._call("POST", "/api/palette/run",
+                                         dict(content, mutation_id=mid), RUN_TIMEOUT)
+                if out.get("ok") is not True or self._clean(out.get("action"), 60) != content["action"] \
+                        or self._clean(out.get("target_id"), 128) != content["target_id"]:
+                    raise NeedsError(502, "relay_bad_response",
+                                     "mc-desk did not confirm the palette action it was asked to run")
+            except NeedsError as e:
+                if sig and e.status not in (400, 409):
+                    self.claude.release_sig(sig)   # nothing was decided: the signed body may retry
+                raise
+            result = {"ok": True, "action": content["action"], "target_id": content["target_id"]}
+            if self._clean(out.get("detail"), 300):
+                result["detail"] = self._clean(out.get("detail"), 300)
+            self._run_muts[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
+            self.log("claude", f"Palette action {content['action']} from the phone")
+            return status, result
+
+    # ------------------------------------------------------------ artifacts
+
+    @staticmethod
+    def _version(v):
+        """A ?version= value: None (latest) or an int 1..100000; anything else is a 400."""
+        if v in (None, ""):
+            return None
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            raise NeedsError(400, "bad_args", "version must be an integer") from None
+        if isinstance(v, bool) or not 1 <= n <= 100_000:
+            raise NeedsError(400, "bad_args", "version must be 1-100000")
+        return n
+
+    def _clean_artifact(self, raw, chat_id: str = ""):
+        """One artifact's metadata, or None: whitelisted fields, capped, redacted. A row whose id
+        the phone could not fetch back, or that belongs to another chat than asked, is dropped."""
+        if not isinstance(raw, dict):
+            return None
+        aid, owner = self._clean(raw.get("id"), 128), self._clean(raw.get("chat_id"), 128)
+        if not _id_ok(aid) or not _id_ok(owner) or (chat_id and owner != chat_id):
+            return None
+        kind = raw.get("kind") if raw.get("kind") in ARTIFACT_KINDS else "other"
+        mime = self._clean(raw.get("mime"), 100).lower()
+        if not _MIME_RE.match(mime):
+            mime = "application/octet-stream"
+        versions = []
+        raw_versions = raw.get("versions") if isinstance(raw.get("versions"), list) else []
+        for v in raw_versions[:MAX_VERSIONS]:
+            if not isinstance(v, dict):
+                continue
+            num, size = v.get("version"), v.get("size")
+            if not isinstance(num, int) or isinstance(num, bool) or not 1 <= num <= 100_000:
+                continue
+            entry = {"version": num,
+                     "size": size if isinstance(size, int) and not isinstance(size, bool)
+                     and 0 <= size <= 2**31 else 0}
+            stamp = v.get("created_at")
+            if isinstance(stamp, str) and _STAMP_RE.match(stamp):
+                entry["created_at"] = stamp
+            sha = v.get("sha256")
+            if isinstance(sha, str) and _SHA_RE.match(sha):
+                entry["sha256"] = sha
+            versions.append(entry)
+        versions.sort(key=lambda e: e["version"])
+        version = raw.get("version")
+        if not isinstance(version, int) or isinstance(version, bool) or not 1 <= version <= 100_000:
+            version = versions[-1]["version"] if versions else 1
+        size = raw.get("size")
+        art = {"id": aid, "chat_id": owner, "title": self._clean(raw.get("title"), 200) or aid,
+               "kind": kind, "mime": mime, "filename": self._filename(raw.get("filename"), aid, kind),
+               "size": size if isinstance(size, int) and not isinstance(size, bool)
+               and 0 <= size <= 2**31 else 0,
+               "version": version, "versions": versions,
+               "network_allowed": raw.get("network_allowed") is True}
+        for k in ("created_at", "updated_at"):
+            stamp = raw.get(k)
+            if isinstance(stamp, str) and _STAMP_RE.match(stamp):
+                art[k] = stamp
+        return art
+
+    def _filename(self, raw, aid: str, kind: str) -> str:
+        """A download filename the phone can save/share: no path, no controls, bounded, and the
+        daemon token can never ride in it (clean/redact first, then the character whitelist)."""
+        name = _FILENAME_BAD.sub("_", self._clean(raw, 120)).strip(" .")
+        if not name or name in (".", ".."):
+            ext = {"md": ".md", "html": ".html", "diff": ".diff", "pdf": ".pdf",
+                   "image": ".png", "table": ".csv"}.get(kind, ".txt")
+            name = f"artifact-{aid}{ext}"
+        return name[:120]
+
+    def artifacts(self, chat_id: str) -> dict:
+        """GET /api/artifacts?chat_id= -> {"chat_id", "artifacts": [metadata]} (read, app bearer)."""
+        if not _id_ok(chat_id):
+            raise NeedsError(400, "bad_args", "bad chat id")
+        path = "/api/artifacts?" + urllib.parse.urlencode({"chat_id": chat_id})
+        _, out = self._call("GET", path, None, READ_TIMEOUT)
+        raw = out.get("artifacts") if isinstance(out.get("artifacts"), list) else None
+        if raw is None:
+            raise NeedsError(502, "relay_bad_response", "mc-desk sent no artifact list")
+        seen, arts = set(), []
+        for entry in raw[:MAX_ARTIFACTS]:
+            art = self._clean_artifact(entry, chat_id)
+            if art and art["id"] not in seen:
+                seen.add(art["id"])
+                arts.append(art)
+        return {"chat_id": chat_id, "artifacts": arts}
+
+    def artifact(self, artifact_id: str, version=None, chat_id: str = "") -> dict:
+        """GET /api/artifacts/{id}?version=&chat_id= -> {"artifact": metadata} (read, app
+        bearer). Per-chat scope: chat_id is required and a row owned by another chat is
+        refused, so an artifact id alone never reads across chats."""
+        if not _id_ok(artifact_id):
+            raise NeedsError(400, "bad_args", "bad artifact id")
+        if not _id_ok(chat_id):
+            raise NeedsError(400, "bad_args", "bad chat id")
+        version = self._version(version)
+        query = {"chat_id": chat_id}
+        if version is not None:
+            query["version"] = version
+        path = f"/api/artifacts/{urllib.parse.quote(artifact_id, safe='')}?" + \
+            urllib.parse.urlencode(query)
+        _, out = self._call("GET", path, None, READ_TIMEOUT)
+        raw = out.get("artifact") if isinstance(out.get("artifact"), dict) else out
+        art = self._clean_artifact(raw, chat_id)
+        if art is None or art["id"] != artifact_id:
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return the artifact asked for")
+        if version is not None and art["version"] != version:
+            raise NeedsError(502, "relay_bad_response", "mc-desk returned a different artifact version")
+        return {"artifact": art}
+
+    def artifact_download(self, artifact_id: str, version=None, chat_id: str = "") -> tuple:
+        """GET /api/artifacts/{id}/download?version= -> (bytes, mime, filename), capped at 25 MiB.
+        Metadata first: an over-cap artifact is a 413 before any byte is relayed; the byte relay
+        itself reads at most cap+1 and refuses over-cap bodies whatever the metadata claimed."""
+        meta = self.artifact(artifact_id, version, chat_id)["artifact"]
+        if meta["size"] > MAX_DOWNLOAD:
+            raise NeedsError(413, "too_large", "artifact is over the 25 MiB download cap")
+        if not self.configured:
+            raise NeedsError(404, "not_configured", "desk relay is not configured")
+        version = self._version(version)
+        query = {"chat_id": chat_id}
+        if version is not None:
+            query["version"] = version
+        path = f"/api/artifacts/{urllib.parse.quote(artifact_id, safe='')}/download?" + \
+            urllib.parse.urlencode(query)
+        req = urllib.request.Request(self.url + path, method="GET",
+                                     headers={"Authorization": "Bearer " + self._token,
+                                              "Accept": "*/*"})
+        try:
+            with self.opener.open(req, timeout=RUN_TIMEOUT) as r:
+                status = r.status
+                chunks, total = [], 0
+                while total <= MAX_DOWNLOAD:
+                    chunk = r.read(min(256 * 1024, MAX_DOWNLOAD + 1 - total))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    total += len(chunk)
+                data = b"".join(chunks)
+        except urllib.error.HTTPError as e:
+            try:
+                out = json.loads(e.read(100_000) or b"{}")
+            except (ValueError, OSError, RecursionError):
+                out = {}
+            raise self._map_http(e.code, out if isinstance(out, dict) else {}) from None
+        except (urllib.error.URLError, OSError, socket.timeout, http.client.HTTPException) as e:
+            raise NeedsError(503, "mc_offline", self._redact(getattr(e, "reason", e))[:200]) from None
+        if not 200 <= status < 300:
+            raise self._map_http(status, {})
+        if len(data) > MAX_DOWNLOAD:
+            raise NeedsError(413, "too_large", "artifact is over the 25 MiB download cap")
+        self.log("claude", f"Artifact {artifact_id} v{meta['version']} downloaded to the phone "
+                           f"({len(data)} bytes)")
+        return data, meta["mime"], meta["filename"]

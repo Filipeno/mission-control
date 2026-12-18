@@ -122,12 +122,13 @@ private fun LocalModelInfo(m: DeskModel) {
 
 /**
  * "New chat" bottom sheet in the Chats tab: starts a chat on the PC (mc-desk, any engine) through the Pi proxy.
- * Not the same as "New session" (a Claude Code session the main session starts). Tier H: a fingerprint every time.
+ * Not the same as "New session" (a Claude Code session the main session starts). Tier 0: no fingerprint.
+ * [initialEngine] preselects an engine (the command palette's engine rows).
  * [onStarted] runs after a chat was created (refresh the list); the sheet then closes itself.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
+fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine: String = "") {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf<DeskEngines?>(null) }
@@ -155,7 +156,8 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
             is DeskResult.Ok -> {
                 loaded = r.value; loadError = null; loadingModel = null
                 // Preselect once per load: the first available engine, its default model, the first allowed folder.
-                val first = r.value.engines.firstOrNull { it.available }
+                val first = r.value.engines.firstOrNull { it.id == initialEngine && it.available }
+                    ?: r.value.engines.firstOrNull { it.available }
                 if (first != null && engineId.isEmpty()) {
                     engineId = first.id; model = first.preselectedModel(); effort = ""
                     if (!folderTouched) folder = if (first.id == DeskChat.LOCAL_ENGINE) "" else r.value.folderRoots.firstOrNull() ?: ""

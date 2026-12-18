@@ -210,3 +210,30 @@ def key_registration_tier() -> str:
     """Registering/replacing/vouching a signing key (claude_hub.register_key): really important,
     a fingerprint every time (Filip 2026-12-18)."""
     return "H"
+
+
+# ---- command palette + artifacts (palette_artifacts_hub.py) ----
+# Everyday palette runs are "0"; key registration and gate-config stay "H" however they are
+# spelled - as a palette action or as a slash command - and the Pi refuses them outright
+# (403 tier_h_refused) instead of asking for a fingerprint inside the palette. Unknown = "H".
+PALETTE_RUN_ACTIONS = ("toggle_auto", "load_model", "run_command", "queue_message")
+PALETTE_H_ACTIONS = ("register_key", "key_registration", "gate_config", "set_gate_config",
+                     "auto_approve_config", "gate-config", "register-key")
+PALETTE_H_COMMANDS = ("gate-config", "gate_config", "register-key", "register_key",
+                      "key-registration", "auto-approve-config", "auto_approve_config")
+
+
+def palette_action_tier(action, command: str = "") -> str:
+    """One palette run (palette_artifacts_hub.py): toggle_auto / load_model / run_command /
+    queue_message are "0" (Filip 2026-12-18). A run_command naming a gate/key command is "H",
+    as is any H action or anything unknown (fail-closed; the hub refuses H before relay)."""
+    if action in PALETTE_H_ACTIONS:
+        return "H"
+    if action == "run_command" and str(command or "").strip().lower().lstrip("/") in PALETTE_H_COMMANDS:
+        return "H"
+    return "0" if action in PALETTE_RUN_ACTIONS else "H"
+
+
+def artifact_tier() -> str:
+    """Listing/previewing/downloading a chat artifact from the phone: a read, no fingerprint."""
+    return "0"

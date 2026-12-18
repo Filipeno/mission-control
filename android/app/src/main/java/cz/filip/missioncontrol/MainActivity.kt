@@ -22,12 +22,14 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,6 +69,9 @@ import cz.filip.missioncontrol.ui.MoreScreen
 import cz.filip.missioncontrol.ui.NeedsScreen
 import cz.filip.missioncontrol.ui.SystemsScreen
 import cz.filip.missioncontrol.ui.needsBadge
+import cz.filip.missioncontrol.ui.ArtifactsScreen
+import cz.filip.missioncontrol.ui.PaletteNav
+import cz.filip.missioncontrol.ui.PaletteSheet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,6 +113,8 @@ class MainActivity : FragmentActivity() {
         val wantSession = mutableStateOf("")
         /** Set by a Needs notification tap: highlight this need on the Needs tab. */
         val wantNeedsId = mutableStateOf("")
+        /** Set by the palette: open the New chat sheet with this engine preselected. */
+        val wantNewChatEngine = mutableStateOf("")
         val wantBoard = mutableIntStateOf(-1)
         val wantSystems = mutableIntStateOf(-1)
     }
@@ -176,11 +183,14 @@ private fun App(onLoggedIn: () -> Unit) {
     var sysSeg by rememberSaveable { mutableIntStateOf(Tabs.SYS_DEVICES) }
     var moreSeg by rememberSaveable { mutableIntStateOf(MORE_USAGE) }
     var recordClass by rememberSaveable { mutableStateOf(false) }
+    var paletteOpen by rememberSaveable { mutableStateOf(false) }
+    var artifactsFor by remember { mutableStateOf<Pair<String, String>?>(null) }   // chatId to title
     var userChose by rememberSaveable { mutableStateOf(MainActivity.wantTab.intValue >= 0) }
     val logout = { Store.setToken(ctx, null); EventService.stop(ctx); loggedIn = false; recordClass = false }
     val openSettings = { selected = Tabs.MORE; moreSeg = MORE_SETTINGS; recordClass = false }
 
     BackHandler(enabled = recordClass) { recordClass = false }
+    BackHandler(enabled = artifactsFor != null) { artifactsFor = null }
     val want = MainActivity.wantTab.intValue
     LaunchedEffect(want) { if (want >= 0) { selected = want; userChose = true; recordClass = false; MainActivity.wantTab.intValue = -1 } }
     val wb = MainActivity.wantBoard.intValue
@@ -223,8 +233,15 @@ private fun App(onLoggedIn: () -> Unit) {
 
     Scaffold(
         containerColor = Mc.Bg,
+        floatingActionButton = {
+            if (loggedIn && !recordClass && artifactsFor == null) FloatingActionButton(
+                onClick = { paletteOpen = true },
+                containerColor = Mc.Accent, contentColor = Mc.OnAccent,
+                modifier = Modifier.semantics { contentDescription = "Search, command palette" },
+            ) { Icon(Icons.Filled.Search, contentDescription = null) }
+        },
         bottomBar = {
-            if (loggedIn && !recordClass) NavigationBar(containerColor = Mc.Nav) {
+            if (loggedIn && !recordClass && artifactsFor == null) NavigationBar(containerColor = Mc.Nav) {
                 tabs.forEachIndexed { i, tab ->
                     val count = when (i) { Tabs.NEEDS -> badge; Tabs.BOARD -> TodoCount.open; else -> 0 }
                     NavigationBarItem(
@@ -255,6 +272,9 @@ private fun App(onLoggedIn: () -> Unit) {
             val m = Modifier.weight(1f)
             when {
                 !loggedIn -> LoginScreen(onDone = { loggedIn = true; onLoggedIn() }, modifier = m)
+                artifactsFor != null -> ArtifactsScreen(
+                    chatId = artifactsFor!!.first, chatTitle = artifactsFor!!.second,
+                    onBack = { artifactsFor = null }, onLoggedOut = logout, modifier = m)
                 recordClass -> RecordClassScreen(onBack = { recordClass = false }, modifier = m)
                 selected == Tabs.OVERVIEW -> HomeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
                     onOpenTodos = { selected = Tabs.BOARD; boardSeg = Tabs.BOARD_TODO }, onOpenRecord = { recordClass = true },
@@ -268,4 +288,27 @@ private fun App(onLoggedIn: () -> Unit) {
             }
         }
     }
+    if (loggedIn && paletteOpen) PaletteSheet(
+        nav = PaletteNav(
+            onOpenChat = { chatId, _ ->
+                selected = Tabs.CHATS; userChose = true
+                MainActivity.wantSession.value = chatId
+            },
+            onOpenNeeds = { needsId ->
+                selected = Tabs.NEEDS; userChose = true
+                if (needsId.isNotBlank()) MainActivity.wantNeedsId.value = needsId
+            },
+            onOpenPlan = { needsId, _ ->
+                selected = Tabs.NEEDS; userChose = true
+                if (needsId.isNotBlank()) MainActivity.wantNeedsId.value = needsId
+            },
+            onNewChat = { engine, _ ->
+                selected = Tabs.CHATS; userChose = true
+                MainActivity.wantNewChatEngine.value = engine.ifBlank { " " }
+            },
+            onOpenArtifacts = { chatId, title -> artifactsFor = chatId to title },
+            onLoggedOut = logout,
+        ),
+        onClose = { paletteOpen = false },
+    )
 }
