@@ -20,13 +20,19 @@ import kotlin.coroutines.resume
  *                              efforts:[],default_model}], folder_roots:["D:\\projekty", ...]}
  *                              404 {error:"not_configured"} when the relay is off. The local engine
  *                              lists every registry model; only the loaded one has loaded=true.
- *   POST /api/desk/chats   {engine,model,folder,title,first_message,effort,mutation_id,ts,sig}
- *                              -> 201 {id,engine,model,effort,folder,title,state}; errors {error,detail}.
+ *   GET  /api/desk/chats   -> {chats:[{id,engine,model,effort,folder,title,state,auto}]}
+ *   POST /api/desk/chats   {engine,model,folder,title,first_message,effort,auto,mutation_id,ts,sig}
+ *                              -> 201 {id,engine,model,effort,folder,title,state,auto}; errors {error,detail}.
+ *   POST /api/desk/chats/{id}/auto {auto,mutation_id,ts,sig} -> {id,auto}
  *   POST /api/desk/local/load {model,mutation_id,ts,sig} -> {state,model,loaded_id,error?}
  *   GET  /api/desk/local/load -> {state,model,loaded_id,error?}   (state: idle|loading|loaded|failed)
- * Starting a writer chat and loading a local model are tier H: a fingerprint every time. The signed texts are
+ * Starting a writer chat and loading a local model are tier H: a fingerprint every time. Per-chat AUTO
+ * mode (the chat auto-allows its tool approvals and answers its own questions, so it runs overnight
+ * without babysitting): turning it ON is tier H (one fingerprint arms it; at creation it rides on the
+ * start fingerprint), turning it OFF is tier 0 (no fingerprint, sig ""). The signed texts are
  *   desk-chat|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
- *     {engine,model,folder,title,first_message,effort}>
+ *     {engine,model,folder,title,first_message,effort,auto}>
+ *   desk-chat-auto|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {chat_id,auto}>
  *   desk-local-load|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {model}>
  * with the same canonical JSON as the Needs answers (NeedsSigning.contentHash).
  * The models, parsing, signing text and validation below touch no Android and are unit-tested on the JVM;
@@ -74,20 +80,35 @@ class DeskEngines(val engines: List<DeskEngine>, val folderRoots: List<String>) 
     fun engine(id: String): DeskEngine? = engines.firstOrNull { it.id == id }
 }
 
-/** What the sheet sends. [model] / [effort] / [title] may be "" (engine default / no title); [folder] may be "" only for the local engine. */
+/**
+ * What the sheet sends. [model] / [effort] / [title] may be "" (engine default / no title); [folder] may be
+ * "" only for the local engine. [auto] arms AUTO mode from the first message.
+ */
 class DeskChatRequest(
     val engine: String, val model: String, val folder: String, val title: String,
-    val firstMessage: String, val effort: String,
+    val firstMessage: String, val effort: String, val auto: Boolean = false,
 ) {
     /** Trimmed once, here, so the signed content and the posted body can never disagree. */
-    fun normalized() = DeskChatRequest(engine.trim(), model.trim(), folder.trim(), title.trim(), firstMessage.trim(), effort.trim())
+    fun normalized() = DeskChatRequest(engine.trim(), model.trim(), folder.trim(), title.trim(), firstMessage.trim(), effort.trim(), auto)
 }
 
 /** The 201 answer of POST /api/desk/chats. */
 class DeskChatCreated(
     val id: String, val engine: String, val model: String, val effort: String,
-    val folder: String, val title: String, val state: String,
+    val folder: String, val title: String, val state: String, val auto: Boolean = false,
 )
+
+/** One row of GET /api/desk/chats: a chat summary as the Chats tab shows it, AUTO state included. */
+class DeskChatSummary(
+    val id: String, val engine: String, val model: String, val effort: String,
+    val folder: String, val title: String, val state: String, val auto: Boolean,
+) {
+    /** Same row with a new AUTO state (the toggle's confirmed answer, before the next list refresh). */
+    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a)
+}
+
+/** The answer of POST /api/desk/chats/{id}/auto. */
+class DeskAutoState(val id: String, val auto: Boolean)
 
 private fun JSONObject.str(k: String): String? = if (!has(k) || isNull(k)) null else optString(k)
 private fun JSONObject.strOr(k: String, d: String = ""): String = str(k) ?: d
@@ -169,7 +190,27 @@ object DeskParse {
     fun created(j: JSONObject) = DeskChatCreated(
         j.strOr("id"), j.strOr("engine"), j.strOr("model"), j.strOr("effort"),
         j.strOr("folder"), j.strOr("title"), j.strOr("state"),
+        auto = j.boolStrict("auto") == true,   // "true"/1 is not a bool: reads as off
     )
+
+    fun chats(j: JSONObject): List<DeskChatSummary> {
+        val arr = j.optJSONArray("chats") ?: JSONArray()
+        // Capped like the Pi caps it; a row without an id cannot be toggled, duplicate ids keep the first.
+        return (0 until minOf(arr.length(), 100)).mapNotNull { arr.optJSONObject(it) }
+            .filter { it.strStrict("id").isNotBlank() }
+            .map { c ->
+                DeskChatSummary(
+                    id = c.strStrict("id"), engine = c.strStrict("engine"), model = c.strStrict("model"),
+                    effort = c.strStrict("effort"), folder = c.strStrict("folder"), title = c.strStrict("title"),
+                    state = c.strStrict("state"), auto = c.boolStrict("auto") == true,
+                )
+            }
+            .distinctBy { it.id }
+    }
+
+    /** Null unless id is a string and auto a real bool: a missing/"false" auto must never read as a confirmed OFF. */
+    fun autoState(j: JSONObject): DeskAutoState? =
+        j.boolStrict("auto")?.let { DeskAutoState(j.strStrict("id"), it) }
 }
 
 // ------------------------------------------------------------------------------------------------ results
@@ -226,10 +267,10 @@ object DeskChat {
     /** The one engine whose folder is optional: empty means mc-desk's fixed local folder. */
     const val LOCAL_ENGINE = "local"
 
-    /** The signed content: exactly the six fields mc-pi hashes again from the posted body. */
+    /** The signed content: exactly the fields mc-pi hashes again from the posted body, AUTO included. */
     fun content(r: DeskChatRequest): Map<String, Any?> = mapOf(
         "engine" to r.engine, "model" to r.model, "folder" to r.folder,
-        "title" to r.title, "first_message" to r.firstMessage, "effort" to r.effort,
+        "title" to r.title, "first_message" to r.firstMessage, "effort" to r.effort, "auto" to r.auto,
     )
 
     /** `desk-chat|<mutation_id>|<ts>|<content hash>`. THE one place this text is built. */
@@ -240,6 +281,7 @@ object DeskChat {
     fun body(r: DeskChatRequest, mutationId: String, ts: Long, sig: String): JSONObject = JSONObject()
         .put("engine", r.engine).put("model", r.model).put("folder", r.folder)
         .put("title", r.title).put("first_message", r.firstMessage).put("effort", r.effort)
+        .put("auto", r.auto)
         .put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
 
     /**
@@ -316,6 +358,42 @@ object DeskLoad {
         s.state == "failed" && (s.model == modelId || s.model.isBlank())
 }
 
+/**
+ * Toggling one chat's AUTO mode. ON is tier H (one fingerprint arms it), OFF is tier 0 (no fingerprint,
+ * sig ""); mc-pi's tiers.chat_auto_tier decides the same way. THE one place this signed text is built.
+ */
+object DeskAuto {
+    fun tier(auto: Boolean): String = if (auto) "H" else "0"
+
+    fun content(chatId: String, auto: Boolean): Map<String, Any?> = mapOf("chat_id" to chatId, "auto" to auto)
+
+    /** `desk-chat-auto|<mutation_id>|<ts>|<content hash of {chat_id,auto}>`. */
+    fun signedText(mutationId: String, ts: Long, chatId: String, auto: Boolean): String =
+        "desk-chat-auto|$mutationId|$ts|${NeedsSigning.contentHash(content(chatId, auto))}"
+
+    fun body(auto: Boolean, mutationId: String, ts: Long, sig: String): JSONObject = JSONObject()
+        .put("auto", auto).put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
+
+    /** The toggle route for [chatId], percent-encoding anything outside the id shape mc-pi accepts. */
+    fun path(chatId: String): String {
+        val safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~"
+        val enc = StringBuilder()
+        for (b in chatId.toByteArray(Charsets.UTF_8)) {
+            val u = b.toInt() and 0xFF
+            val ch = u.toChar()
+            if (ch in safe) enc.append(ch) else enc.append("%%%02X".format(u))
+        }
+        return "/api/desk/chats/$enc/auto"
+    }
+}
+
+/** An AUTO toggle attempt: sign [signedText] when turning ON (tier H); OFF posts [body] with sig "". */
+class DeskPreparedAuto(
+    val chatId: String, val auto: Boolean, val mutationId: String, val ts: Long, val signedText: String,
+) {
+    fun body(sig: String): String = DeskAuto.body(auto, mutationId, ts, sig).toString()
+}
+
 /** A load attempt that still needs its fingerprint: sign [signedText] (tier H), then [body] is what is posted. */
 class DeskPreparedLoad(val model: String, val mutationId: String, val ts: Long, val signedText: String) {
     fun body(sig: String): String = DeskLoad.body(model, mutationId, ts, sig).toString()
@@ -372,6 +450,32 @@ class DeskClient(
             else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskChatCreated>)
         }
 
+    fun fetchChats(): DeskResult<List<DeskChatSummary>> = when (val r = exchange("GET", "/api/desk/chats", null)) {
+        is DeskResult.Ok -> DeskResult.Ok(DeskParse.chats(r.value))
+        else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<List<DeskChatSummary>>)
+    }
+
+    /** One fresh mutation_id per toggle attempt, exactly like [prepare]: a retry is a new attempt. */
+    fun prepareAuto(chatId: String, auto: Boolean): DeskPreparedAuto {
+        val id = chatId.trim()
+        val mid = newId(); val ts = nowSec()
+        return DeskPreparedAuto(id, auto, mid, ts, DeskAuto.signedText(mid, ts, id, auto))
+    }
+
+    /**
+     * Post one toggle. mc-pi already validates the daemon's echo; the app checks it again, so a reply
+     * about another chat (or the opposite state) is an error, never a shown AUTO state.
+     */
+    fun sendAuto(p: DeskPreparedAuto, sig: String): DeskResult<DeskAutoState> =
+        when (val r = exchange("POST", DeskAuto.path(p.chatId), p.body(sig))) {
+            is DeskResult.Ok -> {
+                val st = DeskParse.autoState(r.value)
+                if (st != null && st.id == p.chatId && st.auto == p.auto) DeskResult.Ok(st)
+                else DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the requested AUTO state for this chat")
+            }
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskAutoState>)
+        }
+
     private fun exchange(method: String, path: String, body: String?): DeskResult<JSONObject> = try {
         val r = transport.send(method, path, body)
         DeskErrors.map(r.status, r.json)
@@ -398,6 +502,20 @@ object Desk {
 
     suspend fun fetchLoadStatus(c: Context): DeskResult<DeskLoadStatus> =
         withContext(Dispatchers.IO) { client(c).fetchLoadStatus() }
+
+    suspend fun fetchChats(c: Context): DeskResult<List<DeskChatSummary>> =
+        withContext(Dispatchers.IO) { client(c).fetchChats() }
+
+    /**
+     * Toggle one chat's AUTO mode. ON asks for the fingerprint first (tier H, one prompt arms the chat);
+     * OFF posts straight away with no signature (tier 0), so disarming never waits on a prompt.
+     */
+    suspend fun setChatAuto(act: FragmentActivity, chatId: String, auto: Boolean, promptTitle: String): DeskResult<DeskAutoState> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareAuto(chatId, auto)
+        if (DeskAuto.tier(auto) == "0") return withContext(Dispatchers.IO) { cl.sendAuto(p, "") }
+        return signed(act, p.signedText, promptTitle) { sig -> cl.sendAuto(p, sig) }
+    }
 
     /**
      * Fingerprint, then start the chat. [promptTitle] is the prompt's subtitle, e.g. "Start chat · Claude · D:\projekty\x"

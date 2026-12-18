@@ -1,14 +1,19 @@
 # Desk chats: starting mc-desk chats from the phone
 
 The phone's "New chat" sheet starts a chat on mc-desk (the PC daemon) without the app ever holding a daemon
-token. mc-pi relays exactly four calls, using the same `MCDESK_URL` / `MCDESK_TOKEN` pair as the Needs relay
+token. mc-pi relays exactly six calls, using the same `MCDESK_URL` / `MCDESK_TOKEN` pair as the Needs relay
 (`pi/needs_hub.py`); the token stays in `mc-pi.env` and is never logged, echoed or sent to the phone.
-Implementation: `pi/desk_hub.py` (+ routes in `pi/mcpi.py`). Chat list / send are not duplicated here: Claude
-sessions already have `GET /api/sessions` and `POST /api/sessions/{sid}/message` (via the PC helper).
+Implementation: `pi/desk_hub.py` (+ routes in `pi/mcpi.py`). The Chats tab also lists the mc-desk chats
+(summaries only) with each chat's AUTO state and toggle. Claude sessions keep their own list / send
+(`GET /api/sessions`, `POST /api/sessions/{sid}/message` via the PC helper).
+
+**AUTO mode** is per chat: with AUTO on, the daemon auto-allows the chat's tool approvals and the chat
+decides its own questions instead of asking, so it can run overnight without babysitting. It can be armed
+at creation (the sheet's AUTO toggle, `auto: true`) or toggled on a live chat from the Chats list.
 
 Deploy order: **Pi before app** (an older Pi answers 404 on these routes; the app must treat that as
-"update the Pi"). mc-desk must serve `GET /api/engines` / `POST /api/chats` / `POST|GET /api/local/load`
-before these routes are useful.
+"update the Pi"). mc-desk must serve `GET /api/engines` / `GET|POST /api/chats` /
+`POST /api/chats/{id}/auto` / `POST|GET /api/local/load` before these routes are useful.
 
 ## Routes (mc-pi, app bearer token required on all)
 
@@ -47,14 +52,41 @@ Body (unknown fields refused with 400):
 
 ```json
 {"engine": "codex", "model": "gpt-x", "folder": "D:\\projekty\\x", "title": "Fix it",
- "first_message": "fix the bug", "effort": "high", "mutation_id": "…", "ts": 0, "sig": "…"}
+ "first_message": "fix the bug", "effort": "high", "auto": true, "mutation_id": "…", "ts": 0, "sig": "…"}
 ```
 
-All six content fields are strings; `model`, `folder`, `title` and `effort` may be `""`.
+The six string content fields are required (`model`, `folder`, `title` and `effort` may be `""`); `auto`
+is a bool arming AUTO mode from the first message. An old app that sends no `auto` still works: the signed
+content is then the old six fields and no `auto` is forwarded.
 Success: the daemon's status (201, or 200 on a deduped replay) with a sanitized
-`{id, engine, model, effort, folder, title, state}` — nothing else the daemon sent reaches the app.
+`{id, engine, model, effort, folder, title, state, auto}` — nothing else the daemon sent reaches the app.
+The daemon's `auto` echo wins (a non-boolean echo is `502 relay_bad_response`); with no echo, the asked-for
+value is reported.
 A replayed successful `mutation_id` (same payload, within 10 minutes) returns the stored result with
 `"deduped": true` added, without calling the daemon again.
+
+### `GET /api/desk/chats` → daemon `GET /api/chats`
+
+Read-only, no signature. Returns `{"chats": [{id, engine, model, effort, folder, title, state, auto}, …]}`
+(≤ 100 rows, daemon order, duplicate ids dropped, rows whose id the phone could not toggle back dropped).
+Only known fields reach the app, strings cleaned/capped and the token redacted; `auto` is `true` only
+when the daemon sent a real boolean.
+
+### `POST /api/desk/chats/{id}/auto` → daemon `POST /api/chats/{id}/auto`
+
+Toggles one live chat's AUTO mode. Body (unknown fields refused with 400):
+
+```json
+{"auto": true, "mutation_id": "…", "ts": 0, "sig": "…"}
+```
+
+Turning AUTO **on** is tier H (one fingerprint arms the chat); turning it **off** is tier 0 — no
+fingerprint, `sig` is `""`, disarming never waits on a prompt (`tiers.chat_auto_tier`). Forwarded to the
+daemon: exactly `{auto, mutation_id}`. Success is the daemon's status with `{id, auto}`; the daemon must
+echo the same chat id and the requested `auto` bool (flat, or nested under `chat` as a summary) —
+anything else is `502 relay_bad_response` and the signature is released, so the same signed body may
+retry (the toggle is idempotent, the `mutation_id` dedupes). The same 10-minute mutation replay cache
+as chats applies (its own cache).
 
 ### `POST /api/desk/local/load` → daemon `POST /api/local/load`
 
@@ -90,8 +122,12 @@ new session in a non-default permission mode, so the 5-minute window key is neve
 
 ```
 desk-chat|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
-                               {engine, model, folder, title, first_message, effort}>
+                               {engine, model, folder, title, first_message, effort, auto}>
 ```
+
+Arming AUTO at creation rides on that same fingerprint. Toggling AUTO on a live chat signs
+`desk-chat-auto|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {chat_id, auto}>` at tier H;
+turning it off is tier 0 (no signature).
 
 Canonical JSON: sorted keys, separators `(",", ":")`, UTF-8, no ASCII escaping
 (`needs_hub.content_hash`). `ts` is epoch seconds; the signature must be fresh (300 s) and is single-use,
@@ -134,8 +170,9 @@ was decided on the PC — daemon unreachable, a relay failure, or the Pi-side un
 **not** on a daemon `400`/`409`/`429` answer to the forwarded load: the daemon decided, so a retry (e.g.
 after the rate limit) re-signs.
 
-Forwarded to the daemon: exactly `{engine, model, folder, title, first_message, effort, mutation_id}`
-for a chat, exactly `{model}` for a load, with `Authorization: Bearer <MCDESK_TOKEN>` and
+Forwarded to the daemon: exactly `{engine, model, folder, title, first_message, effort, auto, mutation_id}`
+for a chat (`auto` omitted only for an old app that sent none), exactly `{auto, mutation_id}` for an AUTO
+toggle, exactly `{model}` for a load, with `Authorization: Bearer <MCDESK_TOKEN>` and
 `Content-Type: application/json`. No app headers are forwarded, redirects are not followed (a redirect
 would carry the token to another host), timeout 15 s (8 s for the engine list and the load status), no
 automatic retry.
@@ -151,5 +188,5 @@ automatic retry.
 | 404 | `not_configured` | `MCDESK_URL`/`MCDESK_TOKEN` unset on the Pi (same as Needs) |
 | 409 | `mutation_id_reused` | same `mutation_id`, different payload |
 | 502 | `relay_auth` | daemon refused mc-pi's token (its 401/403 never reach the app) |
-| 502 | `relay_error` / `relay_bad_response` | daemon answered something unexpected (incl. a redirect, non-JSON, no chat id, an unknown load state) |
+| 502 | `relay_error` / `relay_bad_response` | daemon answered something unexpected (incl. a redirect, non-JSON, no chat id, a non-boolean or mismatched AUTO echo, an unknown load state) |
 | 503 | `mc_offline` | daemon unreachable; the signature is released, so the same signed body may be retried |

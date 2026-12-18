@@ -27,6 +27,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -138,6 +140,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
     var folderTouched by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var firstMessage by remember { mutableStateOf("") }
+    var auto by remember { mutableStateOf(false) }   // AUTO mode from the first message (no babysitting)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // The local model being loaded right now (fingerprint + poll); non-null blocks Start and a second load.
@@ -176,7 +179,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
 
     val data = loaded
     val engine = data?.engine(engineId)
-    val request = DeskChatRequest(engineId, model, folder, title, firstMessage, effort).normalized()
+    val request = DeskChatRequest(engineId, model, folder, title, firstMessage, effort, auto).normalized()
     val problem = if (data == null) "Loading engines…" else DeskChat.validate(request, engine, data.folderRoots)
     // The folder problem is shown under the field; "write a first message" is not nagged about before typing.
     val folderProblem = if (data == null || engine == null) null else DeskChat.folderProblem(engineId, request.folder, data.folderRoots)
@@ -201,12 +204,14 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
         if (act == null) { error = "No activity to ask for a fingerprint."; return }
         busy = true; error = null          // instant feedback; the button stays busy through prompt + request
         val summary = "Start chat · ${engine?.label ?: engineId}" +
+            (if (request.auto) " · AUTO on" else "") +
             (if (request.folder.isNotBlank()) " · ${request.folder}" else "")
         scope.launch {
             try {
                 when (val r = Desk.createChat(act, request, summary.take(60))) {
                     is DeskResult.Ok -> {
-                        Toast.makeText(ctx, "Chat started${if (r.value.title.isNotBlank()) ": ${r.value.title}" else ""}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(ctx, "Chat started${if (r.value.title.isNotBlank()) ": ${r.value.title}" else ""}" +
+                            if (r.value.auto) " · AUTO on" else "", Toast.LENGTH_LONG).show()
                         onStarted(); onClose()
                     }
                     is DeskResult.Cancelled -> error = r.reason
@@ -405,6 +410,27 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}) {
                         label = { Text("First message", maxLines = 1) },
                         minLines = 4, maxLines = 10, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                     )
+                    // AUTO mode: armed by the same Start fingerprint; can be turned off any time in the Chats list.
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(if (auto) Mc.Chip else Mc.Card)
+                            .border(1.dp, if (auto) Mc.Accent else Mc.Border, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(if (auto) "AUTO on" else "AUTO mode", color = Mc.Text, fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Approvals are allowed automatically and questions are decided by the chat itself. " +
+                                "It runs without babysitting until you turn AUTO off.",
+                                color = Mc.Muted, fontSize = 13.sp)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Switch(
+                            checked = auto, onCheckedChange = { if (!busy && loadingModel == null) auto = it },
+                            enabled = !anyBusy, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent),
+                        )
+                    }
                     error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }
                     Button(
                         enabled = !anyBusy && problem == null, onClick = { start() },

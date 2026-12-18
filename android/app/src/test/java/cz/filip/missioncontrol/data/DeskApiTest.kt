@@ -78,16 +78,16 @@ class DeskApiTest {
     @Test fun signedTextAndCanonicalHash() {
         val r = DeskChatRequest("claude", "sonnet", "D:\\projekty\\mc-desk", "", "Ahoj, oprav \"x\"\nprosím", "")
         assertEquals(
-            "9e85f86047123d11d1dfc81ab3b9ca72f254ba9077e7b728254e555275607690",
+            "15cdc11f9d97799f98f90d27e90f24ed6e81baf4a3f9f7472b2474780c586828",
             NeedsSigning.contentHash(DeskChat.content(r)),
         )
         assertEquals(
-            "desk-chat|mid-12345678|1700000000|9e85f86047123d11d1dfc81ab3b9ca72f254ba9077e7b728254e555275607690",
+            "desk-chat|mid-12345678|1700000000|15cdc11f9d97799f98f90d27e90f24ed6e81baf4a3f9f7472b2474780c586828",
             DeskChat.signedText("mid-12345678", 1700000000, r),
         )
         val local = DeskChatRequest("local", "qwen", "", "Test", "hi", "high")
         assertEquals(
-            "desk-chat|mid-87654321|1700000001|7bac5f92ff46dca1d50eb8665913a1593ac8d730e2d17990eb72293fcaed20e8",
+            "desk-chat|mid-87654321|1700000001|0f6158f8735acc527307c313a01e91afb2c7505aa09903ea37d806d0590a1493",
             DeskChat.signedText("mid-87654321", 1700000001, local),
         )
     }
@@ -104,8 +104,9 @@ class DeskApiTest {
         assertEquals("claude", b.getString("engine")); assertEquals("D:\\projekty\\x", b.getString("folder"))
         assertEquals("T", b.getString("title")); assertEquals("hi", b.getString("first_message"))
         assertEquals("", b.getString("effort")); assertEquals("mutation-1", b.getString("mutation_id"))
+        assertEquals(false, b.getBoolean("auto"))           // AUTO off is sent explicitly, and signed
         assertEquals(1_700_000_000L, b.getLong("ts")); assertEquals("SIG", b.getString("sig"))
-        assertEquals(9, b.length())
+        assertEquals(10, b.length())
         // A new attempt is a new mutation_id (never reuse one after a failure/cancel).
         assertEquals("mutation-2", c.prepare(p.request).mutationId)
         assertTrue(Regex("[A-Za-z0-9_-]{8,128}").matches(java.util.UUID.randomUUID().toString()))
@@ -332,5 +333,96 @@ class DeskApiTest {
         assertTrue(c.fetchEngines() is DeskResult.Offline)
         t.script.add(ApiError(0, "Pi not reachable (home Wi-Fi or VPN?)"))
         assertTrue(c.send(p, "SIG") is DeskResult.Offline)
+    }
+
+    @Test fun autoModeSigningBodyListAndClient() {
+        // Tiers: ON arms with a fingerprint, OFF never waits for one (mc-pi tiers.chat_auto_tier agrees).
+        assertEquals("H", DeskAuto.tier(true)); assertEquals("0", DeskAuto.tier(false))
+        // Vectors: sha256 of canonical {"auto":true,"chat_id":"c-1"} / {"auto":false,...}, computed with Python.
+        assertEquals(
+            "a7cb023e1b57b87d808cd21df975858e001b0d69adca4a6cfec7441aa911efa6",
+            NeedsSigning.contentHash(DeskAuto.content("c-1", true)),
+        )
+        assertEquals(
+            "desk-chat-auto|mid-12345678|1700000000|a7cb023e1b57b87d808cd21df975858e001b0d69adca4a6cfec7441aa911efa6",
+            DeskAuto.signedText("mid-12345678", 1700000000, "c-1", true),
+        )
+        assertEquals(
+            "desk-chat-auto|mid-12345678|1700000000|d9afba182a13516aa7fce2533d1ef0944c9aa8acf352bfebbe87dde40fcd5c6a",
+            DeskAuto.signedText("mid-12345678", 1700000000, "c-1", false),
+        )
+        assertEquals("/api/desk/chats/c-1/auto", DeskAuto.path("c-1"))
+        assertEquals("/api/desk/chats/a%2Fb%20c/auto", DeskAuto.path("a/b c"))   // never a path escape
+
+        // A new chat with AUTO on: auto is in the signed content and the posted body, byte for byte.
+        val autoReq = DeskChatRequest("claude", "sonnet", "D:\\projekty\\x", "", "hi", "", auto = true)
+        assertEquals(
+            "fa4b5c71f6aba06235840d803948c95ea3bdc4fe42451abfcc29c6134528b5d1",
+            NeedsSigning.contentHash(DeskChat.content(autoReq)),
+        )
+        assertTrue(JSONObject(DeskChat.body(autoReq, "mutation-1", 1L, "SIG").toString()).getBoolean("auto"))
+        assertTrue(autoReq.normalized().auto)
+
+        val t = FakeDeskTransport()
+        var ids = 0
+        val c = DeskClient(t, { "mutation-${++ids}" }, { 1_700_000_000L })
+        val p = c.prepareAuto(" c-1 ", true)
+        assertEquals("c-1", p.chatId)                       // trimmed once, signed == posted
+        assertEquals(DeskAuto.signedText("mutation-1", 1_700_000_000L, "c-1", true), p.signedText)
+        val b = JSONObject(p.body("SIG"))
+        assertEquals(true, b.getBoolean("auto")); assertEquals("mutation-1", b.getString("mutation_id"))
+        assertEquals(1_700_000_000L, b.getLong("ts")); assertEquals("SIG", b.getString("sig"))
+        assertEquals(4, b.length())
+        assertEquals("mutation-2", c.prepareAuto("c-1", false).mutationId)   // a retry is a new attempt
+
+        t.script.add(RawReply(200, JSONObject("""{"id":"c-1","auto":true}""")))
+        val on = c.sendAuto(p, "SIG")
+        assertTrue(on is DeskResult.Ok)
+        val onVal = (on as DeskResult.Ok).value
+        assertEquals("c-1", onVal.id); assertTrue(onVal.auto)
+        assertEquals("POST", t.sent.last().first); assertEquals("/api/desk/chats/c-1/auto", t.sent.last().second)
+
+        // A reply about another chat, or the opposite state, is an error - never a shown AUTO state.
+        for (reply in listOf("""{"id":"c-2","auto":true}""", """{"id":"c-1","auto":false}""", """{"id":"c-1","auto":"true"}""")) {
+            t.script.add(RawReply(200, JSONObject(reply)))
+            val r = c.sendAuto(p, "SIG")
+            assertTrue(r is DeskResult.Error)
+            assertEquals("relay_bad_response", (r as DeskResult.Error).code)
+        }
+        // OFF posts with sig "" (tier 0); refusals keep mc-pi's words.
+        val off = c.prepareAuto("c-1", false)
+        t.script.add(RawReply(200, JSONObject("""{"id":"c-1","auto":false}""")))
+        assertTrue(c.sendAuto(off, "") is DeskResult.Ok)
+        assertEquals("", JSONObject(t.sent.last().third!!).getString("sig"))
+        // An OFF answer with a missing or string auto is not a confirmed OFF.
+        for (reply in listOf("""{"id":"c-1"}""", """{"id":"c-1","auto":"false"}""", """{"id":"c-1","auto":0}""")) {
+            t.script.add(RawReply(200, JSONObject(reply)))
+            val r = c.sendAuto(off, "")
+            assertTrue(r is DeskResult.Error)
+            assertEquals("relay_bad_response", (r as DeskResult.Error).code)
+        }
+        t.script.add(RawReply(403, JSONObject("""{"error":"fingerprint","detail":"needs a fresh fingerprint","tier":"H"}""")))
+        val refused = c.sendAuto(p, "")
+        assertTrue(refused is DeskResult.Error)
+        assertEquals(403, (refused as DeskResult.Error).status); assertEquals("fingerprint", refused.code)
+
+        // Chat list: AUTO state per chat, wrong-typed auto reads off, junk/duplicate rows dropped.
+        t.script.add(RawReply(200, JSONObject("""{"chats":[
+            {"id":"c-1","engine":"claude","model":"sonnet","folder":"D:\\projekty\\x","title":"Fix it","state":"working","auto":true},
+            {"id":"c-2","engine":"local","title":"Night","state":"idle","auto":"true"},
+            {"id":"c-1","title":"duplicate"},{"title":"no id"},"junk"]}""")))
+        val chats = c.fetchChats()
+        assertTrue(chats is DeskResult.Ok)
+        val rows = (chats as DeskResult.Ok).value
+        assertEquals(listOf("c-1", "c-2"), rows.map { it.id })
+        assertTrue(rows[0].auto); assertFalse(rows[1].auto)
+        assertEquals("Fix it", rows[0].title); assertEquals("working", rows[0].state)
+        assertFalse(rows[0].withAuto(false).auto); assertEquals("c-1", rows[0].withAuto(false).id)
+        assertEquals(Triple("GET", "/api/desk/chats", null), t.sent.last())
+        assertEquals(emptyList<DeskChatSummary>(), DeskParse.chats(JSONObject("{}")))
+        // Created echo: auto parsed strictly.
+        assertTrue(DeskParse.created(JSONObject("""{"id":"c9","auto":true}""")).auto)
+        assertFalse(DeskParse.created(JSONObject("""{"id":"c9","auto":"true"}""")).auto)
+        assertFalse(DeskParse.created(JSONObject("""{"id":"c9"}""")).auto)
     }
 }

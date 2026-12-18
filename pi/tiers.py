@@ -16,6 +16,9 @@ Tiers:
 Unchanged (not approval answers): change auto-approve (H), a new session
 (M default mode, else H), starting an mc-desk chat (H), loading a local
 model (H), key registration (H), and messages typed into a session (M).
+Per-chat AUTO mode (desk_hub.py): arming it is H (one fingerprint, then the
+chat auto-allows its approvals overnight), disarming it is "0" (stopping a
+chat must never wait on a fingerprint).
 The destructive-pattern classifier below is retained as risk_tier so an
 always-allow rule still never auto-allows a destructive command; it no
 longer raises an approval answer's fingerprint tier.
@@ -174,3 +177,12 @@ def local_load_tier() -> str:
     is H: it restarts the local AI server on the PC and evicts the loaded model, so the 5-minute window key
     is never enough."""
     return "H"
+
+
+def chat_auto_tier(auto) -> str:
+    """Toggling one mc-desk chat's AUTO mode from the phone (desk_hub.py): turning it ON is H - one
+    fingerprint arms a chat that then auto-allows every tool approval (and answers its own questions)
+    until it is turned off, the same class as changing auto-approve. Turning it OFF is "0": disarming
+    must never wait on a fingerprint. Anything that is not exactly False is treated as ON (H), so a
+    malformed value can never slip through at tier 0; desk_hub refuses non-booleans before this anyway."""
+    return "0" if auto is False else "H"

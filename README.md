@@ -24,11 +24,13 @@ No addresses, tokens or keys are stored in this repository.
 ## Fingerprint tiers
 Everything the phone sends to Claude is signed with a key in the Android KeyStore; `mc-pi` checks the signature and
 decides how strong it must be (`pi/tiers.py`):
-- **0, no fingerprint:** any Deny without a note, picking an offered option in a question.
+- **0, no fingerprint:** any Deny without a note, picking an offered option in a question, turning a
+  chat's AUTO mode off.
 - **M, 5-minute window:** routine Allow, plan approval, free-text answers, messages, starting a session in the default
   mode. One fingerprint (or PIN) opens a 5-minute window; a second KeyStore key signs without a prompt inside it.
 - **H, every time:** changing auto-approve, a new session in any other permission mode, starting a new mc-desk chat
-  (any engine: `docs/desk-chats.md`), "Allow once" on a Claude app
+  (any engine: `docs/desk-chats.md`), turning a chat's AUTO mode on (one fingerprint arms a chat that then
+  auto-allows its approvals and answers its own questions, so it runs overnight), "Allow once" on a Claude app
   card, key changes, and Bash / PowerShell commands that look destructive (rm/del -r, git push or force,
   deploy / publish / release, `curl | sh`, registry, money, ssh). Unknown tools and unreadable commands are H as well.
 

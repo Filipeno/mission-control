@@ -2,25 +2,37 @@
 
 mc-pi holds mc-desk's MAIN token (MCDESK_URL / MCDESK_TOKEN in mc-pi.env, the same pair needs_hub.py uses).
 The Android app never sees it: it talks to mc-pi with its own app bearer token, and mc-pi forwards exactly
-four calls to the daemon, with only the validated fields and no app headers:
+six calls to the daemon, with only the validated fields and no app headers:
 
-  GET  /api/desk/engines     -> daemon GET  /api/engines     (read; app bearer only, like GET /api/needs)
-  POST /api/desk/chats       -> daemon POST /api/chats       (tier H: a fingerprint every time)
-  POST /api/desk/local/load  -> daemon POST /api/local/load  (tier H: a fingerprint every time)
-  GET  /api/desk/local/load  -> daemon GET  /api/local/load  (read; app bearer only)
+  GET  /api/desk/engines          -> daemon GET  /api/engines          (read; app bearer only, like GET /api/needs)
+  GET  /api/desk/chats            -> daemon GET  /api/chats            (read; chat summaries, sanitised, incl. auto)
+  POST /api/desk/chats            -> daemon POST /api/chats            (tier H: a fingerprint every time)
+  POST /api/desk/chats/{id}/auto  -> daemon POST /api/chats/{id}/auto  (AUTO on: tier H; off: tier 0)
+  POST /api/desk/local/load       -> daemon POST /api/local/load       (tier H: a fingerprint every time)
+  GET  /api/desk/local/load       -> daemon GET  /api/local/load       (read; app bearer only)
 
-POST body: {engine, model, folder, title, first_message, effort, mutation_id, ts, sig}; unknown fields are
-refused. Signed message (tiers.new_chat_tier() == "H": a writer chat with an arbitrary first message, like a
-new session in a non-default permission mode):
+POST body: {engine, model, folder, title, first_message, effort, auto, mutation_id, ts, sig}; unknown fields
+are refused. `auto` (per-chat AUTO mode: the chat auto-allows its tool approvals and answers its own
+questions, so it can run overnight) is a bool; an old app that sends no `auto` still works - the signed
+content then is the old six fields and nothing about auto is forwarded. Signed message
+(tiers.new_chat_tier() == "H": a writer chat with an arbitrary first message, like a new session in a
+non-default permission mode; arming AUTO at creation rides on the same fingerprint):
 
   desk-chat|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
-                                 {engine, model, folder, title, first_message, effort}>
+                                 {engine, model, folder, title, first_message, effort, auto}>
 
 canonical JSON = needs_hub.content_hash (sorted keys, (",", ":") separators, UTF-8, no ASCII escaping).
 claude_hub.verify() makes each signature single-use, so a replayed body is refused; a successful result is
 also kept per mutation_id for 10 minutes (checked before the signature, like needs_hub._once) so an app retry
 after a lost response replays the result instead of starting a second chat. The mutation_id is forwarded too:
 the daemon dedupes the same id + payload itself and 409s a different payload.
+
+Toggling a live chat's AUTO mode is its own signed mutation, {auto, mutation_id, ts, sig} over
+"desk-chat-auto|<mutation_id>|<ts>|<content_hash({chat_id, auto})>" (tiers.chat_auto_tier: ON is H - one
+fingerprint arms the chat - OFF is "0", disarming never waits on a fingerprint; an OFF body sends sig "").
+The same 10-minute mutation replay cache as chats applies (separate cache). Forwarded to the daemon:
+exactly {auto, mutation_id}; the daemon's answer must echo the same chat id and the requested auto bool,
+anything else is a 502 relay_bad_response, never passed through for the app to guess at.
 
 The local engine lists every registry model (note / tok_s / ctx / spec / tuned / bench passed through
 sanitised, loaded_id on the engine). Loading a not-loaded local model from the sheet is its own signed call,
@@ -30,8 +42,9 @@ Before forwarding, the Pi fetches the daemon's engines and validates the model a
 it received; it then forwards exactly {model}. The load is async on the daemon (202 loading|loaded); the app
 polls GET /api/desk/local/load. The same 10-minute mutation replay cache as chats applies (separate cache).
 
-Chat list / send already exist for Claude sessions (GET /api/sessions, POST /api/sessions/{sid}/message via
-the PC helper); this relay only adds engine discovery + chat creation against mc-desk. Contract: docs/desk-chats.md.
+Claude sessions already have their list / send (GET /api/sessions, POST /api/sessions/{sid}/message via the
+PC helper); this relay adds engine discovery, chat creation, the mc-desk chat list (summaries only, so the
+phone can show each chat's AUTO state) and the AUTO toggle against mc-desk. Contract: docs/desk-chats.md.
 The daemon token is never logged, echoed or returned: every error text passes through _redact().
 """
 import hashlib
@@ -42,6 +55,7 @@ import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import tiers
@@ -54,8 +68,13 @@ MAX_RESPONSE = 1_000_000
 ENGINES = ("claude", "local", "codex", "gemini")
 EFFORTS = ("", "low", "medium", "high", "xhigh")
 CONTENT_FIELDS = ("engine", "model", "folder", "title", "first_message", "effort")
-BODY_FIELDS = frozenset(CONTENT_FIELDS + ("mutation_id", "ts", "sig"))
+# `auto` is optional in the body (old app): when present it joins the signed content and is forwarded.
+BODY_FIELDS = frozenset(CONTENT_FIELDS + ("auto", "mutation_id", "ts", "sig"))
 LOAD_FIELDS = frozenset(("model", "mutation_id", "ts", "sig"))
+AUTO_FIELDS = frozenset(("auto", "mutation_id", "ts", "sig"))
+MAX_CHATS = 100                     # chat summaries per list answer; the daemon's order is kept
+# A chat id the phone may toggle: the needs_hub id shape. ".." is refused separately (path games).
+CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 LOAD_STATES = ("idle", "loading", "loaded", "failed")   # daemon load status; a POST answers loading|loaded
 MAX_TITLE = 120
 MAX_FIRST_MESSAGE = 64 * 1024       # bytes of UTF-8, as the daemon counts it
@@ -99,6 +118,8 @@ class DeskHub:
         self._muts = {}                        # (token hash, mutation_id) -> {"hash", "result", "at"}
         self._load_lock = threading.Lock()     # loads likewise, in their own cache (a chat id never replays a load)
         self._load_muts = {}
+        self._auto_lock = threading.Lock()     # AUTO toggles likewise, in their own cache
+        self._auto_muts = {}
 
     @property
     def configured(self) -> bool:
@@ -237,7 +258,7 @@ class DeskHub:
         roots = [r for r in (self._clean(x, MAX_FOLDER) for x in raw_roots[:16]) if r]
         return {"engines": engines, "folder_roots": roots}
 
-    # ------------------------------------------------------------ POST /api/desk/chats
+    # ------------------------------------------------------------ chats (list, create, AUTO toggle)
 
     @staticmethod
     def _model_ok(model: str) -> bool:
@@ -246,9 +267,41 @@ class DeskHub:
         return len(model) <= MAX_MODEL and not model.startswith("-") and not _control(model) \
             and not any(ch.isspace() or ch in "`$;|&<>'\"\\()" for ch in model)
 
+    # ------------------------------------------------------------ GET /api/desk/chats
+
+    def _clean_chat(self, raw):
+        """One daemon chat summary, or None: only the known fields, strings cleaned/capped, `auto` only
+        ever a real bool (anything else reads as off, never coerced from "true"/1). A row whose id the
+        phone could not toggle back is dropped."""
+        if not isinstance(raw, dict):
+            return None
+        cid = self._clean(raw.get("id"), 128)
+        if not CHAT_ID_RE.match(cid) or ".." in cid:
+            return None
+        return {"id": cid, "engine": self._clean(raw.get("engine"), 40),
+                "model": self._clean(raw.get("model"), MAX_MODEL), "effort": self._clean(raw.get("effort"), 16),
+                "folder": self._clean(raw.get("folder"), MAX_FOLDER), "title": self._clean(raw.get("title"), 200),
+                "state": self._clean(raw.get("state"), 40), "auto": raw.get("auto") is True}
+
+    def chats(self) -> dict:
+        """GET /api/desk/chats -> {"chats": [sanitized summaries incl. auto]} (read, app bearer only)."""
+        _, out = self._call("GET", "/api/chats", None, ENGINES_TIMEOUT)
+        raw = out.get("chats") if isinstance(out.get("chats"), list) else []
+        seen, chats = set(), []
+        for item in raw[:MAX_CHATS]:
+            chat = self._clean_chat(item)
+            if chat and chat["id"] not in seen:
+                seen.add(chat["id"])
+                chats.append(chat)
+        return {"chats": chats}
+
+    # ------------------------------------------------------------ POST /api/desk/chats
+
     @staticmethod
     def _validate(d) -> dict:
-        """The six content fields, exactly as signed and forwarded; anything else is a 400 before any relay."""
+        """The content fields, exactly as signed and forwarded; anything else is a 400 before any relay.
+        The six string fields are required; `auto`, when present, must be a bool and joins the content
+        (an old app without it signs/forwards the old six fields, so it keeps working)."""
         if not isinstance(d, dict):
             raise NeedsError(400, "bad_args", "a JSON object body is required")
         unknown = sorted(set(d) - BODY_FIELDS)
@@ -259,6 +312,10 @@ class DeskHub:
             if not isinstance(d.get(k), str):
                 raise NeedsError(400, "bad_args", f"{k} (a string) is required")
             c[k] = d[k]
+        if "auto" in d:
+            if not isinstance(d["auto"], bool):
+                raise NeedsError(400, "bad_args", "auto (a boolean) is required")
+            c["auto"] = d["auto"]
         if c["engine"] not in ENGINES:
             raise NeedsError(400, "bad_args", "engine must be one of " + ", ".join(ENGINES))
         if c["effort"] not in EFFORTS:
@@ -315,14 +372,78 @@ class DeskHub:
             chat = {"id": self._clean(out.get("id"), 128), "engine": self._clean(out.get("engine"), 40),
                     "model": self._clean(out.get("model"), MAX_MODEL), "effort": self._clean(out.get("effort"), 16),
                     "folder": self._clean(out.get("folder"), MAX_FOLDER), "title": self._clean(out.get("title"), 200),
-                    "state": self._clean(out.get("state"), 40)}
+                    "state": self._clean(out.get("state"), 40),
+                    # The daemon's echo wins; no echo (older daemon) falls back to what was asked for.
+                    "auto": out["auto"] if isinstance(out.get("auto"), bool) else content.get("auto", False)}
+            if "auto" in out and not isinstance(out["auto"], bool):
+                if sig:
+                    self.claude.release_sig(sig)
+                raise NeedsError(502, "relay_bad_response", "mc-desk returned a non-boolean auto")
             if not chat["id"]:
                 if sig:
                     self.claude.release_sig(sig)   # same as any other relay failure: the signed body may retry
                 raise NeedsError(502, "relay_bad_response", "mc-desk did not return a chat id")
             self._muts[(token_hash, mid)] = {"hash": phash, "result": (status, chat), "at": time.time()}
-            self.log("claude", f"New {content['engine']} chat started from the phone")
+            self.log("claude", f"New {content['engine']} chat started from the phone"
+                               + (" (AUTO on)" if chat["auto"] else ""))
             return status, chat
+
+    # ------------------------------------------------------------ POST /api/desk/chats/{id}/auto
+
+    def set_chat_auto(self, token_hash: str, chat_id: str, d) -> tuple:
+        """POST /api/desk/chats/{id}/auto -> (status, {"id", "auto"}). ON is tier H, OFF is tier 0
+        (tiers.chat_auto_tier); exactly {auto, mutation_id} is forwarded. The daemon must echo the same
+        chat id and the requested auto bool (flat, or nested under "chat" as a summary) - anything else
+        is a 502, and the signature is released so the same signed body may retry (the toggle is
+        idempotent and the mutation_id dedupes)."""
+        if not isinstance(chat_id, str) or not CHAT_ID_RE.match(chat_id) or ".." in chat_id:
+            raise NeedsError(400, "bad_args", "bad chat id")
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - AUTO_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        auto = d.get("auto")
+        if not isinstance(auto, bool):
+            raise NeedsError(400, "bad_args", "auto (a boolean) is required")
+        mid = str(d.get("mutation_id") or "")
+        if not MUT_RE.match(mid):
+            raise NeedsError(400, "bad_args", "mutation_id (8-128 letters, digits, - _) is required")
+        content = {"chat_id": chat_id, "auto": auto}
+        phash = content_hash(content)
+        with self._auto_lock:
+            now = time.time()
+            self._auto_muts = {k: e for k, e in self._auto_muts.items() if now - e["at"] <= MUTATION_TTL}
+            prev = self._auto_muts.get((token_hash, mid))
+            if prev is not None:
+                if prev["hash"] != phash:
+                    raise NeedsError(409, "mutation_id_reused", "this mutation_id was used for a different request")
+                status, result = prev["result"]
+                return status, dict(result, deduped=True)
+            ts = d.get("ts")
+            if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
+                raise NeedsError(400, "bad_args", "bad ts")
+            sig = d.get("sig") if isinstance(d.get("sig"), str) and len(d["sig"]) <= 512 else ""
+            tier = tiers.chat_auto_tier(auto)
+            try:
+                self.claude.verify(token_hash, f"desk-chat-auto|{mid}|{ts}|{phash}", sig, ts, tier=tier)
+            except PermissionError as e:
+                raise NeedsError(403, "fingerprint", str(e), tier=tier) from None
+            try:
+                status, out = self._call("POST", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/auto",
+                                         {"auto": auto, "mutation_id": mid}, CREATE_TIMEOUT)
+                echoed = out.get("chat") if isinstance(out.get("chat"), dict) else out
+                if self._clean(echoed.get("id"), 128) != chat_id or echoed.get("auto") is not auto:
+                    raise NeedsError(502, "relay_bad_response",
+                                     "mc-desk did not confirm the requested AUTO state for this chat")
+            except NeedsError as e:
+                if sig and e.status not in (400, 409):
+                    self.claude.release_sig(sig)   # nothing was decided: the signed body may be tried again
+                raise
+            result = {"id": chat_id, "auto": auto}
+            self._auto_muts[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
+            self.log("claude", f"AUTO {'on' if auto else 'off'} for a chat from the phone")
+            return status, result
 
     # ------------------------------------------------------------ local model load
 

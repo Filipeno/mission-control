@@ -237,6 +237,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     return@Column
                 }
                 if (section == ClaudeSection.Chats) {
+                    DeskChatsSection()   // mc-desk chats with their AUTO state + toggle (DeskChats.kt)
                     val l = live
                     if (l != null) SessionList(l, onOpen = { openSid = it }, onConfig = { gateConfig = true }, part = SessionPart.Sessions)
                     Label(if (l != null) "Other AIs" else "Sessions")

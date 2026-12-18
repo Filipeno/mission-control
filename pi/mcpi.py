@@ -1136,12 +1136,23 @@ def make_app(state: AppState):
     def desk_engines(req: Request):
         return desk_call(req, state.desk.engines)
 
+    @app.get("/api/desk/chats")
+    def desk_chats_list(req: Request):
+        return desk_call(req, state.desk.chats)
+
     @app.post("/api/desk/chats")
     def desk_chats(req: Request, d: dict = Body(default={})):
         def create():
             status, chat = state.desk.create_chat(_hash_token(bearer(req)), d)
             return JSONResponse(chat, status_code=status)
         return desk_call(req, create)
+
+    @app.post("/api/desk/chats/{chat_id}/auto")
+    def desk_chat_auto(req: Request, chat_id: str, d: dict = Body(default={})):
+        def toggle():
+            status, result = state.desk.set_chat_auto(_hash_token(bearer(req)), chat_id, d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, toggle)
 
     @app.post("/api/desk/local/load")
     def desk_local_load(req: Request, d: dict = Body(default={})):

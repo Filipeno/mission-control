@@ -113,6 +113,14 @@ class Base(unittest.TestCase):
                                       ensure_ascii=False).encode("utf-8")).hexdigest()
         return dict(c, mutation_id=mid, ts=ts, sig=(key or self.key).sign(f"desk-chat|{mid}|{ts}|{h}"))
 
+    def signed_auto(self, chat_id="c-1", auto=True, key=None, mid=None, sig=True):
+        mid = mid or secrets.token_hex(8)
+        ts = int(time.time())
+        h = hashlib.sha256(json.dumps({"chat_id": chat_id, "auto": auto}, sort_keys=True,
+                                      separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        return {"auto": auto, "mutation_id": mid, "ts": ts,
+                "sig": (key or self.key).sign(f"desk-chat-auto|{mid}|{ts}|{h}") if sig else ""}
+
     def signed_load(self, model="qwen36", key=None, mid=None):
         mid = mid or secrets.token_hex(8)
         ts = int(time.time())
@@ -224,11 +232,12 @@ class Create(Base):
         op = FakeOpener((201, CHAT))
         status, chat = self.hub(op).create_chat(TH, self.signed())
         self.assertEqual(status, 201)
-        self.assertEqual(chat, {k: CHAT[k] for k in ("id", "engine", "model", "effort", "folder", "title", "state")})
+        self.assertEqual(chat, dict({k: CHAT[k] for k in ("id", "engine", "model", "effort", "folder", "title", "state")},
+                                    auto=False))   # no auto asked, none echoed: off
         call = op.calls[0]
         self.assertEqual((call["method"], call["url"]), ("POST", "http://127.0.0.1:17871/api/chats"))
         self.assertEqual(set(call["body"]), {"engine", "model", "folder", "title", "first_message", "effort",
-                                             "mutation_id"})
+                                             "mutation_id"})   # old body without auto forwards no auto
         self.assertEqual(call["body"]["first_message"], "fix the bug")
         self.assertEqual(call["headers"]["authorization"], "Bearer " + TOKEN)
         self.assertEqual(call["headers"]["content-type"], "application/json")
@@ -320,6 +329,148 @@ class Create(Base):
         self.assertEqual(self.err(hub.create_chat, TH, d).status, 503)
         self.assertEqual(hub.create_chat(TH, d)[0], 201)                # same signature still usable
 
+    def test_create_with_auto_true_forwards_and_echoes(self):
+        op = FakeOpener((201, dict(CHAT, auto=True)))
+        status, chat = self.hub(op).create_chat(TH, self.signed(auto=True))
+        self.assertEqual((status, chat["auto"]), (201, True))
+        self.assertEqual(op.calls[0]["body"]["auto"], True)             # signed content, forwarded as-is
+        self.assertEqual(self.verifies[0][1].get("tier"), "H")          # arming rides the creation fingerprint
+
+    def test_create_auto_tampered_or_wrong_type_refused(self):
+        op = FakeOpener((201, CHAT))
+        d = self.signed(auto=False)
+        d["auto"] = True                                                # flipped after signing
+        self.assertEqual(self.err(self.hub(op).create_chat, TH, d).code, "fingerprint")
+        for bad in ("true", 1, None):
+            d = dict(self.signed(), auto=bad)
+            self.assertEqual(self.err(self.hub(op).create_chat, TH, d).status, 400, bad)
+        self.assertEqual(op.calls, [])
+
+    def test_create_auto_echo_validated(self):
+        # A non-boolean echo is a relay failure and releases the signature; no echo falls back to asked.
+        op = FakeOpener((201, dict(CHAT, auto="yes")), (201, dict(CHAT, auto=True)))
+        hub = self.hub(op)
+        d = self.signed(auto=True)
+        self.assertEqual(self.err(hub.create_chat, TH, d).status, 502)
+        self.assertEqual(hub.create_chat(TH, d)[1]["auto"], True)       # same signed body retries
+        op = FakeOpener((201, CHAT))
+        self.assertEqual(self.hub(op).create_chat(TH, self.signed(auto=True))[1]["auto"], True)
+
+
+class Chats(Base):
+    def test_list_sanitised_incl_auto(self):
+        raw = {"chats": [dict(CHAT, auto=True),
+                         {"id": "c-2", "engine": "local", "title": "Night " + TOKEN, "state": "idle",
+                          "auto": "true", "first_message": "drop me"},
+                         {"id": "bad id!", "auto": True}, {"id": "..", "auto": True},
+                         {"id": "c-1", "title": "duplicate"}, "junk"],
+               "extra": "drop me"}
+        op = FakeOpener((200, raw))
+        out = self.hub(op).chats()
+        self.assertEqual([c["id"] for c in out["chats"]], ["c-1", "c-2"])
+        self.assertIs(out["chats"][0]["auto"], True)
+        self.assertIs(out["chats"][1]["auto"], False)                   # "true" is not a bool: reads off
+        self.assertEqual(out["chats"][1]["title"], "Night ***")
+        self.assertNotIn("first_message", out["chats"][1])
+        self.assertNotIn(TOKEN, json.dumps(out))
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"]), ("GET", "http://127.0.0.1:17871/api/chats"))
+        self.assertEqual(call["headers"]["authorization"], "Bearer " + TOKEN)
+
+    def test_list_malformed_shapes(self):
+        for raw in ({}, {"chats": {"x": 1}}, {"chats": None}):
+            self.assertEqual(self.hub(FakeOpener((200, raw))).chats(), {"chats": []})
+
+
+class Auto(Base):
+    def test_turn_on_is_h_and_forwards_only_auto_and_mutation(self):
+        op = FakeOpener((200, {"id": "c-1", "auto": True, "token": TOKEN}))
+        d = self.signed_auto(auto=True)
+        status, result = self.hub(op).set_chat_auto(TH, "c-1", d)
+        self.assertEqual((status, result), (200, {"id": "c-1", "auto": True}))
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"]),
+                         ("POST", "http://127.0.0.1:17871/api/chats/c-1/auto"))
+        self.assertEqual(call["body"], {"auto": True, "mutation_id": d["mutation_id"]})
+        self.assertEqual(call["headers"]["authorization"], "Bearer " + TOKEN)
+        args, kwargs = self.verifies[0]
+        h = hashlib.sha256(b'{"auto":true,"chat_id":"c-1"}').hexdigest()
+        self.assertEqual(args[1], f"desk-chat-auto|{d['mutation_id']}|{d['ts']}|{h}")
+        self.assertEqual(kwargs.get("tier"), "H")
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_turn_on_without_fingerprint_daemon_not_called(self):
+        op = FakeOpener((200, {"id": "c-1", "auto": True}))
+        hub = self.hub(op)
+        e = self.err(hub.set_chat_auto, TH, "c-1", self.signed_auto(auto=True, sig=False))
+        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "H"))
+        d = self.signed_auto(chat_id="c-2", auto=True)                  # signed for another chat
+        self.assertEqual(self.err(hub.set_chat_auto, TH, "c-1", d).code, "fingerprint")
+        d = self.signed_auto(auto=False)                                # signed OFF, flipped to ON
+        d["auto"] = True
+        self.assertEqual(self.err(hub.set_chat_auto, TH, "c-1", d).code, "fingerprint")
+        self.assertEqual(op.calls, [])
+
+    def test_turn_off_needs_no_fingerprint(self):
+        op = FakeOpener((200, {"chat": {"id": "c-1", "auto": False, "state": "running"}}))
+        status, result = self.hub(op).set_chat_auto(TH, "c-1", self.signed_auto(auto=False, sig=False))
+        self.assertEqual((status, result), (200, {"id": "c-1", "auto": False}))
+        self.assertEqual(self.verifies[0][1].get("tier"), "0")
+        # A signature sent anyway must still be valid (tier 0 rule): a bogus one is refused.
+        d = dict(self.signed_auto(auto=False, sig=False), sig="AAAA")
+        self.assertEqual(self.err(self.hub(FakeOpener()).set_chat_auto, TH, "c-1", d).status, 403)
+
+    def test_validation_table(self):
+        for chat_id, d in (("bad id!", self.signed_auto()), ("..", self.signed_auto()),
+                           ("a/../b", self.signed_auto()), ("", self.signed_auto()),
+                           ("c-1", dict(self.signed_auto(), extra=True)),
+                           ("c-1", dict(self.signed_auto(), auto="true")),
+                           ("c-1", dict(self.signed_auto(), auto=1)),
+                           ("c-1", {k: v for k, v in self.signed_auto().items() if k != "auto"}),
+                           ("c-1", dict(self.signed_auto(), mutation_id="short")),
+                           ("c-1", dict(self.signed_auto(), ts="now")),
+                           ("c-1", dict(self.signed_auto(), ts=True)),
+                           ("c-1", "not-a-dict")):
+            op = FakeOpener((200, {"id": "c-1", "auto": True}))
+            e = self.err(self.hub(op).set_chat_auto, TH, chat_id, d)
+            self.assertEqual((e.status, e.code), (400, "bad_args"), (chat_id, d))
+            self.assertEqual(op.calls, [], (chat_id, d))
+
+    def test_replay_dedupe_and_mutation_reuse(self):
+        op = FakeOpener((200, {"id": "c-1", "auto": True}))
+        hub = self.hub(op)
+        d = self.signed_auto(auto=True)
+        self.assertEqual(hub.set_chat_auto(TH, "c-1", d)[1]["auto"], True)
+        again = hub.set_chat_auto(TH, "c-1", d)                         # lost response: same body replays
+        self.assertEqual((again[0], again[1].get("deduped")), (200, True))
+        self.assertEqual(len(op.calls), 1)                              # no second toggle, sig not rechecked
+        other = self.signed_auto(auto=False, mid=d["mutation_id"], sig=False)
+        e = self.err(hub.set_chat_auto, TH, "c-1", other)
+        self.assertEqual((e.status, e.code), (409, "mutation_id_reused"))
+        self.assertEqual(len(op.calls), 1)
+
+    def test_daemon_echo_validated_and_signature_released(self):
+        for echo in ({"id": "c-2", "auto": True}, {"id": "c-1", "auto": False},
+                     {"id": "c-1", "auto": "true"}, {"auto": True}, {}):
+            op = FakeOpener((200, echo), (200, {"id": "c-1", "auto": True}))
+            hub = self.hub(op)
+            d = self.signed_auto(auto=True)
+            self.assertEqual(self.err(hub.set_chat_auto, TH, "c-1", d).status, 502, echo)
+            self.assertEqual(hub.set_chat_auto(TH, "c-1", d)[1]["auto"], True, echo)   # retry, same sig
+
+    def test_daemon_refusal_and_offline(self):
+        op = FakeOpener((409, {"error": "chat_gone", "detail": "nope " + TOKEN}))
+        hub = self.hub(op)
+        d = self.signed_auto(auto=True)
+        e = self.err(hub.set_chat_auto, TH, "c-1", d)
+        self.assertEqual((e.status, e.code), (409, "chat_gone"))
+        self.assertNotIn(TOKEN, e.detail)
+        self.assertEqual(self.err(hub.set_chat_auto, TH, "c-1", d).status, 403)   # daemon decided: re-sign
+        op = FakeOpener((0, urllib.error.URLError("refused")), (200, {"id": "c-1", "auto": True}))
+        hub = self.hub(op)
+        d = self.signed_auto(auto=True)
+        self.assertEqual(self.err(hub.set_chat_auto, TH, "c-1", d).status, 503)
+        self.assertEqual(hub.set_chat_auto(TH, "c-1", d)[0], 200)       # offline released the signature
 
 
 class Load(Base):
@@ -525,6 +676,12 @@ class Tiers(unittest.TestCase):
     def test_local_load_is_h(self):
         self.assertEqual(tiers.local_load_tier(), "H")
 
+    def test_chat_auto_on_is_h_off_is_0(self):
+        self.assertEqual(tiers.chat_auto_tier(True), "H")               # one fingerprint arms the chat
+        self.assertEqual(tiers.chat_auto_tier(False), "0")              # disarming never waits
+        for bad in ("true", 1, None, 0):
+            self.assertEqual(tiers.chat_auto_tier(bad), "H", bad)       # malformed never slips in at tier 0
+
 
 @unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class Http(Base):
@@ -553,6 +710,32 @@ class Http(Base):
         t2 = off.add_token("x")
         r = TestClient(mcpi.make_app(off)).get("/api/desk/engines", headers={"Authorization": "Bearer " + t2})
         self.assertEqual((r.status_code, r.json()["error"]), (404, "not_configured"))
+
+    def test_chat_list_and_auto_routes_auth_and_not_configured(self):
+        self.state.desk.opener = FakeOpener(
+            (200, {"chats": [dict(CHAT, auto=True)]}),
+            (200, {"id": "c-1", "auto": True}),
+            (200, {"id": "c-1", "auto": False}))
+        self.assertEqual(self.c.get("/api/desk/chats").status_code, 401)
+        self.assertEqual(self.c.post("/api/desk/chats/c-1/auto", json={}).status_code, 401)
+        r = self.c.get("/api/desk/chats", headers=self.h)
+        self.assertEqual((r.status_code, r.json()["chats"][0]["auto"]), (200, True))
+        # ON without a fingerprint is refused at the Pi; the daemon toggle is not called for it.
+        r = self.c.post("/api/desk/chats/c-1/auto", headers=self.h, json=self.signed_auto(auto=True, sig=False))
+        self.assertEqual((r.status_code, r.json()["error"], r.json()["tier"]), (403, "fingerprint", "H"))
+        r = self.c.post("/api/desk/chats/c-1/auto", headers=self.h, json=self.signed_auto(auto=True))
+        self.assertEqual((r.status_code, r.json()), (200, {"id": "c-1", "auto": True}))
+        # OFF needs no fingerprint.
+        r = self.c.post("/api/desk/chats/c-1/auto", headers=self.h, json=self.signed_auto(auto=False, sig=False))
+        self.assertEqual((r.status_code, r.json()), (200, {"id": "c-1", "auto": False}))
+        self.assertNotIn(TOKEN, r.text)
+        off = mcpi.AppState(dict(mcpi.DEFAULTS, PC_TOKEN="pc-test"))
+        t2 = off.add_token("x")
+        h2 = {"Authorization": "Bearer " + t2}
+        client = TestClient(mcpi.make_app(off))
+        for r in (client.get("/api/desk/chats", headers=h2),
+                  client.post("/api/desk/chats/c-1/auto", headers=h2, json={})):
+            self.assertEqual((r.status_code, r.json()["error"]), (404, "not_configured"))
 
     def test_local_load_routes_auth_and_not_configured(self):
         self.state.desk.opener = FakeOpener(
