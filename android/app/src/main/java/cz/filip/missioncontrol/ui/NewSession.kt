@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -23,13 +25,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,28 +72,34 @@ internal fun Choice(label: String, options: List<Pair<String, String>>, value: S
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (id, text) ->
             val sel = id == value
-            Text(text, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) Mc.Accent else Mc.Card).clickable { onPick(id) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp))
+            Text(if (sel) "✓ $text" else text, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 280.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (sel) Mc.Accent else Mc.Card).clickable { onPick(id) }
+                    .semantics { role = Role.RadioButton; selected = sel }
+                    .padding(horizontal = 12.dp, vertical = 12.dp))
         }
     }
 }
 
-/** "New session" bottom sheet in the Claude tab. Fingerprint-signed start; the main session starts it on the PC. */
+/** "New session" bottom sheet in the Claude tab. One tap; the main session starts it on the PC. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NewSessionSheet(onClose: () -> Unit) {
     val ctx = LocalContext.current
     val data by produceState<JSONObject?>(null) { value = withContext(Dispatchers.IO) { runCatching { Api.get(ctx, "/api/folders") }.getOrNull() } }
-    var area by remember { mutableStateOf(lastNewFolder(ctx)?.first ?: "projects") }
-    var name by remember { mutableStateOf(lastNewFolder(ctx)?.second ?: "") }
-    var p by remember { mutableStateOf(NewPrefs()) }
-    var prompt by remember { mutableStateOf("") }
+    var area by rememberSaveable { mutableStateOf(lastNewFolder(ctx)?.first ?: "projects") }
+    var name by rememberSaveable { mutableStateOf(lastNewFolder(ctx)?.second ?: "") }
+    var pModel by rememberSaveable { mutableStateOf("sonnet") }
+    var pEffort by rememberSaveable { mutableStateOf("low") }
+    var pPerm by rememberSaveable { mutableStateOf("default") }
+    val p = NewPrefs(pModel, pEffort, pPerm)
+    fun setP(v: NewPrefs) { pModel = v.model; pEffort = v.effort; pPerm = v.perm }
+    var prompt by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val names = data?.optJSONArray(area)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
-    fun pick(a: String, n: String) { area = a; name = n; p = loadNewPrefs(ctx, a, n) }
+    fun pick(a: String, n: String) { area = a; name = n; setP(loadNewPrefs(ctx, a, n)) }
     // Restore the remembered choices of the last-used folder once the list is here.
-    androidx.compose.runtime.LaunchedEffect(data) { if (name.isNotBlank()) p = loadNewPrefs(ctx, area, name) }
+    androidx.compose.runtime.LaunchedEffect(data) { if (name.isNotBlank()) setP(loadNewPrefs(ctx, area, name)) }
     ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -99,14 +111,17 @@ fun NewSessionSheet(onClose: () -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 names.forEach { n ->
                     val sel = n == name
-                    Text(n, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) Mc.Accent else Mc.Card).clickable { pick(area, n) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                    Text(if (sel) "✓ $n" else n, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 260.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                            .background(if (sel) Mc.Accent else Mc.Card).clickable { pick(area, n) }
+                            .semantics { role = Role.RadioButton; selected = sel }
+                            .padding(horizontal = 12.dp, vertical = 12.dp))
                 }
             }
-            Choice("Model", MODELS, p.model) { p = p.copy(model = it) }
-            Choice("Effort", EFFORTS, p.effort) { p = p.copy(effort = it) }
-            Choice("Permission mode", PERMS, p.perm) { p = p.copy(perm = it) }
+            Choice("Model", MODELS, p.model) { setP(p.copy(model = it)) }
+            Choice("Effort", EFFORTS, p.effort) { setP(p.copy(effort = it)) }
+            Choice("Permission mode", PERMS, p.perm) { setP(p.copy(perm = it)) }
             if (p.perm == "bypassPermissions") Text("Bypass: the session runs every tool without asking you. Use it only for work you trust.", color = Mc.Bad, fontSize = 13.sp)
             Text("Your main session starts it, so it may cap model, effort and mode at its own level; then it raises them and asks you with a card.",
                 color = Mc.Muted, fontSize = 13.sp)
@@ -119,10 +134,10 @@ fun NewSessionSheet(onClose: () -> Unit) {
                         .put("permission", p.perm).put("prompt", prompt.trim())
                     signedPostEx(ctx, "New session in $name".take(60), "newsess|$area|$name|${p.model}|${p.effort}|${p.perm}|${prompt.trim()}",
                         "/api/sessions/new", body, data?.optBoolean("has_key") == true, onSigned = {},
-                        tier = "0") { err ->   // any permission mode: no fingerprint (Filip 2026-12-18)
+                        tier = "0") { err ->   // any permission mode: one tap (Filip 2026-12-18)
                         busy = false
                         if (err != null) Toast.makeText(ctx, "Not started: $err", Toast.LENGTH_LONG).show()
-                        else { saveNewPrefs(ctx, area, name, p); Toast.makeText(ctx, "Asked your main session to start it", Toast.LENGTH_LONG).show(); onClose() }
+                        else { saveNewPrefs(ctx, area, name, p); prompt = ""; Toast.makeText(ctx, "Asked your main session to start it", Toast.LENGTH_LONG).show(); onClose() }
                     }
                 }) { Text(if (busy) "Waiting…" else "Start", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") }

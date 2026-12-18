@@ -1,7 +1,7 @@
 """Starting work from the phone (stage 11c).
 
 Folders: mc-pc reports the real sub-folders of D:\\projekty and D:\\Skola (POST /api/pc/folders); the app picks from them.
-New session: a fingerprint-signed request. The Pi types a brief into the boss session (like "start from a doc"), which
+New session: a one-tap request from the phone (tier 0). The Pi types a brief into the boss session (like "start from a doc"), which
 calls start_session with the chosen folder, model, effort, permission mode and the prompt. Signed string:
   "newsess|<area>|<name>|<model>|<effort>|<permission>|<prompt>|<ts>"      area: projects | skola
 Skola photo: the app uploads each picture / PDF (POST /api/launch/upload, streamed to disk, 25 MB cap in total), then sends
@@ -201,7 +201,7 @@ class LaunchHub:
 
 def session_brief(path: str, model: str, effort: str, perm: str, prompt: str, skola: bool) -> str:
     title = re.sub(r"\s+", " ", prompt)[:50]
-    return (f'Mission Control: Filip asked on his phone (fingerprint-confirmed) to start a new session. Call start_session now '
+    return (f'Mission Control: Filip asked on his phone to start a new session. Call start_session now '
             f'(initiation "user_asked", context "fresh") with cwd "{path}", model: the current {model} model id, effort "{effort}", '
             f'permission_mode "{perm}", title "{title}", and a background of at least 80 characters saying the session was started from '
             f"Filip's phone in that folder"

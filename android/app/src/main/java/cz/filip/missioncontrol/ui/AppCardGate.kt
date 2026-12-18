@@ -4,10 +4,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -15,14 +13,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -43,11 +40,11 @@ fun toolShort(tool: String) = tool.replace(Regex("^mcp__.+?__"), "")
  * One of the Claude desktop app's own approval cards (stage 11a-1): tool, session, the full input (scrollable),
  * the PC screenshot taken when the card appeared, and Allow once / Deny (one tap each) at opposite ends. When the Pi says
  * [can_always] (not for question/plan tools, only with a known folder) a lone "Always for this folder" button below remembers the
- * tool + folder until the rule is removed (Systems > Always-allow); no fingerprint (tier 0, like every approval answer). Same rule shape as chats.
+ * tool + folder until the rule is removed (Systems > Always-allow); one tap, like every approval answer. Same rule shape as chats.
  * Once answered, it shows what the PC did: sent, waiting for unlock, clicked, or refused with the reason.
  */
 @Composable
-internal fun AppCardGate(g: JSONObject, busy: Boolean, onAllow: () -> Unit, onDeny: () -> Unit, onAlways: () -> Unit = {}) {
+internal fun AppCardGate(g: JSONObject, pending: CardPending?, onAllow: () -> Unit, onDeny: () -> Unit, onAlways: () -> Unit = {}) {
     val ctx = LocalContext.current
     val inp = g.optJSONObject("input") ?: JSONObject()
     val tool = g.optString("tool")
@@ -85,19 +82,20 @@ internal fun AppCardGate(g: JSONObject, busy: Boolean, onAllow: () -> Unit, onDe
             Text("Mission Control does not know this kind of card yet: answer it at the PC.", color = Mc.Warn, fontSize = 14.sp)
             return@McCard
         }
-        if (busy) Text("Sending…", color = Mc.Muted, fontSize = 14.sp)
-        else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                DarkBtn("Deny", Modifier.weight(1f), outlined = true, onClick = onDeny)
-                Spacer(Modifier.weight(0.12f))
-                PrimaryButton("Allow once", Modifier.weight(1f), onClick = onAllow)
-            }
-            if (g.optBoolean("can_always")) {
-                Spacer(Modifier.height(12.dp))
-                DarkBtn("Always for this folder", Modifier.fillMaxWidth(), onClick = onAlways)
-                Text("${toolShort(tool)} in ${g.optString("cwd")}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
-                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-            }
+        // Deny left outlined / Allow right primary, Always alone below (D01); the tapped side
+        // shows spinner + verb and both sides disable, Deny included (D09). A card decided on
+        // this phone (here or in another copy) shows its receipt instead of live buttons.
+        ApprovalFooter(
+            denyLabel = "Deny", allowLabel = "Allow once",
+            pending = pending,
+            decidedLabel = if (ans == null) DecidedCards.label(decidedKey("gate", gid)) else null,
+            onDeny = onDeny, onAllow = onAllow,
+            alwaysLabel = if (g.optBoolean("can_always")) "Always for this folder" else null,
+            onAlways = onAlways,
+        )
+        if (g.optBoolean("can_always") && ans == null) {
+            Text("${toolShort(tool)} in ${g.optString("cwd")}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
         Text("The PC clicks the card for you. If it is locked, the answer waits for unlock (up to 8 h).", color = Mc.Muted, fontSize = 13.sp,
             modifier = Modifier.padding(top = 6.dp))

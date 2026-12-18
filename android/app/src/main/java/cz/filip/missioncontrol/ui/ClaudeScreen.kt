@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -51,13 +52,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,7 +82,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.ApiError
-import cz.filip.missioncontrol.data.DeskChatSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -118,6 +121,7 @@ object LegacyNeeds {
 @Composable
 fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                  section: ClaudeSection = ClaudeSection.Chats, newNeedsCount: Int = 0,
+                 onSessionOpenChanged: (Boolean) -> Unit = {},
                  onRefreshExtra: suspend () -> Unit = {}, top: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -125,16 +129,26 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     var error by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf<String?>(null) }          // approval id being answered
-    var replyFor by remember { mutableStateOf<JSONObject?>(null) }
-    var bigPicture by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    // Per-card pending (D09): legacy approval id -> verb/side (+ chosen option), helper id -> verb.
+    val legacyPending = remember { mutableStateMapOf<String, CardPending>() }
+    val legacyOption = remember { mutableStateMapOf<String, String>() }
+    val helperPending = remember { mutableStateMapOf<String, String>() }
+    var replyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var bigPicId by rememberSaveable { mutableStateOf<String?>(null) }
+    var bigPicN by rememberSaveable { mutableStateOf(0) }
     var live by remember { mutableStateOf<JSONObject?>(null) }       // /api/sessions
-    var openSid by remember { mutableStateOf<String?>(null) }
-    var openDesk by remember { mutableStateOf<DeskChatSummary?>(null) }   // summary the open chat came from (AUTO toggle)
-    var gateConfig by remember { mutableStateOf(false) }
-    var newSheet by remember { mutableStateOf(false) }
-    var newChatSheet by remember { mutableStateOf(false) }
-    var answered by remember { mutableStateOf(setOf<String>()) }     // approvals answered on this phone, hidden at once
+    // Open chat survives rotation / process death / tab switch (D03); the desk summary is
+    // kept as saveable text so the header and AUTO toggle restore with it.
+    var openSid by rememberSaveable { mutableStateOf<String?>(null) }
+    var openDeskRaw by rememberSaveable { mutableStateOf("") }
+    val openDesk = decodeDeskSummary(openDeskRaw)
+    var gateConfig by rememberSaveable { mutableStateOf(false) }
+    var newSheet by rememberSaveable { mutableStateOf(false) }
+    var newChatSheet by rememberSaveable { mutableStateOf(false) }
+    var answeredRaw by rememberSaveable { mutableStateOf("") }       // legacy approvals answered here
+    val answered = answeredRaw.split("\n").filter { it.isNotEmpty() }.toSet()
+    val sessionHolder = rememberSaveableStateHolder()
+    LaunchedEffect(openSid != null) { onSessionOpenChanged(openSid != null) }
 
     suspend fun load() {
         try {
@@ -151,52 +165,71 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     }
 
     val wantS = cz.filip.missioncontrol.MainActivity.wantSession.value
-    LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDesk = null; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
+    LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDeskRaw = ""; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
     // The command palette's engine rows land here: open New chat with that engine preselected.
     var paletteEngine by remember { mutableStateOf("") }
     val wantNew = cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value
     LaunchedEffect(wantNew) {
         if (wantNew.isNotEmpty()) {
-            paletteEngine = wantNew.trim(); openSid = null; openDesk = null; newChatSheet = true
+            paletteEngine = wantNew.trim(); openSid = null; openDeskRaw = ""; newChatSheet = true
             cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value = ""
         }
     }
     openSid?.let { sid ->
-        SessionView(sid, hasKey = live?.optBoolean("has_key") == true || data?.optBoolean("has_key") == true,
-            onBack = { openSid = null; openDesk = null; scope.launch { load() } }, onLoggedOut = onLoggedOut, modifier = modifier,
-            desk = openDesk, autoToggle = { DeskAutoToggle(sid, openDesk) })
+        // Per-chat saveable state (draft, expansions, picks) is kept by sid (D03).
+        sessionHolder.SaveableStateProvider(sid) {
+            SessionView(sid, hasKey = live?.optBoolean("has_key") == true || data?.optBoolean("has_key") == true,
+                onBack = { openSid = null; openDeskRaw = ""; scope.launch { load() } }, onLoggedOut = onLoggedOut, modifier = modifier,
+                desk = openDesk, autoToggle = { DeskAutoToggle(sid, openDesk) })
+        }
         return
     }
 
     fun answer(a: JSONObject, decision: String, option: String = "", text: String = "") {
         val id = a.getString("id")
+        if (id in legacyPending) return   // synchronous double-tap guard (D09)
         val ts = System.currentTimeMillis() / 1000
-        busy = id
-        // Answering an approval needs no fingerprint (Filip 2026-12-17; mc-pi tiers.py agrees).
-        busy = null
-        answered = answered + id
+        legacyPending[id] = when (decision) {
+            "reject" -> CardPending("Rejecting…", PendingSide.Deny)
+            "reply" -> CardPending("Sending reply…", PendingSide.Secondary)
+            "option" -> CardPending("Sending…", PendingSide.Allow)
+            else -> CardPending("Approving…", PendingSide.Allow)
+        }
+        if (option.isNotEmpty()) legacyOption[id] = option
+        DecidedCards.mark(decidedKey("legacy", id), when (decision) {
+            "reject" -> "Rejected"; "reply" -> "Replied"; "option" -> "Answered"; else -> "Approved"
+        })
+        // The card stays on screen with its pending verb until the Pi answers (D09); only a
+        // confirmed send hides it, a failure makes it answerable again.
         scope.launch {
             try {
                 val r = withContext(Dispatchers.IO) {
                     Api.post(ctx, "/api/approvals/$id/answer", JSONObject().put("decision", decision).put("option", option).put("text", text).put("ts", ts))
                 }
+                answeredRaw = (answeredRaw.split("\n").filter { it.isNotEmpty() }.toSet() + id).joinToString("\n")
                 Toast.makeText(ctx, if (r.optBoolean("woke_pc")) "Sent. Waking the PC…" else "Sent", Toast.LENGTH_SHORT).show()
             } catch (e: ApiError) {
-                answered = answered - id
+                DecidedCards.unmark(decidedKey("legacy", id))
                 Toast.makeText(ctx, "Not sent: ${e.message}", Toast.LENGTH_LONG).show()
-            } finally { load() }
+            } finally {
+                legacyPending.remove(id); legacyOption.remove(id); load()
+            }
         }
     }
 
-    fun sendAnswer(id: String, text: String) {
+    fun sendAnswer(id: String, text: String, done: (Boolean) -> Unit) {
+        if (id in helperPending) { done(false); return }
+        helperPending[id] = "Sending answer…"
         scope.launch {
+            var ok = false
             try {
                 val r = withContext(Dispatchers.IO) { Api.post(ctx, "/api/claude/questions/$id/answer", JSONObject().put("text", text)) }
+                ok = true
                 Toast.makeText(ctx, if (r.optBoolean("duplicate")) "Already answered" else "Answer sent", Toast.LENGTH_SHORT).show()
             } catch (e: ApiError) {
                 Toast.makeText(ctx, "Not sent: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
-                load()
+                helperPending.remove(id); done(ok); load()
             }
         }
     }
@@ -207,7 +240,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     Column(modifier.fillMaxSize().imePadding()) {
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; load(); onRefreshExtra(); refreshing = false } },
             modifier = Modifier.weight(1f)) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 22.dp),
+            Column(Modifier.fillMaxSize().verticalScroll(
+                rememberSaveable(section, saver = ScrollState.Saver) { ScrollState(0) }
+            ).padding(horizontal = 16.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val d = data
                 val sessions = d?.optJSONArray("sessions").objects()
@@ -249,9 +284,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     return@Column
                 }
                 if (section == ClaudeSection.Chats) {
-                    DeskChatsSection(onOpen = { openDesk = it; openSid = it.id })   // mc-desk chats, tap opens (DeskChats.kt)
+                    DeskChatsSection(onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id })   // mc-desk chats, tap opens (DeskChats.kt)
                     val l = live
-                    if (l != null) SessionList(l, onOpen = { openDesk = null; openSid = it }, onConfig = { gateConfig = true }, part = SessionPart.Sessions)
+                    if (l != null) SessionList(l, onOpen = { openDeskRaw = ""; openSid = it }, onConfig = { gateConfig = true }, part = SessionPart.Sessions)
                     Label(if (l != null) "Other AIs" else "Sessions")
                     Sessions(if (l != null) emptyList() else sessions, d.optJSONObject("parked") ?: JSONObject(), d.optJSONObject("usage") ?: JSONObject())
                     return@Column
@@ -267,40 +302,44 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 val asks = (live?.optJSONArray("gates")?.length() ?: 0) + (live?.optJSONArray("proposals")?.length() ?: 0)
                 if (approvals.isEmpty() && asks == 0 && newNeedsCount == 0 && d.optJSONArray("questions").objects().none { it.optString("state") != "answered" }) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
                 approvals.forEach { a ->
-                    ApprovalCard(a, busy == a.optString("id"),
+                    ApprovalCard(a, legacyPending[a.optString("id")], legacyOption[a.optString("id")],
                         onAnswer = { dec, opt -> answer(a, dec, opt) },
-                        onReply = { replyFor = a },
-                        onPicture = { n -> bigPicture = a.getString("id") to n })
+                        onReply = { replyId = a.optString("id") },
+                        onPicture = { n -> bigPicId = a.getString("id"); bigPicN = n })
                 }
 
                 val questions = d.optJSONArray("questions").objects()
                 if (questions.isNotEmpty()) Label("Helper questions · ${questions.count { it.optString("state") != "answered" }}", Mc.Warn)
-                questions.forEach { q -> HelperQuestionCard(q) { text -> sendAnswer(q.getString("id"), text) } }
+                questions.forEach { q -> HelperQuestionCard(q, helperPending[q.optString("id")]) { text, done -> sendAnswer(q.getString("id"), text, done) } }
 
-                live?.let { SessionList(it, onOpen = { sid -> openDesk = null; openSid = sid }, onConfig = { gateConfig = true }, part = SessionPart.Asks) }
+                live?.let { SessionList(it, onOpen = { sid -> openDeskRaw = ""; openSid = sid }, onConfig = { gateConfig = true }, part = SessionPart.Asks) }
             }
         }
         if (section == ClaudeSection.Chats) IdeaDock(audioMode = data?.optBoolean("ideas_audio") == true)
     }
 
-    replyFor?.let { a ->
-        var text by remember(a) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { replyFor = null }, containerColor = Mc.Card,
-            title = { Text("Reply: ${a.optString("title")}") },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { replyFor = null; answer(a, "reply", text = text.trim()) }) { Text("Send") } },
-            dismissButton = { TextButton(onClick = { replyFor = null }) { Text("Cancel") } },
-        )
+    replyId?.let { rid ->
+        val a = data?.optJSONArray("approvals").objects().firstOrNull { it.optString("id") == rid }
+        if (a != null) {
+            var text by rememberSaveable(rid) { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { replyId = null }, containerColor = Mc.Card,
+                title = { Text("Reply: ${a.optString("title")}") },
+                text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
+                confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { replyId = null; answer(a, "reply", text = text.trim()) }) { Text("Send") } },
+                dismissButton = { TextButton(onClick = { replyId = null }) { Text("Cancel") } },
+            )
+        }
     }
     if (newSheet) NewSessionSheet { newSheet = false; scope.launch { load() } }
     if (newChatSheet) NewChatSheet(onClose = { newChatSheet = false }, onStarted = { scope.launch { load() } }, initialEngine = paletteEngine)
     if (gateConfig) GateConfigDialog(live?.optJSONObject("gate_config")?.optString("auto") ?: "none",
         live?.optBoolean("has_key") == true) { gateConfig = false; scope.launch { load() } }
-    bigPicture?.let { (id, n) ->
-        Dialog(onDismissRequest = { bigPicture = null }) {
+    bigPicId?.let { id ->
+        val n = bigPicN
+        Dialog(onDismissRequest = { bigPicId = null }) {
             val img = rememberPicture(id, n)
-            Box(Modifier.fillMaxWidth().clickable { bigPicture = null }) {
+            Box(Modifier.fillMaxWidth().clickable { bigPicId = null }) {
                 if (img != null) Image(img, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth())
                 else Text("Loading…", color = Mc.Muted)
             }
@@ -324,12 +363,12 @@ private fun rememberPicture(id: String, n: Int): ImageBitmap? {
     return img
 }
 
-/** A question from Gemini or Codex (`QUESTION id=...`). One tap sends the typed answer; no fingerprint. */
+/** A question from Gemini or Codex (`QUESTION id=...`). One tap sends the typed answer. */
 @Composable
-private fun HelperQuestionCard(q: JSONObject, onSend: (String) -> Unit) {
+private fun HelperQuestionCard(q: JSONObject, pendingVerb: String?, onSend: (String, (Boolean) -> Unit) -> Unit) {
     val state = q.optString("state")
-    var text by remember(q.optString("id")) { mutableStateOf("") }
-    var showTask by remember { mutableStateOf(false) }
+    var text by rememberSaveable(q.optString("id")) { mutableStateOf("") }
+    var showTask by rememberSaveable(q.optString("id")) { mutableStateOf(false) }
     McCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Label("${q.optString("helper")} asks", Mc.Accent) }
@@ -349,19 +388,30 @@ private fun HelperQuestionCard(q: JSONObject, onSend: (String) -> Unit) {
         }
         if (state == "open") {
             FieldLabel("Your answer")
-            OutlinedTextField(value = text, onValueChange = { if (it.length <= 1000) text = it }, minLines = 2, placeholder = { Text("e.g. yes, go ahead") }, supportingText = { Text("Max 1000 characters") },
+            OutlinedTextField(value = text, onValueChange = { if (it.length <= 1000) text = it }, enabled = pendingVerb == null,
+                minLines = 2, placeholder = { Text("e.g. yes, go ahead") }, supportingText = { Text("Max 1000 characters") },
                 modifier = Modifier.fillMaxWidth())
-            Button(onClick = { onSend(text.trim()); text = "" }, enabled = text.isNotBlank(), shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 46.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
-                Text("Send answer", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            // Pending verb + spinner in the button; the typed answer clears only on success,
+            // so a failed send never loses it (D09).
+            Button(onClick = { onSend(text.trim()) { ok -> if (ok) text = "" } },
+                enabled = text.isNotBlank() && pendingVerb == null, shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 50.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
+                    disabledContainerColor = if (pendingVerb != null) Mc.Accent else Mc.ButtonDark,
+                    disabledContentColor = if (pendingVerb != null) Mc.OnAccent else Mc.Muted)) {
+                if (pendingVerb != null) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(pendingVerb ?: "Send answer", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
 @Composable
-private fun ApprovalCard(a: JSONObject, busy: Boolean, onAnswer: (String, String) -> Unit, onReply: () -> Unit, onPicture: (Int) -> Unit) {
+private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: String?,
+                         onAnswer: (String, String) -> Unit, onReply: () -> Unit, onPicture: (Int) -> Unit) {
     val type = a.optString("type")
     val options = a.optJSONArray("options").strings()
     val pics = a.optInt("pictures")
@@ -386,35 +436,52 @@ private fun ApprovalCard(a: JSONObject, busy: Boolean, onAnswer: (String, String
             }
         }
         Spacer(Modifier.height(12.dp))
-        if (busy) { Text("Sending…", color = Mc.Muted, fontSize = 14.sp); return@McCard }
+        val decided = DecidedCards.label(decidedKey("legacy", a.optString("id")))
         if (options.isNotEmpty()) {
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.forEach { o -> DarkButton(o) { onAnswer("option", o) } }
-                DarkButton("Reply", onClick = onReply)
+            if (decided != null && pending == null) {
+                Text("✓ $decided", color = Mc.Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            } else {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEach { o ->
+                        DarkButton(o, enabled = pending == null,
+                            pendingVerb = if (pendingOption == o) pending?.verb else null) { onAnswer("option", o) }
+                    }
+                    DarkButton("Reply", enabled = pending == null,
+                        pendingVerb = pending?.takeIf { it.side == PendingSide.Secondary }?.verb, onClick = onReply)
+                }
             }
         } else {
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onAnswer("approve", "") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 50.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
-                    Text("Approve", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                }
-                DarkButton("Reject", outlined = true) { onAnswer("reject", "") }
-                DarkButton("Reply", onClick = onReply)
-            }
+            // Reject left outlined / Approve right primary, Reply as the secondary link (D01);
+            // pending verb in the tapped button, card stays until the Pi answers (D09).
+            ApprovalFooter(
+                denyLabel = "Reject", allowLabel = "Approve",
+                pending = pending,
+                decidedLabel = if (pending == null) decided else null,
+                onDeny = { onAnswer("reject", "") },
+                onAllow = { onAnswer("approve", "") },
+                secondaryLabel = "Reply", onSecondary = onReply,
+            )
         }
     }
 }
 
 @Composable
-private fun DarkButton(text: String, modifier: Modifier = Modifier, color: Color = Mc.Text, outlined: Boolean = false, onClick: () -> Unit) =
-    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp),
+private fun DarkButton(text: String, modifier: Modifier = Modifier, color: Color = Mc.Text, outlined: Boolean = false,
+                       enabled: Boolean = true, pendingVerb: String? = null, onClick: () -> Unit) =
+    OutlinedButton(onClick = onClick, enabled = enabled && pendingVerb == null,
+        modifier = modifier.heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (outlined) Color.Transparent else Mc.ButtonDark, contentColor = color),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (outlined) Color.Transparent else Mc.ButtonDark, contentColor = color,
+            disabledContainerColor = if (outlined) Color.Transparent else Mc.ButtonDark,
+            disabledContentColor = if (pendingVerb != null) color else Mc.Muted),
         border = androidx.compose.foundation.BorderStroke(1.dp, if (outlined) Mc.NavIdle else Mc.Border)) {
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        if (pendingVerb != null) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = Mc.Accent, strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(pendingVerb ?: text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 
 private val day = SimpleDateFormat("d MMM", Locale.ENGLISH)
@@ -546,7 +613,7 @@ private fun HubStatus(logs: JSONObject, handoff: String) {
 private fun IdeaDock(audioMode: Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     val audioFile = remember { File(ctx.cacheDir, "idea.m4a") }

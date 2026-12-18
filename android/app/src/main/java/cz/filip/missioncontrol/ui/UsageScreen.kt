@@ -32,14 +32,14 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,7 +79,7 @@ private fun nowS() = System.currentTimeMillis() / 1000.0
  * Usage view (Systems > Usage): the PC's usage guard on the phone. Two limit gauges, the running chats with context bars and one-tap
  * actions, the guard's switches, the connector chips and the event feed. Everything comes from GET /api/usage (polled every 3 s while
  * the screen is on, which also makes mc-pc report every ~4 s); settings go to POST /api/usage/settings, chat actions to
- * POST /api/usage/action (typed into the chat: fingerprint tier M, like a message from the Claude tab).
+ * POST /api/usage/action (typed into the chat, one tap like a message from the Claude tab).
  */
 @Composable
 fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
@@ -125,7 +125,7 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    /** One action on one chat. allow_opus / block_opus change a setting (no fingerprint); the others type into the chat (tier 0). */
+    /** One action on one chat. allow_opus / block_opus change a setting; the others type into the chat (tier 0). */
     fun act(chat: UsageChat, action: String, connector: String = "", done: String) {
         val key = "${chat.id}|$action"
         if (key in busy) return
@@ -146,7 +146,7 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    /** The Off button of one tool server in one chat (no fingerprint: it only takes a tool away). */
+    /** The Off button of one tool server in one chat (one tap: it only takes a tool away). */
     fun switchOff(chatId: String, server: String) {
         val key = "$chatId|off|$server"
         if (key in busy) return

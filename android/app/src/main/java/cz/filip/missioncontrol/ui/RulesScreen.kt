@@ -17,14 +17,14 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -38,7 +38,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.data.Needs
 import cz.filip.missioncontrol.data.NeedsResult
 import cz.filip.missioncontrol.data.Rule
-import cz.filip.missioncontrol.data.shouldLogOut
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -81,7 +80,7 @@ fun RulesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 is NeedsResult.Unauthorized -> onLoggedOut()
                 is NeedsResult.Offline -> notes[r.id] = "Offline: the rule stays until you retry."
                 is NeedsResult.RelayAuth -> notes[r.id] = "mc-pi cannot sign in to mc-desk right now."
-                is NeedsResult.Fingerprint -> notes[r.id] = "Fingerprint refused. ${res.detail}".trim()
+                is NeedsResult.Fingerprint -> notes[r.id] = "Refused by the Pi. ${res.detail}".trim()
                 else -> notes[r.id] = "Not removed."
             }
         }

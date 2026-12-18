@@ -97,7 +97,7 @@ object Notifs {
         // A Claude app card (stage 11a-1) gets only Deny (one tap): Allow is given in the app, after reading the whole request.
         if (m.optString("kind") == "claude-gate" && m.optString("gkind") !in setOf("question", "plan") && m.optString("gate").isNotBlank()) {
             val card = m.optString("gkind") == "appcard"
-            for ((i, d) in (if (card) listOf("deny" to "Deny") else listOf("allow" to "Allow", "deny" to "Deny")).withIndex()) {
+            for ((i, d) in (if (card) listOf("deny" to "Deny") else listOf("deny" to "Deny", "allow" to "Allow")).withIndex()) {
                 val pi = PendingIntent.getActivity(c, (idFor(group) and 0xfff) * 8 + 4 + i,
                     Intent(c, GateAnswerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY)
                         .putExtra("gate", m.optString("gate")).putExtra("decision", d.first)

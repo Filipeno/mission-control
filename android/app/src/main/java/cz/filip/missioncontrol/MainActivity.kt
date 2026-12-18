@@ -8,13 +8,9 @@ import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
@@ -31,27 +27,25 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import cz.filip.missioncontrol.data.Store
 import cz.filip.missioncontrol.data.Updater
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.Color
 import cz.filip.missioncontrol.push.Notifs
 import cz.filip.missioncontrol.push.EventService
 import androidx.compose.runtime.collectAsState
@@ -185,6 +179,13 @@ private fun App(onLoggedIn: () -> Unit) {
     var recordClass by rememberSaveable { mutableStateOf(false) }
     var paletteOpen by rememberSaveable { mutableStateOf(false) }
     var artifactsFor by remember { mutableStateOf<Pair<String, String>?>(null) }   // chatId to title
+    // Which tab has an open session (Chats/Needs), -1 = none. The bottom nav hides inside an
+    // open session (D02: keyboard + composer need the height; back arrow is in the header),
+    // and only for that tab, so a deep link to another tab still shows the nav.
+    var sessionOpenTab by remember { mutableIntStateOf(-1) }
+    // Tab switch must not dispose session/tab state (D03): each tab's saveable state is held
+    // here and restored when the tab comes back.
+    val tabHolder = rememberSaveableStateHolder()
     var userChose by rememberSaveable { mutableStateOf(MainActivity.wantTab.intValue >= 0) }
     val logout = { Store.setToken(ctx, null); EventService.stop(ctx); loggedIn = false; recordClass = false }
     val openSettings = { selected = Tabs.MORE; moreSeg = MORE_SETTINGS; recordClass = false }
@@ -241,7 +242,7 @@ private fun App(onLoggedIn: () -> Unit) {
             ) { Icon(Icons.Filled.Search, contentDescription = null) }
         },
         bottomBar = {
-            if (loggedIn && !recordClass && artifactsFor == null) NavigationBar(containerColor = Mc.Nav) {
+            if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected) NavigationBar(containerColor = Mc.Nav) {
                 tabs.forEachIndexed { i, tab ->
                     val count = when (i) { Tabs.NEEDS -> badge; Tabs.BOARD -> TodoCount.open; else -> 0 }
                     NavigationBarItem(
@@ -270,21 +271,31 @@ private fun App(onLoggedIn: () -> Unit) {
                         .padding(horizontal = 16.dp, vertical = 12.dp))
             }
             val m = Modifier.weight(1f)
-            when {
-                !loggedIn -> LoginScreen(onDone = { loggedIn = true; onLoggedIn() }, modifier = m)
-                artifactsFor != null -> ArtifactsScreen(
-                    chatId = artifactsFor!!.first, chatTitle = artifactsFor!!.second,
-                    onBack = { artifactsFor = null }, onLoggedOut = logout, modifier = m)
-                recordClass -> RecordClassScreen(onBack = { recordClass = false }, modifier = m)
-                selected == Tabs.OVERVIEW -> HomeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
-                    onOpenTodos = { selected = Tabs.BOARD; boardSeg = Tabs.BOARD_TODO }, onOpenRecord = { recordClass = true },
-                    sleepAsk = MainActivity.wantSleep.value, onSleepAsked = { MainActivity.wantSleep.value = false },
-                    section = HomeSection.Overview, onOpenNeeds = { selected = Tabs.NEEDS; userChose = true })
-                selected == Tabs.NEEDS -> NeedsScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m)
-                selected == Tabs.CHATS -> ClaudeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m, section = ClaudeSection.Chats)
-                selected == Tabs.BOARD -> BoardScreen(seg = boardSeg, onSeg = { boardSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
-                selected == Tabs.SYSTEMS -> SystemsScreen(seg = sysSeg, onSeg = { sysSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
-                else -> MoreScreen(seg = moreSeg, onSeg = { moreSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
+            val holderKey = when {
+                !loggedIn -> "login"
+                artifactsFor != null -> "artifacts"
+                recordClass -> "record"
+                else -> "tab:$selected"
+            }
+            tabHolder.SaveableStateProvider(holderKey) {
+                when {
+                    !loggedIn -> LoginScreen(onDone = { loggedIn = true; onLoggedIn() }, modifier = m)
+                    artifactsFor != null -> ArtifactsScreen(
+                        chatId = artifactsFor!!.first, chatTitle = artifactsFor!!.second,
+                        onBack = { artifactsFor = null }, onLoggedOut = logout, modifier = m)
+                    recordClass -> RecordClassScreen(onBack = { recordClass = false }, modifier = m)
+                    selected == Tabs.OVERVIEW -> HomeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
+                        onOpenTodos = { selected = Tabs.BOARD; boardSeg = Tabs.BOARD_TODO }, onOpenRecord = { recordClass = true },
+                        sleepAsk = MainActivity.wantSleep.value, onSleepAsked = { MainActivity.wantSleep.value = false },
+                        section = HomeSection.Overview, onOpenNeeds = { selected = Tabs.NEEDS; userChose = true })
+                    selected == Tabs.NEEDS -> NeedsScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
+                        onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.NEEDS else if (sessionOpenTab == Tabs.NEEDS) -1 else sessionOpenTab })
+                    selected == Tabs.CHATS -> ClaudeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m, section = ClaudeSection.Chats,
+                        onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.CHATS else if (sessionOpenTab == Tabs.CHATS) -1 else sessionOpenTab })
+                    selected == Tabs.BOARD -> BoardScreen(seg = boardSeg, onSeg = { boardSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
+                    selected == Tabs.SYSTEMS -> SystemsScreen(seg = sysSeg, onSeg = { sysSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
+                    else -> MoreScreen(seg = moreSeg, onSeg = { moreSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
+                }
             }
         }
     }

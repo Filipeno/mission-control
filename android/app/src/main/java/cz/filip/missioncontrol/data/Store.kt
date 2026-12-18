@@ -65,6 +65,18 @@ object Store {
     fun pushStatus(c: Context): String = sp(c).getString("push_status", "Starting…") ?: ""
     fun setPushStatus(c: Context, s: String) = sp(c).edit().putString("push_status", s).apply()
     fun lastPushAt(c: Context): Long = sp(c).getLong("last_push", 0)
+
+    /** SharedPreferences key of one chat's composer draft (per chat, D03). */
+    fun draftKey(sid: String): String = "draft:$sid"
+
+    /** The unsent composer text of one chat, kept across rotation, tab switches and process death. */
+    fun draft(c: Context, sid: String): String = sp(c).getString(draftKey(sid), "") ?: ""
+
+    fun setDraft(c: Context, sid: String, text: String) {
+        val e = sp(c).edit()
+        if (text.isEmpty()) e.remove(draftKey(sid)) else e.putString(draftKey(sid), text)
+        e.apply()
+    }
     fun setLastPushAt(c: Context, t: Long) = sp(c).edit().putLong("last_push", t).apply()
 
     // ------------------------------------------------------------ KeyStore AES-GCM

@@ -1,24 +1,22 @@
 package cz.filip.missioncontrol.ui
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,10 +58,12 @@ fun NeedsStrip(onOpen: () -> Unit) {
 }
 
 @Composable
-fun NeedsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+fun NeedsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
+                onSessionOpenChanged: (Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
     val snap by Needs.snapshot.collectAsState()
     ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = modifier, section = ClaudeSection.Needs,
+        onSessionOpenChanged = onSessionOpenChanged,
         newNeedsCount = NeedsLogic.total(snap),
         onRefreshExtra = { Needs.refresh(ctx); Needs.retryPending(ctx) },
         top = { NeedsSection(onLoggedOut) })
@@ -76,7 +76,8 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
     val snap by Needs.snapshot.collectAsState()
     val pending by Needs.pending.collectAsState()
     val available by Needs.needsAvailable.collectAsState()
-    val busy = remember { mutableStateMapOf<String, String>() }
+    // Per-card pending (D09): approval id -> verb/side; one card never blocks another.
+    val busy = remember { mutableStateMapOf<String, CardPending>() }
     val notes = remember { mutableStateMapOf<String, String>() }
     val notices = remember { mutableStateListOf<String>() }
     var resumed by remember { mutableStateOf(false) }
@@ -91,6 +92,12 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
 
     fun handle(id: String, label: String, r: NeedsResult<*>) {
         busy.remove(id)
+        // Ok / AlreadyDecided / offline-kept stay decided (every copy disabled, D01); a refusal
+        // or cancellation makes the card answerable again.
+        if (r !is NeedsResult.Ok && r !is NeedsResult.AlreadyDecided &&
+            r !is NeedsResult.Offline && r !is NeedsResult.RelayAuth) {
+            DecidedCards.unmark(decidedKey("need", id))
+        }
         when (r) {
             is NeedsResult.Ok -> Toast.makeText(ctx, "Sent", Toast.LENGTH_SHORT).show()
             is NeedsResult.AlreadyDecided -> {
@@ -100,7 +107,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
             }
             is NeedsResult.Offline -> notes[id] = "Offline: your answer is kept on this phone. Tap Retry when mc-pi is reachable."
             is NeedsResult.RelayAuth -> notes[id] = "mc-pi cannot sign in to mc-desk right now. Your answer is kept; tap Retry later."
-            is NeedsResult.Fingerprint -> notes[id] = "Fingerprint refused. ${r.detail}".trim()
+            is NeedsResult.Fingerprint -> notes[id] = "Refused by the Pi. ${r.detail}".trim()
             is NeedsResult.Invalid -> { notes[id] = "Not sent: ${r.code.replace('_', ' ')} ${r.detail}".trim(); scope.launch { Needs.refresh(ctx) } }
             is NeedsResult.Cancelled -> {}
             is NeedsResult.Unauthorized -> onLoggedOut()
@@ -110,28 +117,37 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
 
     fun stateOf(id: String): CardState {
         val waiting = pending.any { it.needId == id }
-        return CardState(busy = busy[id], waiting = waiting, note = notes[id])
+        return CardState(busy = busy[id]?.verb, pendingSide = busy[id]?.side, waiting = waiting, note = notes[id])
     }
 
     fun approve(n: ApprovalNeed, decision: String, always: Boolean, text: String) {
         val act = ctx as? FragmentActivity ?: return
         val id = n.approvalId
+        if (id in busy) return   // synchronous double-tap guard (D09)
         notes.remove(id)
-        busy[id] = if (always) "Always allowing…" else if (decision == "allow") "Allowing…" else "Denying…"
+        busy[id] = when {
+            always -> CardPending("Always allowing…", PendingSide.Always)
+            decision == "allow" -> CardPending("Allowing…", PendingSide.Allow)
+            else -> CardPending("Denying…", PendingSide.Deny)
+        }
+        DecidedCards.mark(decidedKey("need", id), if (decision == "allow") "Allowed" else "Denied")
         scope.launch { handle(id, "${toolShort(n.tool)} · ${n.chatTitle}".trim(), Needs.answerApproval(act, n, decision, always, text)) }
     }
 
     fun answer(n: QuestionNeed, answers: Map<String, List<String>>, other: Map<String, String>, skip: Boolean) {
         val act = ctx as? FragmentActivity ?: return
         val id = n.approvalId
+        if (id in busy) return
         notes.remove(id)
-        busy[id] = if (skip) "Skipping…" else "Sending answer…"
+        busy[id] = if (skip) CardPending("Skipping…", PendingSide.Deny) else CardPending("Sending answer…", PendingSide.Allow)
+        DecidedCards.mark(decidedKey("need", id), if (skip) "Skipped" else "Answered")
         scope.launch { handle(id, "question ${n.chatTitle}".trim(), Needs.answerQuestion(act, n, answers, other, skip)) }
     }
 
     fun retry(id: String) {
+        if (id in busy) return
         notes.remove(id)
-        busy[id] = "Retrying…"
+        busy[id] = CardPending("Retrying…", PendingSide.Allow)
         scope.launch { Needs.retryPending(ctx); busy.remove(id) }
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,12 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,7 +108,7 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit) {
 /**
  * AUTO pill inside an open mc-desk chat header (Variant A, compact). AUTO on means the chat auto-allows its tool approvals
  * and answers its own questions, so it can run overnight without babysitting. Turning AUTO on
- * needs no fingerprint either way (tier 0, Filip 2026-12-18): one tap.
+ * is one tap either way (tier 0, Filip 2026-12-18).
  * [initial] is the summary the chat was opened from, when known; otherwise the state is fetched
  * and matched by id, so the toggle works from any entry point. Hidden when this session is not
  * an mc-desk chat. A pending toggle shows its target state at once (instant feedback) until
@@ -137,7 +138,7 @@ fun DeskAutoToggle(chatId: String, initial: DeskChatSummary?) {
     fun toggle(auto: Boolean) {
         if (pending != null) return
         val act = ctx as? FragmentActivity
-        if (act == null) { error = "No activity to ask for a fingerprint."; return }
+        if (act == null) { error = "Reopen the app and try again."; return }
         pending = auto   // instant pending feedback, before prompt + request
         error = null
         val title = row.title.ifBlank { row.engine.ifBlank { row.id } }
@@ -169,7 +170,7 @@ fun DeskAutoToggle(chatId: String, initial: DeskChatSummary?) {
     // target state at once with a spinner while mc-pi confirms (instant feedback).
     Column(Modifier.padding(top = 8.dp), horizontalAlignment = Alignment.End) {
         Row(
-            Modifier.clip(RoundedCornerShape(50))
+            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50))
                 .background(if (shownAuto) Mc.Accent else Mc.ButtonDark)
                 .clickable(enabled = target == null) { toggle(!shownAuto) }
                 .padding(horizontal = 12.dp, vertical = 7.dp),

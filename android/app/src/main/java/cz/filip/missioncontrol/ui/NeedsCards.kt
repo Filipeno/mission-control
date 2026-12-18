@@ -2,17 +2,16 @@ package cz.filip.missioncontrol.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -24,10 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -40,8 +38,14 @@ import cz.filip.missioncontrol.data.ApprovalNeed
 import cz.filip.missioncontrol.data.Need
 import cz.filip.missioncontrol.data.QuestionNeed
 
-/** What a card shows besides its content: one line of progress or trouble, and whether a decided tap waits for a retry. */
-class CardState(val busy: String? = null, val waiting: Boolean = false, val note: String? = null, val noteIsError: Boolean = true)
+/**
+ * What a card shows besides its content: the pending tap (verb + side, shown in its button,
+ * D09), whether a decided tap waits for a retry, and a note line. [busy] is the verb.
+ */
+class CardState(val busy: String? = null, val pendingSide: PendingSide? = null,
+                val waiting: Boolean = false, val note: String? = null, val noteIsError: Boolean = true) {
+    val pending: CardPending? get() = busy?.let { CardPending(it, pendingSide ?: PendingSide.Allow) }
+}
 
 @Composable
 private fun CardFrame(highlight: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
@@ -58,13 +62,16 @@ private fun Where(n: Need) {
 
 @Composable
 private fun StateLine(st: CardState, onRetry: () -> Unit) {
-    st.busy?.let { Text(it, color = Mc.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp)) }
     st.note?.let { Text(it, color = if (st.noteIsError) Mc.Warn else Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
-    if (st.waiting && st.busy == null) {
+    if (st.waiting) {
         Text("Waiting to send: kept on this phone, sent once only.", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
-        OutlinedButton(onClick = onRetry, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Mc.NavIdle),
+        OutlinedButton(onClick = onRetry, enabled = st.busy == null, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Mc.NavIdle),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Mc.Text), modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
-            Text("Retry", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            if (st.busy != null) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    Modifier.padding(end = 8.dp).size(16.dp), color = Mc.Accent, strokeWidth = 2.dp)
+            }
+            Text(st.busy ?: "Retry", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -73,30 +80,36 @@ private fun StateLine(st: CardState, onRetry: () -> Unit) {
 @Composable
 fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
                      onAllow: () -> Unit, onDeny: (String) -> Unit, onAlways: () -> Unit, onRetry: () -> Unit) {
-    var reasonOpen by remember(n.id) { mutableStateOf(false) }
-    var reason by remember(n.id) { mutableStateOf("") }
+    var reasonOpen by rememberSaveable(n.id) { mutableStateOf(false) }
+    var reason by rememberSaveable(n.id) { mutableStateOf("") }
     val locked = st.busy != null || st.waiting
+    val decided = DecidedCards.label(decidedKey("need", n.approvalId))
     CardFrame(highlight) {
         Label("Approval · ${cz.filip.missioncontrol.ui.toolShort(n.tool)}", Mc.Warn)
         Where(n)
         if (n.input.isNotBlank()) CodeBox(n.input)
         StateLine(st, onRetry)
-        if (locked) return@CardFrame
+        if (st.waiting) return@CardFrame   // decided, kept on the phone: Retry above is the action
         if (reasonOpen) {
-            OutlinedTextField(value = reason, onValueChange = { reason = it.take(1000) }, label = { Text("Reason for Claude (optional)") },
+            OutlinedTextField(value = reason, onValueChange = { reason = it.take(1000) }, enabled = !locked,
+                label = { Text("Reason for Claude (optional)") },
                 minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-        } else TextButton(onClick = { reasonOpen = true }, modifier = Modifier.heightIn(min = 44.dp).padding(top = 4.dp)) {
+        } else TextButton(onClick = { reasonOpen = true }, enabled = !locked && decided == null,
+            modifier = Modifier.heightIn(min = 48.dp).padding(top = 4.dp)) {
             Text("Add a reason to deny", color = Mc.Muted, fontSize = 14.sp)
         }
         Spacer(Modifier.padding(top = 6.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            DarkBtn("Deny", Modifier.weight(1f), outlined = true) { onDeny(reason.trim()) }
-            Spacer(Modifier.weight(0.12f))
-            PrimaryButton("Allow once", Modifier.weight(1f), onClick = onAllow)
-        }
-        if (n.canAlways) {
-            Spacer(Modifier.padding(top = 12.dp))
-            DarkBtn("Always for this folder", Modifier.fillMaxWidth(), onClick = onAlways)
+        // Deny left outlined / Allow right primary, Always alone below (D01); pending shows
+        // spinner + verb in the tapped button, both sides disabled (D09).
+        ApprovalFooter(
+            denyLabel = "Deny", allowLabel = "Allow once",
+            pending = st.pending,
+            decidedLabel = decided,
+            onDeny = { onDeny(reason.trim()) }, onAllow = onAllow,
+            alwaysLabel = if (n.canAlways) "Always for this folder" else null,
+            onAlways = onAlways,
+        )
+        if (n.canAlways && decided == null) {
             Text("${cz.filip.missioncontrol.ui.toolShort(n.tool)} in ${n.folder}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
@@ -107,9 +120,18 @@ fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
 @Composable
 fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
                      onSend: (Map<String, List<String>>, Map<String, String>) -> Unit, onSkip: () -> Unit, onRetry: () -> Unit) {
-    val picked = remember(n.id) { mutableStateMapOf<String, Set<String>>() }
-    val other = remember(n.id) { mutableStateMapOf<String, String>() }
+    var pickedRaw by rememberSaveable(n.id) { mutableStateOf("") }
+    var otherRaw by rememberSaveable(n.id) { mutableStateOf("") }
+    val picked = decodePicks(pickedRaw)
+    val other = decodeOther(otherRaw)
+    fun setPicked(q: String, labels: Set<String>?) {
+        pickedRaw = encodePicks(if (labels == null) picked - q else picked + (q to labels))
+    }
+    fun setOther(q: String, text: String?) {
+        otherRaw = encodeOther(if (text == null) other - q else other + (q to text))
+    }
     val locked = st.busy != null || st.waiting
+    val decided = DecidedCards.label(decidedKey("need", n.approvalId))
     CardFrame(highlight) {
         Label("Question", Mc.Warn)
         Where(n)
@@ -120,15 +142,15 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
             q.options.forEach { o ->
                 val sel = o.label in (picked[q.question] ?: emptySet())
                 val change = {
-                    if (!locked) {
-                        picked[q.question] = NeedsLogic.toggle(picked[q.question] ?: emptySet(), o.label, q.multiSelect)
-                        if (!q.multiSelect) other.remove(q.question)
+                    if (!locked && decided == null) {
+                        setPicked(q.question, NeedsLogic.toggle(picked[q.question] ?: emptySet(), o.label, q.multiSelect))
+                        if (!q.multiSelect) setOther(q.question, null)
                     }
                 }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).then(
-                        if (q.multiSelect) Modifier.toggleable(value = sel, role = Role.Checkbox, onValueChange = { change() })
-                        else Modifier.selectable(selected = sel, role = Role.RadioButton, onClick = { change() })
+                        if (q.multiSelect) Modifier.toggleable(value = sel, enabled = !locked && decided == null, role = Role.Checkbox, onValueChange = { change() })
+                        else Modifier.selectable(selected = sel, enabled = !locked && decided == null, role = Role.RadioButton, onClick = { change() })
                     ).padding(vertical = 2.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
@@ -142,19 +164,23 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
                     }
                 }
             }
-            OutlinedTextField(value = other[q.question] ?: "", enabled = !locked,
-                onValueChange = { other[q.question] = it.take(1000); if (!q.multiSelect && it.isNotBlank()) picked.remove(q.question) },
+            OutlinedTextField(value = other[q.question] ?: "", enabled = !locked && decided == null,
+                onValueChange = { setOther(q.question, it.take(1000)); if (!q.multiSelect && it.isNotBlank()) setPicked(q.question, null) },
                 label = { Text("Other…") }, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
         }
         StateLine(st, onRetry)
-        if (locked) return@CardFrame
+        if (st.waiting) return@CardFrame
         Spacer(Modifier.padding(top = 10.dp))
         val ready = NeedsLogic.questionReady(n, picked, other)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            DarkBtn("Skip", Modifier.weight(1f), outlined = true, onClick = onSkip)
-            Spacer(Modifier.weight(0.12f))
-            PrimaryButton("Send", Modifier.weight(1f), enabled = ready) { onSend(NeedsLogic.answersFor(n, picked), NeedsLogic.otherFor(n, other)) }
-        }
+        // Skip left outlined / Send right primary (D01), pending verb in the tapped button (D09).
+        ApprovalFooter(
+            denyLabel = "Skip", allowLabel = "Send",
+            pending = st.pending,
+            decidedLabel = decided,
+            allowEnabled = ready,
+            onDeny = onSkip,
+            onAllow = { onSend(NeedsLogic.answersFor(n, picked), NeedsLogic.otherFor(n, other)) },
+        )
     }
 }
 

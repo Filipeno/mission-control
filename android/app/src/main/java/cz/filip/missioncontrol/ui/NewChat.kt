@@ -11,13 +11,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -30,14 +31,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,23 +71,40 @@ private const val MAX_FIRST_MESSAGE = 8000
 private const val MAX_TITLE = 120
 private const val MAX_FOLDER = 260
 
-/** One engine as a tappable card; an unavailable engine is greyed, says why, and cannot be picked. */
+/** One engine as a tappable card; the picked one carries a check, an unavailable one is a
+ *  single greyed line saying why and cannot be picked (D06). */
 @Composable
 private fun EngineCard(e: DeskEngine, selected: Boolean, onPick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
+    if (!e.available) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(Mc.Card)
+                .border(1.dp, Mc.Border, shape).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(e.label, color = Mc.Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(" · " + e.reason.ifBlank { "Not available right now." }, color = Mc.Warn, fontSize = 13.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        return
+    }
     Column(
-        Modifier.fillMaxWidth().clip(shape)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
             .background(if (selected) Mc.Chip else Mc.Card)
             .border(if (selected) 2.dp else 1.dp, if (selected) Mc.Accent else Mc.Border, shape)
-            .then(if (e.available) Modifier.clickable { onPick() } else Modifier)
+            .clickable { onPick() }
+            .semantics { role = Role.RadioButton; this.selected = selected; contentDescription = e.label }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(e.label, color = if (e.available) Mc.Text else Mc.Muted, fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(e.label, color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (selected) Text("✓", color = Mc.Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, softWrap = false)
+        }
         if (e.goodFor.isNotBlank()) Text(e.goodFor, color = Mc.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (!e.available) Text(e.reason.ifBlank { "Not available right now." }, color = Mc.Warn, fontSize = 13.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -134,17 +157,19 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
     var loaded by remember { mutableStateOf<DeskEngines?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
-    var engineId by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("") }
-    var effort by remember { mutableStateOf("") }
-    var folder by remember { mutableStateOf("") }
-    var folderTouched by remember { mutableStateOf(false) }
-    var title by remember { mutableStateOf("") }
-    var firstMessage by remember { mutableStateOf("") }
-    var auto by remember { mutableStateOf(false) }   // AUTO mode from the start (no babysitting)
+    // The whole form is saveable (D03): rotation, process death or a tab switch mid-form
+    // restores engine/model/folder/title/message/AUTO exactly as left.
+    var engineId by rememberSaveable { mutableStateOf("") }
+    var model by rememberSaveable { mutableStateOf("") }
+    var effort by rememberSaveable { mutableStateOf("") }
+    var folder by rememberSaveable { mutableStateOf("") }
+    var folderTouched by rememberSaveable { mutableStateOf(false) }
+    var title by rememberSaveable { mutableStateOf("") }
+    var firstMessage by rememberSaveable { mutableStateOf("") }
+    var auto by rememberSaveable { mutableStateOf(false) }   // AUTO mode from the start (no babysitting)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    // The local model being loaded right now (fingerprint + poll); non-null blocks Start and a second load.
+    // The local model being loaded right now (request + poll); non-null blocks Start and a second load.
     var loadingModel by remember { mutableStateOf<String?>(null) }
     var modelLoadError by remember { mutableStateOf<String?>(null) }
 
@@ -204,7 +229,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
     fun start() {
         if (busy || loadingModel != null || problem != null) return
         val act = ctx as? FragmentActivity
-        if (act == null) { error = "No activity to ask for a fingerprint."; return }
+        if (act == null) { error = "Reopen the app and try again."; return }
         busy = true; error = null          // instant feedback; the button stays busy through prompt + request
         val summary = "Start chat · ${engine?.label ?: engineId}" +
             (if (request.auto) " · AUTO on" else "") +
@@ -215,6 +240,8 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                     is DeskResult.Ok -> {
                         Toast.makeText(ctx, "Chat started${if (r.value.title.isNotBlank()) ": ${r.value.title}" else ""}" +
                             if (r.value.auto) " · AUTO on" else "", Toast.LENGTH_LONG).show()
+                        // D03 devil F3: clear saveable form so title/message/AUTO do not resurrect.
+                        title = ""; firstMessage = ""; auto = false
                         onStarted(); onClose()
                     }
                     is DeskResult.Cancelled -> error = r.reason
@@ -237,12 +264,12 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
         }
     }
 
-    // Explicit Load step for a not-loaded local model: fingerprint (tier H), then poll until loaded/failed.
+    // Explicit Load step for a not-loaded local model: one tap, then poll until loaded/failed.
     fun loadModel() {
         val m = selectedModel ?: return
         if (busy || loadingModel != null || loadProblem == null) return
         val act = ctx as? FragmentActivity
-        if (act == null) { modelLoadError = "No activity to ask for a fingerprint."; return }
+        if (act == null) { modelLoadError = "Reopen the app and try again."; return }
         loadingModel = m.id; modelLoadError = null; error = null   // instant pending state on the button
         scope.launch {
             var refreshPending = false
@@ -300,13 +327,19 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
     }
 
     ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg) {
+        // Sticky Start/Cancel footer outside the scroll (D06): with the keyboard open on any
+        // field, both actions stay visible; only the form above them scrolls.
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding()
+            Modifier.fillMaxWidth().heightIn(max = 760.dp).imePadding().navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(
+                rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("NEW CHAT", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text("Starts a chat on the PC in a project folder, with the engine you pick. Needs your fingerprint.",
+            Text("Starts a chat on the PC in a project folder, with the engine you pick. One tap to start.",
                 color = Mc.Muted, fontSize = 13.sp)
             when {
                 data == null && loadError == null -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -335,14 +368,15 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                                 val text = m.label +
                                     (if (speed.isNotBlank()) " \u00b7 $speed" else "") +
                                     (if (m.loaded == true) " \u00b7 loaded" else "")
-                                Text(text, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 2,
+                                Text(if (sel) "✓ $text" else text, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                                    modifier = Modifier.widthIn(max = 280.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                                         .background(if (sel) Mc.Accent else Mc.Card)
                                         .clickable(enabled = !anyBusy) {
                                             if (!busy && loadingModel == null) { model = m.id; modelLoadError = null }
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp))
+                                        .semantics { role = Role.RadioButton; selected = sel }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp))
                             }
                         }
                         selectedModel?.let { LocalModelInfo(it) }
@@ -378,12 +412,13 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             data.folderRoots.forEach { root ->
                                 val sel = request.folder.equals(root, ignoreCase = true)
-                                Text(root, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1,
+                                Text(if (sel) "✓ $root" else root, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                                    modifier = Modifier.widthIn(max = 260.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                                         .background(if (sel) Mc.Accent else Mc.Card)
                                         .clickable(enabled = !anyBusy) { folder = root; folderTouched = true }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp))
+                                        .semantics { role = Role.RadioButton; selected = sel }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp))
                             }
                         }
                     }
@@ -414,7 +449,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                         supportingText = { Text("Empty: the chat starts ready and waits for your first message.", color = Mc.Muted) },
                         minLines = 4, maxLines = 10, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                     )
-                    // AUTO mode: armed by the same Start fingerprint; can be turned off any time in the Chats list.
+                    // AUTO mode: armed at Start; can be turned off any time inside the chat.
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(if (auto) Mc.Chip else Mc.Card)
@@ -435,24 +470,36 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                             enabled = !anyBusy, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent),
                         )
                     }
-                    error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }
-                    Button(
-                        enabled = !anyBusy && problem == null, onClick = { start() },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(Modifier.size(18.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        Text(if (busy) "Starting…" else "Start chat", fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (problem != null && !anyBusy)
-                        Text(problem, color = Mc.Muted, fontSize = 13.sp)
                 }
             }
-            TextButton(enabled = !busy, onClick = onClose) { Text("Cancel", maxLines = 1) }
+        }
+        // Sticky footer (D06): the blocking problem / error sits right above the actions it
+        // blocks, Cancel left outlined, Start right primary — always on screen.
+        error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
+        if (data != null && problem != null && !anyBusy && error == null)
+            Text(problem, color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                enabled = !busy, onClick = onClose,
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp),
+            ) { Text("Cancel", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            Button(
+                enabled = !anyBusy && data != null && problem == null, onClick = { start() },
+                modifier = Modifier.weight(1.4f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(if (busy) "Starting…" else "Start chat", fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         }
     }
 }

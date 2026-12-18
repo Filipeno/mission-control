@@ -21,10 +21,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,22 +50,27 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -80,6 +91,7 @@ import cz.filip.missioncontrol.data.DeskQueuedItem
 import cz.filip.missioncontrol.data.DeskResult
 import cz.filip.missioncontrol.data.ApiError
 import cz.filip.missioncontrol.data.Signer
+import cz.filip.missioncontrol.data.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -95,15 +107,16 @@ private val MicIconS: androidx.compose.ui.graphics.vector.ImageVector = androidx
 private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
 /**
- * Fingerprint, sign "[msg]|ts", then POST [body] + ts + sig to [path]. Registers the signing key first if
- * mc-pi has none. Calls [done] on the main thread with null (ok) or an error text.
+ * Sign "[msg]|ts" at [tier], then POST [body] + ts + sig to [path]. Tier "0" (every everyday
+ * action) sends unsigned with no prompt; only tier "H" (gate-config) prompts. Registers the
+ * signing key first if mc-pi has none. Calls [done] on the main thread with null (ok) or an error.
  */
 fun signedPost(ctx: Context, title: String, msg: String, path: String, body: JSONObject, hasKey0: Boolean, tier: String = "H", done: (String?) -> Unit) =
     signedPostEx(ctx, title, msg, path, body, hasKey0, {}, tier, done)
 
 /**
- * Like [signedPost], but calls [onSigned] (main thread) the moment the fingerprint succeeds, before the Pi has answered: update the UI there.
- * [tier]: "0" not signed at all (everyday, Filip 2026-12-18); "H" a prompt every time (gate-config only);
+ * Like [signedPost], but calls [onSigned] (main thread) the moment the tap is accepted, before the Pi has answered: update the UI there.
+ * [tier]: "0" not signed at all (everyday, Filip 2026-12-18); "H" a fingerprint prompt every time (gate-config only);
  * "M" the 5-minute window (no everyday caller left). mc-pi checks it again.
  */
 fun signedPostEx(ctx: Context, title: String, msg: String, path: String, body: JSONObject, hasKey0: Boolean, onSigned: () -> Unit,
@@ -144,8 +157,8 @@ fun signedPostEx(ctx: Context, title: String, msg: String, path: String, body: J
     }
 }
 
-/** Mirrors mc-pi's tiers.answer_tier (mc-pi checks it again): answering an approval needs no
- * fingerprint (Filip 2026-12-17) - allow, deny and answer are all tier "0". */
+/** Mirrors mc-pi's tiers.answer_tier (mc-pi checks it again): allow, deny and answer are
+ * all tier "0" (one tap, Filip 2026-12-17). */
 fun gateTier(g: JSONObject?, decision: String, payload: String): String = when (decision) {
     "allow", "deny", "answer" -> "0"
     else -> "H"
@@ -199,8 +212,8 @@ fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit, p
     }
     if (part == SessionPart.Asks) {
         val cfg0 = s.optJSONObject("gate_config") ?: JSONObject()
-        Text("Auto-approve without fingerprint: " + (if (cfg0.optString("auto") == "readonly") "read-only tools" else "nothing") + " · change",
-            color = Mc.Accent, fontSize = 13.sp, modifier = Modifier.heightIn(min = 44.dp).clickable(onClick = onConfig).padding(vertical = 12.dp))
+        Text("Auto-approve: " + (if (cfg0.optString("auto") == "readonly") "read-only tools" else "nothing") + " · change",
+            color = Mc.Accent, fontSize = 13.sp, modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onConfig).padding(vertical = 12.dp))
         return
     }
     Label("Claude sessions · ${sessions.size}")
@@ -243,8 +256,8 @@ fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit, p
             modifier = Modifier.fillMaxWidth().clickable { all = !all }.padding(vertical = 12.dp))
     }
     val cfg = s.optJSONObject("gate_config") ?: JSONObject()
-    Text("Auto-approve without fingerprint: " + (if (cfg.optString("auto") == "readonly") "read-only tools" else "nothing") + " · change",
-        color = Mc.Accent, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onConfig).padding(vertical = 6.dp))
+    Text("Auto-approve: " + (if (cfg.optString("auto") == "readonly") "read-only tools" else "nothing") + " · change",
+        color = Mc.Accent, fontSize = 13.sp, modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onConfig).padding(vertical = 12.dp))
 }
 
 /** Dialog to change what the phone gate auto-approves (needs the fingerprint). */
@@ -253,7 +266,7 @@ fun GateConfigDialog(current: String, hasKey: Boolean, onClose: () -> Unit) {
     val ctx = LocalContext.current
     AlertDialog(onDismissRequest = onClose, containerColor = Mc.Card,
         title = { Text("Auto-approve") },
-        text = { Text("Which permission requests may be allowed without your fingerprint? Questions are never answered automatically.\n\nNow: " +
+        text = { Text("Changing this needs your fingerprint. Which permission requests may Claude allow automatically, without asking you? Questions are never answered automatically.\n\nNow: " +
             if (current == "readonly") "read-only tools (Read, Glob, Grep, LS)" else "nothing") },
         confirmButton = {
             val next = if (current == "readonly") "none" else "readonly"
@@ -286,9 +299,29 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var resumed by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }               // waiting for the fingerprint
-    var gone by remember { mutableStateOf(setOf<String>()) }     // gates / proposals answered here: hidden at once
+    // Composer draft per chat (D03): restored from the phone's store, written back on every
+    // change below, so rotation, a tab switch or process death never loses typed text.
+    var text by rememberSaveable(sid) { mutableStateOf(Store.draft(ctx, sid)) }
+    LaunchedEffect(sid, text) { Store.setDraft(ctx, sid, text) }
+    var sendBusy by remember { mutableStateOf(false) }           // composer send only; gates never block it (D09)
+    // Per-card pending (D09): key -> verb/side of the tap in flight on that one card. Answering
+    // one gate disables only that card; the composer and every other card stay usable.
+    val pending = remember { mutableStateOf<Map<String, CardPending>>(emptyMap()) }
+    fun beginCard(key: String, verb: String, side: PendingSide): Boolean {
+        val next = beginPending(pending.value, key, CardPending(verb, side)) ?: return false
+        pending.value = next; return true
+    }
+    fun endCard(key: String) { pending.value = endPending(pending.value, key) }
+    // Gates / proposals answered here: hidden at once, and kept across rotation (D03).
+    var goneRaw by rememberSaveable(sid) { mutableStateOf("") }
+    val gone = goneRaw.split("\n").filter { it.isNotEmpty() }.toSet()
+    fun markGone(key: String) {
+        val cur = goneRaw.split("\n").filter { it.isNotEmpty() }.toSet()
+        if (key !in cur) goneRaw = (cur + key).joinToString("\n")
+    }
+    fun unmarkGone(key: String) {
+        goneRaw = goneRaw.split("\n").filter { it.isNotEmpty() && it != key }.joinToString("\n")
+    }
     // Messages typed here, shown as a sending pill until the real user row appears (then deduped
     // by text + recency), or dropped after 3 min if no user row ever comes (old daemon).
     val sending = remember { mutableStateListOf<Pair<String, Long>>() }   // text to sent-at epoch ms
@@ -304,10 +337,18 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     var commandsFor by remember { mutableStateOf<String?>(null) }   // engine the commands were fetched for
     var queueAddBusy by remember { mutableStateOf(false) }
     var stopBusy by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<DeskQueuedItem?>(null) }
+    // Queue edit survives rotation/kill (D03): the qid + text are saveable, the row is
+    // re-derived from the polled queue (or rebuilt from the saved text if the row is gone).
+    var editingQid by rememberSaveable(sid) { mutableStateOf<String?>(null) }
+    var editText by rememberSaveable(sid) { mutableStateOf("") }
+    val scroll = rememberSaveable(sid, saver = ScrollState.Saver) { ScrollState(0) }
+    // Keyboard state drives the D02 layout: queue collapses, slash replaces it, caps shrink.
+    val density = LocalDensity.current
+    val imeOpen = WindowInsets.ime.getBottom(density) > 0
+    var queueExpandedIme by rememberSaveable(sid) { mutableStateOf(false) }
+    var queueManualCollapsed by rememberSaveable(sid) { mutableStateOf(false) }
+    LaunchedEffect(imeOpen) { if (imeOpen) queueExpandedIme = false }
     var showArtifacts by remember { mutableStateOf(false) }   // this chat's artifacts (round palette/artifacts)
-    var editText by remember { mutableStateOf("") }
-    val scroll = rememberScrollState()
     BackHandler(onBack = onBack)
     if (showArtifacts) {
         ArtifactsScreen(chatId = sid, chatTitle = desk?.title ?: "",
@@ -340,7 +381,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     optimistic: (List<DeskQueuedItem>) -> List<DeskQueuedItem> = { it }) {
         if (item.qid in queuePending.value) return
         val act = ctx as? FragmentActivity
-        if (act == null) { Toast.makeText(ctx, "No activity to ask for a fingerprint.", Toast.LENGTH_LONG).show(); return }
+        if (act == null) { Toast.makeText(ctx, "Reopen the app and try again.", Toast.LENGTH_LONG).show(); return }
         queuePending.value = queuePending.value + (item.qid to label)
         queueError.value = null
         queueItems.value = queueItems.value?.let(optimistic)
@@ -382,7 +423,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val rows = data?.optJSONArray("rows").objs()
     // Follow new activity only while the user is at the bottom; reading older rows must not jump.
-    var stick by remember { mutableStateOf(true) }
+    var stick by rememberSaveable(sid) { mutableStateOf(true) }
     LaunchedEffect(scroll) {
         androidx.compose.runtime.snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
             if (!moving) stick = scroll.maxValue - scroll.value < 300
@@ -459,7 +500,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.Top) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Accent) }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                Text(title, color = Mc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                Text(title, color = Mc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = if (imeOpen) 1 else 2,
                     overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                     if (state.isNotBlank()) {
@@ -502,7 +543,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         "Ready — no messages yet. Write below, or type / for commands."
                     else -> "Loading activity from the PC…"
                 }, color = Mc.Muted, fontSize = 14.sp)
-                rows.forEachIndexed { i, r -> key(rowKeys.getOrElse(i) { "row$i" }) { ActivityRow(r, nowMs) } }
+                rows.forEachIndexed { i, r -> key(rowKeys.getOrElse(i) { "row$i" }) { ActivityRow(r, nowMs, rowKeys.getOrElse(i) { "row$i" }) } }
                 if (working) {
                     val a by androidx.compose.animation.core.rememberInfiniteTransition(label = "w").animateFloat(0.35f, 1f,
                         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
@@ -514,61 +555,102 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
                 }
                 d.optJSONArray("gates").objs().filter { it.optString("kind") == "appcard" }.forEach { g ->
-                    // App card: Allow and Deny are one tap, no fingerprint. It stays on screen to show what the PC did.
+                    // App card: Allow and Deny are one tap each. It stays on screen to show what the PC did.
+                    // Pending is per card (D09) and Deny is guarded exactly like Allow: a double
+                    // tap sends once. Deciding marks the shared registry, so any other copy of
+                    // this gate is non-actionable at once (D01).
                     val gid = g.optString("id")
+                    val key = decidedKey("gate", gid)
                     val label = "Claude app card · ${toolShort(g.optString("tool"))}"
-                    AppCardGate(g, busy, onAlways = { busy = true; scope.launch { gateAlwaysTap(ctx, gid); busy = false; load() } }, onAllow = {
-                        busy = true
-                        signedPostEx(ctx, "Allow once: $label", "gate|$gid|allow|", "/api/gate/$gid/answer",
-                            JSONObject().put("decision", "allow").put("payload", ""), hasKey,
-                            onSigned = { busy = false; Toast.makeText(ctx, "Sent to the PC", Toast.LENGTH_SHORT).show() }, tier = "0") { err ->
-                            busy = false
-                            if (err != null) Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show()
+                    fun answerApp(decision: String, verb: String, side: PendingSide) {
+                        if (!beginCard(key, verb, side)) return
+                        DecidedCards.mark(key, if (decision == "allow") "Allowed" else "Denied")
+                        signedPostEx(ctx, "${if (decision == "allow") "Allow once" else "Deny"}: $label",
+                            "gate|$gid|$decision|", "/api/gate/$gid/answer",
+                            JSONObject().put("decision", decision).put("payload", ""), hasKey,
+                            onSigned = { Toast.makeText(ctx, "Sent to the PC", Toast.LENGTH_SHORT).show() }, tier = "0") { err ->
+                            endCard(key)
+                            if (err != null) {
+                                DecidedCards.unmark(key)
+                                Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show()
+                            }
                             scope.launch { load() }
                         }
-                    }, onDeny = {
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) { Api.post(ctx, "/api/gate/$gid/answer", JSONObject().put("decision", "deny").put("payload", "")) }
-                                Toast.makeText(ctx, "Deny sent to the PC", Toast.LENGTH_SHORT).show()
-                            } catch (e: Exception) { Toast.makeText(ctx, "Not sent: ${e.message}", Toast.LENGTH_LONG).show() }
-                            load()
-                        }
-                    })
-                }
-                d.optJSONArray("gates").objs().filter { it.optString("kind") != "appcard" && "gate:" + it.optString("id") !in gone }.forEach { g -> GateCard(g, busy, onAlways = { busy = true; scope.launch { gateAlwaysTap(ctx, g.optString("id")); busy = false; load() } }) { decision, payload, label ->
-                    val key = "gate:" + g.optString("id")
-                    busy = true
-                    signedPostEx(ctx, label, "gate|${g.optString("id")}|$decision|$payload", "/api/gate/${g.optString("id")}/answer",
-                        JSONObject().put("decision", decision).put("payload", payload), hasKey,
-                        onSigned = { busy = false; gone = gone + key; Toast.makeText(ctx, "Sent to the PC", Toast.LENGTH_SHORT).show() },
-                        tier = gateTier(g, decision, payload)) { err ->
-                        busy = false
-                        if (err != null) { gone = gone - key; Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show() }
-                        scope.launch { load() }
                     }
-                } }
-                d.optJSONArray("proposals").objs().filter { "prop:" + it.optString("key") !in gone }.forEach { p -> ProposalCard(p, busy,
-                    onStart = {
-                        val key = "prop:" + p.optString("key")
-                        busy = true
-                        signedPostEx(ctx, "Start: ${p.optString("title")}", "start|${p.optString("key")}", "/api/proposals/${p.optString("key")}/start",
-                            JSONObject(), hasKey,
-                            onSigned = { busy = false; gone = gone + key; Toast.makeText(ctx, "Start sent to the session", Toast.LENGTH_SHORT).show() }, tier = "0") { err ->
-                            busy = false
-                            if (err != null) { gone = gone - key; Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show() }
+                    AppCardGate(g, pending.value[key],
+                        onAlways = {
+                            if (beginCard(key, "Always allowing…", PendingSide.Always)) scope.launch {
+                                gateAlwaysTap(ctx, gid); endCard(key); load()
+                            }
+                        },
+                        onAllow = { answerApp("allow", "Allowing…", PendingSide.Allow) },
+                        onDeny = { answerApp("deny", "Denying…", PendingSide.Deny) })
+                }
+                d.optJSONArray("gates").objs().filter { it.optString("kind") != "appcard" && "gate:" + it.optString("id") !in gone }.forEach { g ->
+                    val gid = g.optString("id")
+                    val key = decidedKey("gate", gid)
+                    GateCard(g, pending.value[key],
+                        onAlways = {
+                            if (beginCard(key, "Always allowing…", PendingSide.Always)) scope.launch {
+                                gateAlwaysTap(ctx, gid); endCard(key); load()
+                            }
+                        }) { decision, payload, label ->
+                        val verb = when (decision) {
+                            "allow" -> if (g.optString("kind") == "plan") "Approving…" else "Allowing…"
+                            "deny" -> if (g.optString("kind") == "plan") "Rejecting…" else "Denying…"
+                            else -> "Sending answer…"
+                        }
+                        val side = if (decision == "deny") PendingSide.Deny else PendingSide.Allow
+                        if (!beginCard(key, verb, side)) return@GateCard
+                        DecidedCards.mark(key, when (decision) {
+                            "allow" -> if (g.optString("kind") == "plan") "Approved" else "Allowed"
+                            "deny" -> if (g.optString("kind") == "plan") "Rejected" else "Denied"
+                            else -> "Answered"
+                        })
+                        signedPostEx(ctx, label, "gate|$gid|$decision|$payload", "/api/gate/$gid/answer",
+                            JSONObject().put("decision", decision).put("payload", payload), hasKey,
+                            onSigned = { markGone(key); Toast.makeText(ctx, "Sent to the PC", Toast.LENGTH_SHORT).show() },
+                            tier = gateTier(g, decision, payload)) { err ->
+                            endCard(key)
+                            if (err != null) {
+                                unmarkGone(key); DecidedCards.unmark(key)
+                                Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show()
+                            }
                             scope.launch { load() }
                         }
-                    },
-                    onHide = {
-                        val key = "prop:" + p.optString("key")
-                        gone = gone + key
-                        scope.launch {
-                            try { withContext(Dispatchers.IO) { Api.post(ctx, "/api/proposals/${p.optString("key")}/hide") } }
-                            catch (e: ApiError) { gone = gone - key; Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
-                            load()
-                        }
-                    }) }
+                    }
+                }
+                d.optJSONArray("proposals").objs().filter { "prop:" + it.optString("key") !in gone }.forEach { p ->
+                    val key = decidedKey("prop", p.optString("key"))
+                    ProposalCard(p, pending.value[key],
+                        onStart = {
+                            if (!beginCard(key, "Starting…", PendingSide.Allow)) return@ProposalCard
+                            DecidedCards.mark(key, "Started")
+                            signedPostEx(ctx, "Start: ${p.optString("title")}", "start|${p.optString("key")}", "/api/proposals/${p.optString("key")}/start",
+                                JSONObject(), hasKey,
+                                onSigned = { markGone(key); Toast.makeText(ctx, "Start sent to the session", Toast.LENGTH_SHORT).show() }, tier = "0") { err ->
+                                endCard(key)
+                                if (err != null) {
+                                    unmarkGone(key); DecidedCards.unmark(key)
+                                    Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show()
+                                }
+                                scope.launch { load() }
+                            }
+                        },
+                        onHide = {
+                            if (!beginCard(key, "Hiding…", PendingSide.Deny)) return@ProposalCard
+                            DecidedCards.mark(key, "Hidden")
+                            markGone(key)
+                            scope.launch {
+                                try { withContext(Dispatchers.IO) { Api.post(ctx, "/api/proposals/${p.optString("key")}/hide") } }
+                                catch (e: ApiError) {
+                                    unmarkGone(key); DecidedCards.unmark(key)
+                                    Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show()
+                                }
+                                endCard(key); load()
+                            }
+                        })
+                }
                 sending.forEach { (t, _) ->
                     Box(Modifier.fillMaxWidth().padding(start = 48.dp)) {
                         Text(t + "  · sending…", color = Mc.Muted, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.align(Alignment.CenterEnd)
@@ -582,13 +664,23 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             HorizontalDivider(color = Mc.Border)
             if (!desktop) Text("Messages from the phone work only for Claude Desktop sessions. Use the Claude app link above.",
                 color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-            // Composer (Variant A + round 6i): queue panel and slash menu above the composer,
-            // a Stop chip while the chat works (sends "/stop" through the signed message route;
-            // the daemon interrupts), and the primary button becomes Queue while working.
+            // Composer (Variant A + round 6i, keyboard layout D02): the slash menu REPLACES the
+            // queue panel (never stacks on it), the queue collapses to "Queued · N" under the
+            // keyboard, Stop lives in the composer row, and the primary button becomes Queue
+            // while working. The transcript (weight 1f above) keeps the remaining height.
             if (desktop) {
                 val items = queueItems.value.orEmpty()
-                if (items.isNotEmpty()) QueuePanel(items, queuePending.value,
-                    onEdit = { item -> editing = item; editText = item.text },
+                if (slashOpen) SlashMenu(DeskCommands.filter(commands, text), loaded = commandsFor == commandsEngine,
+                    maxDp = panelMaxDp(imeOpen, slash = true)) { cmd ->
+                    text = DeskCommands.insertText(cmd)
+                } else if (items.isNotEmpty()) QueuePanel(items, queuePending.value,
+                    collapsed = queueCollapsed(imeOpen, queueExpandedIme, queueManualCollapsed),
+                    maxDp = panelMaxDp(imeOpen, slash = false),
+                    onToggleCollapsed = {
+                        if (imeOpen) queueExpandedIme = !queueExpandedIme
+                        else queueManualCollapsed = !queueManualCollapsed
+                    },
+                    onEdit = { item -> editingQid = item.qid; editText = item.text },
                     onRemove = { item -> queueAction(item, "remove", "Removing…") },
                     onMove = { item, to ->
                         queueAction(item, "move",
@@ -601,57 +693,24 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     },
                     onSendNow = { item -> queueAction(item, "send_now", "Sending now…") },
                 )
-                queueError.value?.let {
+                if (!slashOpen) queueError.value?.let {
                     Text(it, color = Mc.Bad, fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                }
-                if (slashOpen) SlashMenu(DeskCommands.filter(commands, text), loaded = commandsFor == commandsEngine) { cmd ->
-                    text = DeskCommands.insertText(cmd)
-                }
-                if (working && isDeskChat) Row(
-                    Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark)
-                            .clickable(enabled = !stopBusy) {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                stopBusy = true   // instant pending state on the chip itself
-                                signedPostEx(ctx, "Stop $title".take(60), "msg|$sid|/stop", "/api/sessions/$sid/message",
-                                    JSONObject().put("text", "/stop"), hasKey,
-                                    onSigned = {}, tier = "0") { err ->
-                                    stopBusy = false
-                                    Toast.makeText(ctx,
-                                        if (err == null) "Stop sent" else if (err == "cancelled") err else "Not sent: $err",
-                                        Toast.LENGTH_LONG).show()
-                                    scope.launch { load(); loadQueue() }
-                                }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (stopBusy) {
-                            CircularProgressIndicator(Modifier.size(13.dp), color = Mc.Bad, strokeWidth = 2.dp)
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(if (stopBusy) "Stopping…" else "■ Stop", color = Mc.Bad, fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                    }
                 }
                 // Send, or queue while the chat works. The queue route is used when it answered
                 // (the panel then shows the confirmed list); otherwise the signed message route,
                 // which the daemon also queues for phone sends while working.
                 fun sendComposer() {
-                    if (busy || queueAddBusy || text.isBlank()) return
+                    if (sendBusy || queueAddBusy || text.isBlank()) return
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                     val t = text.trim()
                     if (working && queueAvailable.value == true) {
                         val act = ctx as? FragmentActivity
                         if (act == null) {
-                            Toast.makeText(ctx, "No activity to ask for a fingerprint.", Toast.LENGTH_LONG).show(); return
+                            Toast.makeText(ctx, "Reopen the app and try again.", Toast.LENGTH_LONG).show(); return
                         }
                         // Instant feedback: an optimistic queued row with a Queueing… label and a
-                        // clear field on the tap itself, before fingerprint + Pi answer.
+                        // clear field on the tap itself, before the Pi answers.
                         val tempQid = "pending-${System.currentTimeMillis()}"
                         queueAddBusy = true; text = ""; queueError.value = null
                         queuePending.value = queuePending.value + (tempQid to "Queueing…")
@@ -697,13 +756,13 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         return
                     }
                     // Instant feedback: the sending pill is in place and the field is clear on
-                    // the tap itself, before the fingerprint prompt and the Pi answer.
+                    // the tap itself, before the Pi answers.
                     val entry = t to System.currentTimeMillis()
-                    busy = true; text = ""; sending.add(entry)
+                    sendBusy = true; text = ""; sending.add(entry)
                     signedPostEx(ctx, "Send to $title".take(60), "msg|$sid|$t", "/api/sessions/$sid/message",
                         JSONObject().put("text", t), hasKey,
-                        onSigned = { busy = false }, tier = "0") { err ->
-                        busy = false
+                        onSigned = { sendBusy = false }, tier = "0") { err ->
+                        sendBusy = false
                         if (err != null) {
                             sending.remove(entry)
                             if (text.isBlank()) text = t
@@ -717,8 +776,38 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Message…", maxLines = 1) },
-                        maxLines = 5, shape = RoundedCornerShape(24.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
+                        maxLines = if (imeOpen) 3 else 5, shape = RoundedCornerShape(24.dp),
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
                         modifier = Modifier.weight(1f))
+                    // Stop merged into the composer row (D02): no separate row eating transcript
+                    // height. Sends "/stop" through the message route; the daemon interrupts.
+                    if (working && isDeskChat) Row(
+                        Modifier.padding(bottom = 3.dp).heightIn(min = 50.dp).clip(RoundedCornerShape(25.dp))
+                            .background(Mc.ButtonDark)
+                            .clickable(enabled = !stopBusy) {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                stopBusy = true   // instant pending state on the chip itself
+                                signedPostEx(ctx, "Stop $title".take(60), "msg|$sid|/stop", "/api/sessions/$sid/message",
+                                    JSONObject().put("text", "/stop"), hasKey,
+                                    onSigned = {}, tier = "0") { err ->
+                                    stopBusy = false
+                                    Toast.makeText(ctx,
+                                        if (err == null) "Stop sent" else if (err == "cancelled") err else "Not sent: $err",
+                                        Toast.LENGTH_LONG).show()
+                                    scope.launch { load(); loadQueue() }
+                                }
+                            }
+                            .semantics { role = Role.Button; contentDescription = "Stop the current turn" }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (stopBusy) {
+                            CircularProgressIndicator(Modifier.size(13.dp), color = Mc.Bad, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (stopBusy) "Stopping…" else "■ Stop", color = Mc.Bad, fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
                     IconButton(onClick = {
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                         runCatching { speech.launch(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -730,7 +819,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     if (working && isDeskChat) {
                         // Primary button while working: Queue (label + icon), with a spinner and
                         // a Queueing… label while the queue add is in flight.
-                        val queueEnabled = !busy && !queueAddBusy && text.isNotBlank()
+                        val queueEnabled = !sendBusy && !queueAddBusy && text.isNotBlank()
                         Row(
                             Modifier.padding(bottom = 3.dp).heightIn(min = 50.dp).clip(RoundedCornerShape(25.dp))
                                 .background(if (queueEnabled || queueAddBusy) Mc.Accent else Mc.ButtonDark)
@@ -752,11 +841,11 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                             }
                         }
                     } else {
-                        IconButton(enabled = !busy && text.isNotBlank(), onClick = { sendComposer() },
+                        IconButton(enabled = !sendBusy && text.isNotBlank(), onClick = { sendComposer() },
                             modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(CircleShape)
-                                .background(if (!busy && text.isNotBlank()) Mc.Accent else Mc.ButtonDark)) {
+                                .background(if (!sendBusy && text.isNotBlank()) Mc.Accent else Mc.ButtonDark)) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
-                                tint = if (!busy && text.isNotBlank()) Mc.OnAccent else Mc.Muted)
+                                tint = if (!sendBusy && text.isNotBlank()) Mc.OnAccent else Mc.Muted)
                         }
                     }
                 }
@@ -765,8 +854,10 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     }
     // Edit one queued message; Save applies the new text to the row at once (Saving… pending
     // label in the panel) and mc-pi's confirmed queue replaces it.
-    editing?.let { item ->
-        AlertDialog(onDismissRequest = { editing = null }, containerColor = Mc.Card,
+    editingQid?.let { qid ->
+        val item = queueItems.value.orEmpty().firstOrNull { it.qid == qid }
+            ?: DeskQueuedItem(qid, editText, "", "")
+        AlertDialog(onDismissRequest = { editingQid = null }, containerColor = Mc.Card,
             title = { Text("Edit queued message") },
             text = {
                 OutlinedTextField(value = editText, onValueChange = { editText = it },
@@ -775,26 +866,30 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             },
             confirmButton = {
                 TextButton(enabled = editText.isNotBlank(), onClick = {
-                    val t = editText.trim(); editing = null
+                    val t = editText.trim(); editingQid = null
                     queueAction(item, "edit", "Saving…", text = t) { cur ->
                         cur.map { if (it.qid == item.qid) it.withText(t) else it }
                     }
                 }) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } })
+            dismissButton = { TextButton(onClick = { editingQid = null }) { Text("Cancel") } })
     }
 }
 
 /**
- * The queued messages above the composer (round 6i): numbered rows in send order, each with
- * up/down reorder, Edit, Remove and Send now. A row with an action in flight shows that
- * action's own pending label with a spinner (Saving…/Removing…/Moving up…/Sending now…/
- * Queueing…) and its buttons are disabled; other rows stay usable. 360dp-safe: the action
- * row wraps nothing, the message text ellipsizes.
+ * The queued messages above the composer (round 6i; keyboard/overflow fixes D02/D04):
+ * numbered rows in send order. Each row is two lines — number + text (wraps, clamps to 3
+ * lines, tap to expand) on line one; origin/pending plus the actions on line two, wrapping
+ * into a FlowRow so nothing clips at 360dp / font 1.3 and every action is a 48dp target.
+ * A row with an action in flight shows that action's pending label with a spinner and its
+ * actions disabled; other rows stay usable. Collapsed (under the keyboard) only the
+ * "Queued · N" header shows; tapping it expands/collapses.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QueuePanel(
     items: List<DeskQueuedItem>, pending: Map<String, String>,
+    collapsed: Boolean, maxDp: Int, onToggleCollapsed: () -> Unit,
     onEdit: (DeskQueuedItem) -> Unit, onRemove: (DeskQueuedItem) -> Unit,
     onMove: (DeskQueuedItem, Int) -> Unit, onSendNow: (DeskQueuedItem) -> Unit,
 ) {
@@ -802,21 +897,31 @@ private fun QueuePanel(
         Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onToggleCollapsed)
+                .semantics { role = Role.Button; contentDescription = if (collapsed) "Show queued messages" else "Hide queued messages" }
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text("Queued · ${items.size}", color = Mc.Text, fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             Spacer(Modifier.width(8.dp))
-            Text("sends in order when the current turn ends", color = Mc.Idle, fontSize = 12.sp,
+            Text(if (collapsed) "sends in order when the current turn ends" else "sends in order",
+                color = Mc.Idle, fontSize = 12.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (collapsed) "▸" else "▾", color = Mc.Muted, fontSize = 15.sp, maxLines = 1, softWrap = false)
         }
+        if (collapsed) return@Column
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 264.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().heightIn(max = maxDp.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             items.forEachIndexed { i, item ->
                 key(item.qid) {
                     val label = pending[item.qid]
                     val rowBusy = label != null
+                    var expanded by rememberSaveable(item.qid) { mutableStateOf(false) }
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Mc.Card)
                             .border(1.dp, if (rowBusy) Mc.Accent else Mc.Border, RoundedCornerShape(12.dp))
@@ -830,24 +935,37 @@ private fun QueuePanel(
                                     .padding(horizontal = 7.dp, vertical = 2.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(item.text, color = Mc.Text, fontSize = 14.sp, lineHeight = 19.sp,
-                                maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
+                                    .clickable { expanded = !expanded }
+                                    .semantics { contentDescription = if (expanded) "Collapse queued message" else "Expand queued message" })
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (label != null) {
-                                CircularProgressIndicator(Modifier.size(13.dp), color = Mc.Accent, strokeWidth = 2.dp)
-                                Spacer(Modifier.width(6.dp))
-                                Text(label, color = Mc.Accent, fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                            } else if (item.origin.isNotBlank()) {
-                                Text("from ${item.origin}", color = Mc.Idle, fontSize = 12.sp,
-                                    maxLines = 1, softWrap = false)
+                        // Line two wraps instead of clipping: origin/pending first, then the
+                        // 48dp actions; at font 1.3 "Send now" flows to the next line whole.
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                Modifier.widthIn(max = 150.dp).heightIn(min = 48.dp).padding(end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (label != null) {
+                                    CircularProgressIndicator(Modifier.size(13.dp), color = Mc.Accent, strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(label, color = Mc.Accent, fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                } else if (item.origin.isNotBlank()) {
+                                    Text("from ${item.origin}", color = Mc.Idle, fontSize = 12.sp, maxLines = 2)
+                                }
                             }
-                            Spacer(Modifier.weight(1f))
-                            QueueActionText("↑", enabled = !rowBusy && i > 0) { onMove(item, i - 1) }
-                            QueueActionText("↓", enabled = !rowBusy && i < items.size - 1) { onMove(item, i + 1) }
-                            QueueActionText("Edit", enabled = !rowBusy) { onEdit(item) }
-                            QueueActionText("Remove", enabled = !rowBusy, color = Mc.Bad) { onRemove(item) }
-                            QueueActionText("Send now", enabled = !rowBusy, color = Mc.Accent, bold = true) { onSendNow(item) }
+                            QueueActionText("↑", "Move up", enabled = !rowBusy && i > 0) { onMove(item, i - 1) }
+                            QueueActionText("↓", "Move down", enabled = !rowBusy && i < items.size - 1) { onMove(item, i + 1) }
+                            QueueActionText("Edit", "Edit queued message", enabled = !rowBusy) { onEdit(item) }
+                            QueueActionText("Remove", "Remove queued message", enabled = !rowBusy, color = Mc.Bad) { onRemove(item) }
+                            QueueActionText("Send now", "Send queued message now", enabled = !rowBusy, color = Mc.Accent, bold = true) { onSendNow(item) }
                         }
                     }
                 }
@@ -856,16 +974,17 @@ private fun QueuePanel(
     }
 }
 
-/** One compact queue-row action. Disabled reads muted and does not click; enabled keeps its colour. */
+/** One queue-row action: a real 48dp target, labelled for TalkBack. Disabled reads muted. */
 @Composable
 private fun QueueActionText(
-    label: String, enabled: Boolean, color: Color = Mc.Muted, bold: Boolean = false, onClick: () -> Unit,
+    label: String, description: String, enabled: Boolean, color: Color = Mc.Muted, bold: Boolean = false, onClick: () -> Unit,
 ) {
     Text(label, color = if (enabled) color else Mc.Idle, fontSize = 13.sp,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+        modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 8.dp))
+            .semantics { role = Role.Button; contentDescription = description }
+            .padding(horizontal = 10.dp, vertical = 14.dp))
 }
 
 /**
@@ -874,12 +993,12 @@ private fun QueueActionText(
  * the composer; sending is still the primary button. [loaded] false = commands still fetching.
  */
 @Composable
-private fun SlashMenu(commands: List<DeskCommand>, loaded: Boolean, onPick: (DeskCommand) -> Unit) {
+private fun SlashMenu(commands: List<DeskCommand>, loaded: Boolean, maxDp: Int, onPick: (DeskCommand) -> Unit) {
     Column(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mc.Card)
                 .border(1.dp, Mc.Border, RoundedCornerShape(14.dp))
-                .heightIn(max = 232.dp).verticalScroll(rememberScrollState())
+                .heightIn(max = maxDp.dp).verticalScroll(rememberScrollState())
                 .padding(vertical = 4.dp),
         ) {
             when {
@@ -892,7 +1011,7 @@ private fun SlashMenu(commands: List<DeskCommand>, loaded: Boolean, onPick: (Des
                 else -> commands.forEachIndexed { i, c ->
                     if (i > 0) HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(horizontal = 14.dp))
                     Column(
-                        Modifier.fillMaxWidth().clickable { onPick(c) }
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onPick(c) }
                             .padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
@@ -1010,8 +1129,8 @@ private fun MonoBlock(text: String, color: Color) {
  * expanded thinking shows the reasoning, an expanded tool its command + output tail.
  */
 @Composable
-private fun CollapsedRow(r: JSONObject, nowMs: Long) {
-    var open by remember { mutableStateOf(false) }
+private fun CollapsedRow(r: JSONObject, nowMs: Long, rowKey: String) {
+    var open by rememberSaveable(rowKey) { mutableStateOf(false) }
     val role = r.optString("role")
     val text = r.optString("text")
     val running = r.optBoolean("running")
@@ -1073,7 +1192,7 @@ private fun CollapsedRow(r: JSONObject, nowMs: Long) {
 }
 
 @Composable
-private fun ActivityRow(r: JSONObject, nowMs: Long) {
+private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String) {
     val role = r.optString("role")
     val t = r.optString("text")
     when (role) {
@@ -1081,10 +1200,10 @@ private fun ActivityRow(r: JSONObject, nowMs: Long) {
             Text(t, color = Mc.Text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.align(Alignment.CenterEnd)
                 .clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(Mc.Chip).padding(horizontal = 12.dp, vertical = 9.dp))
         }
-        "thinking", "tool" -> CollapsedRow(r, nowMs)
+        "thinking", "tool" -> CollapsedRow(r, nowMs, rowKey)
         "claude" -> {
             // Flat AI text: full width, no bubble, no border (Variant A).
-            var open by remember { mutableStateOf(false) }
+            var open by rememberSaveable(rowKey) { mutableStateOf(false) }
             val long = t.length > 1200
             Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                 Text(md(if (open || !long) t else t.take(1200).substringBeforeLast(' ') + " …"),
@@ -1124,33 +1243,63 @@ private fun DiffBox(old: String, new: String) {
 }
 
 @Composable
-internal fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
-    Button(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp), modifier = modifier.heightIn(min = 50.dp),
+internal fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true,
+                           pendingVerb: String? = null, onClick: () -> Unit) =
+    Button(onClick = onClick, enabled = enabled && pendingVerb == null, shape = RoundedCornerShape(14.dp),
+        modifier = modifier.heightIn(min = 50.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
-        Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
+            disabledContainerColor = if (pendingVerb != null) Mc.Accent else Mc.ButtonDark,
+            disabledContentColor = if (pendingVerb != null) Mc.OnAccent else Mc.Muted)) {
+        if (pendingVerb != null) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(pendingVerb ?: text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 
 @Composable
-internal fun DarkBtn(text: String, modifier: Modifier = Modifier, color: Color = Mc.Text, outlined: Boolean = false, onClick: () -> Unit) =
-    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (outlined) Color.Transparent else Mc.ButtonDark, contentColor = color),
+internal fun DarkBtn(text: String, modifier: Modifier = Modifier, color: Color = Mc.Text, outlined: Boolean = false,
+                     enabled: Boolean = true, pendingVerb: String? = null, onClick: () -> Unit) =
+    OutlinedButton(onClick = onClick, enabled = enabled && pendingVerb == null,
+        modifier = modifier.heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (outlined) Color.Transparent else Mc.ButtonDark, contentColor = color,
+            disabledContainerColor = if (outlined) Color.Transparent else Mc.ButtonDark,
+            disabledContentColor = if (pendingVerb != null) color else Mc.Muted),
         border = BorderStroke(1.dp, if (outlined) Mc.NavIdle else Mc.Border)) {
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        if (pendingVerb != null) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = Mc.Accent, strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(pendingVerb ?: text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 
 /** A phone-gate request: a question (options + own text) or a permission (exact input, Allow / Deny). */
 @Composable
-private fun GateCard(g: JSONObject, busy: Boolean, onAlways: () -> Unit, send: (decision: String, payload: String, label: String) -> Unit) {
+private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit, send: (decision: String, payload: String, label: String) -> Unit) {
     val ctx = LocalContext.current
     val inp = g.optJSONObject("input") ?: JSONObject()
     val kind = g.optString("kind")
     val tool = g.optString("tool")
+    val decided = DecidedCards.label(decidedKey("gate", g.optString("id")))
+    val locked = pending != null || decided != null
     McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
         if (kind == "question") {
             val qs = inp.optJSONArray("questions").objs()
-            val picked = remember(g.optString("id")) { mutableStateMapOf<String, Set<String>>() }
-            val other = remember(g.optString("id")) { mutableStateMapOf<String, String>() }
+            var pickedRaw by rememberSaveable(g.optString("id")) { mutableStateOf("") }
+            var otherRaw by rememberSaveable(g.optString("id")) { mutableStateOf("") }
+            val picked = decodePicks(pickedRaw)
+            val other = decodeOther(otherRaw)
+            fun setPicked(qt: String, labels: Set<String>?) {
+                pickedRaw = encodePicks(if (labels == null) picked - qt else picked + (qt to labels))
+            }
+            fun setOther(qt: String, text: String?) {
+                otherRaw = encodeOther(if (text == null) other - qt else other + (qt to text))
+            }
             qs.forEach { q ->
                 val qt = q.optString("question")
                 val multi = q.optBoolean("multiSelect")
@@ -1162,16 +1311,17 @@ private fun GateCard(g: JSONObject, busy: Boolean, onAlways: () -> Unit, send: (
                     Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp))
                         .background(if (sel) Mc.Chip else Color.Transparent)
                         .border(1.dp, if (sel) Mc.Accent else Mc.Border, RoundedCornerShape(12.dp))
-                        .clickable {
+                        .clickable(enabled = !locked) {
                             val cur = picked[qt] ?: emptySet()
-                            picked[qt] = if (multi) (if (sel) cur - label else cur + label) else setOf(label)
-                            if (!multi) other.remove(qt)
+                            setPicked(qt, if (multi) (if (sel) cur - label else cur + label) else setOf(label))
+                            if (!multi) setOther(qt, null)
                         }.padding(10.dp)) {
                         Text(label, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         o.optString("description").takeIf { it.isNotBlank() }?.let { Text(it, color = Mc.Muted, fontSize = 13.sp) }
                     }
                 }
-                OutlinedTextField(value = other[qt] ?: "", onValueChange = { other[qt] = it; if (!multi && it.isNotBlank()) picked.remove(qt) },
+                OutlinedTextField(value = other[qt] ?: "", enabled = !locked,
+                    onValueChange = { setOther(qt, it); if (!multi && it.isNotBlank()) setPicked(qt, null) },
                     placeholder = { Text("Other… (your own answer)") }, maxLines = 4, shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp))
             }
@@ -1183,8 +1333,9 @@ private fun GateCard(g: JSONObject, busy: Boolean, onAlways: () -> Unit, send: (
             val ready = qs.isNotEmpty() && qs.all { answerOf(it).isNotBlank() }
             GateShot(g)
             Spacer(Modifier.height(10.dp))
-            if (busy) Text("Sending…", color = Mc.Muted, fontSize = 14.sp)
-            else PrimaryButton("Send answer", Modifier.fillMaxWidth(), enabled = ready) {
+            if (decided != null && pending == null) Text("✓ $decided", color = Mc.Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            else PrimaryButton("Send answer", Modifier.fillMaxWidth(), enabled = ready && !locked,
+                pendingVerb = pending?.verb) {
                 val a = JSONObject(); qs.forEach { a.put(it.optString("question"), answerOf(it)) }
                 send("answer", a.toString(), "Answer: ${qs.firstOrNull()?.optString("question")?.take(60)}")
             }
@@ -1214,40 +1365,46 @@ private fun GateCard(g: JSONObject, busy: Boolean, onAlways: () -> Unit, send: (
         if (g.optBoolean("truncated")) Text("Too long to show fully here: check it at the PC before allowing.", color = Mc.Warn, fontSize = 13.sp)
         if (kind != "plan") GateShot(g)
         Spacer(Modifier.height(10.dp))
-        var note by remember { mutableStateOf<String?>(null) }
-        var askComments by remember { mutableStateOf(false) }
+        var note by rememberSaveable(g.optString("id")) { mutableStateOf<String?>(null) }
+        var askComments by rememberSaveable(g.optString("id")) { mutableStateOf(false) }
         val openComments = g.optInt("doc_open_comments")
-        if (planDoc.isNotBlank() && !busy) {
+        if (planDoc.isNotBlank() && !locked) {
             PrimaryButton(if (openComments > 0) "Open plan · $openComments comment${if (openComments > 1) "s" else ""}" else "Open plan to review", Modifier.fillMaxWidth()) {
                 cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = cz.filip.missioncontrol.Tabs.BOARD
             }
             Spacer(Modifier.height(8.dp))
         }
-        if (busy) Text("Sending…", color = Mc.Muted, fontSize = 14.sp)
-        else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ApprovalFooter(
+            denyLabel = if (kind == "plan") "Reject" else "Deny",
+            allowLabel = if (kind == "plan") "Approve" else "Allow",
+            pending = pending,
+            decidedLabel = decided,
+            onDeny = {
                 if (kind == "plan") {
-                    DarkBtn("Approve", Modifier.weight(1.5f)) { if (openComments > 0) askComments = true else send("allow", "", "Approve plan") }
-                    DarkBtn("Reject", Modifier.weight(1f), outlined = true) {
-                        if (openComments > 0 && planDoc.isNotBlank()) {      // the comments are the feedback: reject in the plan, where they are listed
-                            Toast.makeText(ctx, "Reject it in the plan: your comments go with it", Toast.LENGTH_LONG).show()
-                            cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = cz.filip.missioncontrol.Tabs.BOARD
-                        } else note = ""
-                    }
-                } else {
-                    PrimaryButton("Allow", Modifier.weight(1.5f)) { send("allow", "", "Allow $tool") }
-                    DarkBtn("Deny", Modifier.weight(1f), Mc.Bad) { send("deny", "", "Deny $tool") }
-                }
-            }
-            if (kind != "plan") Text("Deny and tell Claude why…", color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).heightIn(min = 44.dp).clickable { note = "" }.padding(vertical = 12.dp, horizontal = 4.dp))
-            // Always for this folder (no fingerprint): alone below, only when the Pi says this gate can be remembered.
-            if (kind != "plan" && kind != "question" && kind != "appcard" && g.optBoolean("can_always")) {
-                Spacer(Modifier.height(6.dp))
-                DarkBtn("Always for this folder", Modifier.fillMaxWidth(), onClick = onAlways)
-                Text("${toolShort(tool)} in ${g.optString("cwd")}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-            }
+                    if (openComments > 0 && planDoc.isNotBlank()) {
+                        // the comments are the feedback: reject in the plan, where they are listed
+                        Toast.makeText(ctx, "Reject it in the plan: your comments go with it", Toast.LENGTH_LONG).show()
+                        cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc
+                        cz.filip.missioncontrol.MainActivity.wantTab.intValue = cz.filip.missioncontrol.Tabs.BOARD
+                    } else note = ""
+                } else send("deny", "", "Deny $tool")
+            },
+            onAllow = {
+                if (kind == "plan") {
+                    if (openComments > 0) askComments = true else send("allow", "", "Approve plan")
+                } else send("allow", "", "Allow $tool")
+            },
+            // Always for this folder: alone below the pair, only when the Pi says this gate
+            // can be remembered. Never for plan/question/appcard kinds.
+            alwaysLabel = if (kind != "plan" && kind != "question" && kind != "appcard" && g.optBoolean("can_always"))
+                "Always for this folder" else null,
+            onAlways = onAlways,
+            secondaryLabel = if (kind != "plan") "Deny and tell Claude why…" else null,
+            onSecondary = { note = "" },
+        )
+        if (kind != "plan" && kind != "question" && kind != "appcard" && g.optBoolean("can_always") && decided == null) {
+            Text("${toolShort(tool)} in ${g.optString("cwd")}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
         note?.let { n ->
             AlertDialog(onDismissRequest = { note = null }, containerColor = Mc.Card, title = { Text(if (kind == "plan") "Reject the plan" else "Deny with a note") },
@@ -1258,19 +1415,20 @@ private fun GateCard(g: JSONObject, busy: Boolean, onAlways: () -> Unit, send: (
         if (askComments) AlertDialog(onDismissRequest = { askComments = false }, containerColor = Mc.Card,
             title = { Text("Send the comments as changes instead?") },
             text = { Text("This plan has $openComments open comment${if (openComments > 1) "s" else ""}. Approving takes the plan as it is. Open the plan to reject it with the comments as the changes.") },
-            confirmButton = { TextButton(onClick = {
-                askComments = false
-                cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = cz.filip.missioncontrol.Tabs.BOARD
-            }) { Text("Open the plan") } },
+            // D01 grammar: safe action left (dismiss), Approve right (confirm).
+            confirmButton = { TextButton(onClick = { askComments = false; send("allow", "", "Approve plan") }) { Text("Approve anyway") } },
             dismissButton = { Row {
-                TextButton(onClick = { askComments = false; send("allow", "", "Approve plan") }) { Text("Approve anyway") }
                 TextButton(onClick = { askComments = false }) { Text("Cancel") }
+                TextButton(onClick = {
+                    askComments = false
+                    cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = cz.filip.missioncontrol.Tabs.BOARD
+                }) { Text("Open the plan") }
             } })
     }
 }
 
 @Composable
-private fun ProposalCard(p: JSONObject, busy: Boolean, onStart: () -> Unit, onHide: () -> Unit) {
+private fun ProposalCard(p: JSONObject, pending: CardPending?, onStart: () -> Unit, onHide: () -> Unit) {
     McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
         Label("New session", Mc.Warn)
         Text(p.optString("title"), color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
@@ -1279,24 +1437,25 @@ private fun ProposalCard(p: JSONObject, busy: Boolean, onStart: () -> Unit, onHi
         CodeBox(p.optString("prompt"))
         Spacer(Modifier.height(10.dp))
         if (p.optBoolean("offer")) { Text("This card waits in Claude Desktop: answer it there or in the Claude app.", color = Mc.Muted, fontSize = 13.sp); return@McCard }
-        if (busy) Text("Sending…", color = Mc.Muted, fontSize = 14.sp)
-        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryButton("Start", Modifier.weight(1.3f), onClick = onStart)
-            DarkBtn("Hide", Modifier.weight(1f), onClick = onHide)
-        }
+        ApprovalFooter(
+            denyLabel = "Hide", allowLabel = "Start",
+            pending = pending,
+            decidedLabel = DecidedCards.label(decidedKey("prop", p.optString("key"))),
+            onDeny = onHide, onAllow = onStart,
+        )
         Text("Start is typed into the session as your words (PC must be unlocked and unused for 2 min).", color = Mc.Muted, fontSize = 13.sp,
             modifier = Modifier.padding(top = 6.dp))
     }
 }
 
-/** Always-allow for a Claude Desktop gate (no fingerprint), with a toast saying what happened. */
+/** Always-allow for a Claude Desktop gate (one tap), with a toast saying what happened. */
 internal suspend fun gateAlwaysTap(ctx: Context, gid: String) {
     val act = ctx as? FragmentActivity ?: return
     val msg = when (val r = cz.filip.missioncontrol.data.Needs.gateAlways(act, gid)) {
         is cz.filip.missioncontrol.data.NeedsResult.Ok -> "Always-allow saved. Remove it under Systems > Always-allow."
         is cz.filip.missioncontrol.data.NeedsResult.Cancelled -> null
         is cz.filip.missioncontrol.data.NeedsResult.Offline -> "Not saved: the Pi is not reachable."
-        is cz.filip.missioncontrol.data.NeedsResult.Fingerprint -> "Not saved: fingerprint refused. ${r.detail}"
+        is cz.filip.missioncontrol.data.NeedsResult.Fingerprint -> "Not saved: the Pi refused the signature. ${r.detail}"
         is cz.filip.missioncontrol.data.NeedsResult.Invalid -> "Not saved: ${r.code.replace('_', ' ')}"
         is cz.filip.missioncontrol.data.NeedsResult.Unauthorized -> "Not saved: the Pi refused this phone's login."
         else -> "Not saved."

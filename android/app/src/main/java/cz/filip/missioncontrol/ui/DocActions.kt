@@ -31,13 +31,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,26 +105,32 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
     val ctx = LocalContext.current
     val gate = doc.optJSONObject("gate")
     val gid = gate?.optString("id").orEmpty()
-    var answered by remember(gid) { mutableStateOf(false) }          // tapped here: the bar goes away at once
-    var busy by remember(gid) { mutableStateOf(false) }
-    var askApprove by remember(gid) { mutableStateOf(false) }
-    var reject by remember(gid) { mutableStateOf<String?>(null) }
+    var answered by rememberSaveable(gid) { mutableStateOf(false) }   // tapped here: the bar goes away at once
+    var pending by remember { mutableStateOf<CardPending?>(null) }    // in-flight tap verb/side (D09)
+    var askApprove by rememberSaveable(gid) { mutableStateOf(false) }
+    var reject by rememberSaveable(gid) { mutableStateOf<String?>(null) }
     val (feedback, ids) = remember(doc.toString()) { unsentFeedback(doc) }
     val title = doc.optString("title")
 
     fun send(decision: String, payload: String, label: String, markSent: List<String>) {
-        busy = true
+        if (pending != null || answered) return   // synchronous double-tap guard (D09)
+        pending = if (decision == "allow") CardPending("Approving…", PendingSide.Allow)
+                  else CardPending("Rejecting…", PendingSide.Deny)
+        DecidedCards.mark(decidedKey("gate", gid), if (decision == "allow") "Approved" else "Rejected")
         signedPostEx(ctx, label, "gate|$gid|$decision|$payload", "/api/gate/$gid/answer",
             JSONObject().put("decision", decision).put("payload", payload), true, tier = gateTier(gate, decision, payload),
             onSigned = {
-                busy = false; answered = true
+                answered = true
                 Toast.makeText(ctx, if (decision == "allow") "Plan approved: sent to the PC" else "Changes sent to the PC", Toast.LENGTH_SHORT).show()
                 if (markSent.isNotEmpty()) kotlin.concurrent.thread {
                     runCatching { Api.post(ctx, "/api/docs/$slug/sent", JSONObject().put("ids", JSONArray(markSent))) }
                 }
             }) { err ->
-            busy = false
-            if (err != null) { answered = false; Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show() }
+            pending = null
+            if (err != null) {
+                answered = false; DecidedCards.unmark(decidedKey("gate", gid))
+                Toast.makeText(ctx, "Not sent: $err", Toast.LENGTH_LONG).show()
+            }
             onChanged()
         }
     }
@@ -141,23 +148,28 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
         }
         Text(if (ids.isEmpty()) "Waiting for your decision" else "Waiting for your decision · ${ids.size} open comment${if (ids.size > 1) "s" else ""}",
             color = Mc.Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
-        if (busy) Text("Sending…", color = Mc.Muted, fontSize = 14.sp)
-        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryButton("Approve", Modifier.weight(1.4f)) {
+        // Reject left outlined / Approve right primary (D01); pending verb in the tapped
+        // button; a plan decided in its session card is non-actionable here too (D01).
+        ApprovalFooter(
+            denyLabel = "Reject", allowLabel = "Approve",
+            pending = pending,
+            decidedLabel = if (pending == null) DecidedCards.label(decidedKey("gate", gid)) else null,
+            onDeny = { reject = "" },
+            onAllow = {
                 if (ids.isNotEmpty()) askApprove = true else send("allow", "", "Approve plan: $title".take(60), emptyList())
-            }
-            DarkBtn("Reject", Modifier.weight(1f), outlined = true) { reject = "" }
-        }
+            },
+        )
     }
     if (askApprove) AlertDialog(onDismissRequest = { askApprove = false }, containerColor = Mc.Card,
         title = { Text("Send the comments as changes instead?") },
         text = { Text("You have ${ids.size} open comment${if (ids.size > 1) "s" else ""} on this plan. Approving takes the plan as it is and the comments are not sent.") },
-        confirmButton = { TextButton(onClick = { askApprove = false; rejectWith("") }) { Text("Send as changes") } },
+        // D01 grammar: safe action left (dismiss), Approve right (confirm).
+        confirmButton = { TextButton(onClick = { askApprove = false; send("allow", "", "Approve plan: $title".take(60), emptyList()) }) { Text("Approve anyway") } },
         dismissButton = {
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow {
-                TextButton(onClick = { askApprove = false; send("allow", "", "Approve plan: $title".take(60), emptyList()) }) { Text("Approve anyway") }
                 TextButton(onClick = { askApprove = false }) { Text("Cancel") }
+                TextButton(onClick = { askApprove = false; rejectWith("") }) { Text("Send as changes") }
             }
         })
     reject?.let { note ->
