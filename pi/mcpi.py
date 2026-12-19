@@ -42,6 +42,7 @@ from needs_hub import NeedsError, NeedsHub
 from desk_hub import DeskHub
 from palette_artifacts_hub import PaletteArtifactsHub
 from plan_hub import PlanHub
+from notes_hub import NotesHub
 from docs_hub import DocsHub
 from todo_hub import TodoHub
 from system_hub import SystemHub
@@ -456,6 +457,7 @@ class AppState:
         self.desk = DeskHub(cfg, self.claude, log=self.system.log)   # New chat relay (desk_hub.py), same MCDESK_* pair
         self.palette = PaletteArtifactsHub(cfg, self.claude, log=self.system.log)   # palette + artifacts (palette_artifacts_hub.py)
         self.plan = PlanHub(cfg, load_json, save_json, self.claude, log=self.system.log)   # Plan relay (plan_hub.py)
+        self.notes = NotesHub(cfg, load_json, save_json, self.claude, log=self.system.log)   # Notes relay (notes_hub.py)
         self.loop = LoopHub()
         self.usage = UsageHub(load_json, save_json, self.deliver, self.claude, self.sessions, self.system.log)
         self.ai = AiHub(load_json, save_json, self.deliver, self.claude, self.todos, self.docs,
@@ -633,6 +635,7 @@ def make_app(state: AppState):
     @app.get("/api/health")
     def health():
         caps = (["needs", "plan"] if state.needs.configured else []) + \
+            (["notes"] if state.notes.configured else []) + \
             (["palette", "artifacts"] if state.palette.configured else [])
         return {"ok": True, "service": "mc-pi", "caps": caps}
 
@@ -1168,6 +1171,44 @@ def make_app(state: AppState):
     @app.get("/api/plan/timeline")
     def plan_timeline(req: Request, limit: int = 0):
         return plan_call(req, lambda: state.plan.timeline(limit))
+
+    # ------------------------------------------------------------ Notes relay to mc-desk (notes_hub.py)
+    def notes_call(req: Request, fn):
+        need_app(req)
+        if not state.notes.configured:
+            return JSONResponse({"error": "not_configured", "detail": "notes relay is not configured"}, status_code=404)
+        try:
+            return fn()
+        except NeedsError as e:
+            return JSONResponse(e.body(), status_code=e.status)
+
+    @app.get("/api/notes/school")
+    def notes_school(req: Request):
+        return notes_call(req, state.notes.school)
+
+    @app.get("/api/notes/search")
+    def notes_search(req: Request, q: str = ""):
+        return notes_call(req, lambda: state.notes.search(q))
+
+    @app.get("/api/notes/flashcards")
+    def notes_flashcards(req: Request, subject: str = ""):
+        return notes_call(req, lambda: state.notes.flashcards(subject))
+
+    @app.get("/api/notes/homework")
+    def notes_homework_list(req: Request):
+        return notes_call(req, state.notes.homework)
+
+    @app.post("/api/notes/homework")
+    def notes_homework_create(req: Request, d: dict = Body(default={})):
+        return notes_call(req, lambda: state.notes.create_homework(_hash_token(bearer(req)), d))
+
+    @app.post("/api/notes/homework/done")
+    def notes_homework_done_body(req: Request, d: dict = Body(default={})):
+        return notes_call(req, lambda: state.notes.done_homework(_hash_token(bearer(req)), "", d))
+
+    @app.post("/api/notes/homework/{iid}/done")
+    def notes_homework_done(req: Request, iid: str, d: dict = Body(default={})):
+        return notes_call(req, lambda: state.notes.done_homework(_hash_token(bearer(req)), iid, d))
 
     # ------------------------------------------------------------ New chat relay to mc-desk (desk_hub.py)
     def desk_call(req: Request, fn):

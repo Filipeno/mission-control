@@ -352,7 +352,7 @@ class Http(Base):
         self.addCleanup(lambda: setattr(mcpi, "STATE", self.old_state))
 
     def test_routes_end_to_end(self):
-        self.assertEqual(self.c.get("/api/health").json()["caps"], ["needs", "plan"])
+        self.assertEqual(self.c.get("/api/health").json()["caps"], ["needs", "plan", "notes"])
         self.assertEqual(self.c.get("/api/plan/items").status_code, 401)
         r = self.c.get("/api/plan/projects", headers=self.h)
         self.assertEqual([p["id"] for p in r.json()["projects"]], ["p1", "p2"])

@@ -272,3 +272,14 @@ def plan_tier(action, status=None) -> str:
     if status is not None and status not in PLAN_STATUSES:
         return "H"
     return "0"
+
+
+# ---- mc-desk Notes (notes_hub.py): school launcher / search / flashcards / homework ----
+NOTES_ACTIONS = ("school", "search", "flashcards", "homework", "homework-create", "homework-done")
+
+
+def notes_tier(action) -> str:
+    """One Notes read or homework write from the phone: no fingerprint (everyday, Filip
+    2026-12-18). An unknown action stays H fail-closed; notes_hub refuses it with 400
+    before this is ever asked to verify."""
+    return "0" if action in NOTES_ACTIONS else "H"
