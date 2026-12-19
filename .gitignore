@@ -19,3 +19,8 @@ __pycache__/
 mc-pc.log
 build-cli/
 dist/
+
+# build-locked artifacts
+build-locked-*
+.gradle-locked-*
+

@@ -94,6 +94,10 @@ AUTO_FIELDS = frozenset(("auto", "mutation_id", "ts", "sig"))
 QUEUE_ADD_FIELDS = frozenset(("text", "mutation_id", "ts", "sig"))
 QUEUE_ACTION_FIELDS = frozenset(("action", "text", "to", "mutation_id", "ts", "sig"))
 QUEUE_ACTIONS = ("edit", "remove", "move", "send_now")
+CKPT_RESTORE_FIELDS = frozenset(("mode", "mutation_id", "ts", "sig"))
+CKPT_MODES = ("files", "conversation", "both")
+MAX_CHECKPOINTS = 100
+_CKPT_ID_RE = re.compile(r"^[0-9a-f]{7,64}$")
 MAX_QUEUE = 20                      # queued messages per chat (the daemon's cap); `to` is 0-based into it
 QUEUE_ORIGINS = ("web", "phone", "hub", "")
 MAX_COMMANDS = 64                   # slash commands per registry answer; the daemon's order is kept
@@ -783,3 +787,86 @@ class DeskHub:
 
         return self._queue_mutation(token_hash, d, content, "desk-chat-queue",
                                     tiers.chat_queue_tier(action), forward)
+
+    # ------------------------------------------------------------ checkpoints (undo/rewind)
+
+    @staticmethod
+    def _check_ckpt_id(cid) -> None:
+        if not isinstance(cid, str) or not _CKPT_ID_RE.match(cid):
+            raise NeedsError(400, "bad_args", "bad checkpoint id")
+
+    def _clean_checkpoints(self, out: dict, chat_id: str) -> dict:
+        if self._clean(out.get("id"), 128) != chat_id or not isinstance(out.get("checkpoints"), list):
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return this chat's checkpoints")
+        seen, rows = set(), []
+        for item in out["checkpoints"][:MAX_CHECKPOINTS]:
+            if not isinstance(item, dict):
+                continue
+            cid = self._clean(item.get("id"), 64)
+            if not _CKPT_ID_RE.match(cid) or cid in seen:
+                continue
+            seen.add(cid)
+            stamp = item.get("created_at")
+            rows.append({"id": cid, "label": self._clean(item.get("label"), 120),
+                         "kind": self._clean(item.get("kind"), 40),
+                         "created_at": stamp if isinstance(stamp, str) and _STAMP_RE.match(stamp) else "",
+                         "files_changed": item.get("files_changed") if isinstance(item.get("files_changed"), int) else 0,
+                         "summary": self._clean(item.get("summary"), 300)})
+        result = {"id": chat_id, "checkpoints": rows}
+        undo = self._clean(out.get("undo_checkpoint_id"), 64)
+        if _CKPT_ID_RE.match(undo):
+            result["undo_checkpoint_id"] = undo
+        return result
+
+    def checkpoint_list(self, chat_id: str) -> dict:
+        self._check_chat_id(chat_id)
+        _, out = self._call("GET", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/checkpoints",
+                            None, ENGINES_TIMEOUT)
+        return self._clean_checkpoints(out, chat_id)
+
+    def checkpoint_preview(self, chat_id: str, cid: str, mode: str = "both") -> dict:
+        self._check_chat_id(chat_id)
+        self._check_ckpt_id(cid)
+        if mode not in CKPT_MODES:
+            raise NeedsError(400, "bad_args", "mode must be files, conversation or both")
+        _, out = self._call("GET", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/checkpoints/"
+                            f"{cid}/preview?mode={mode}", None, ENGINES_TIMEOUT)
+        if self._clean(out.get("id"), 128) != chat_id or not isinstance(out.get("files"), list):
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return a checkpoint preview")
+        files = []
+        for item in out["files"][:200]:
+            if isinstance(item, dict) and isinstance(item.get("path"), str):
+                files.append({"path": self._clean(item["path"], 512),
+                              "action": self._clean(item.get("action"), 8)})
+        return {"id": chat_id, "checkpoint_id": cid, "mode": mode, "files": files,
+                "files_changed": len(files), "summary": self._clean(out.get("summary"), 2000)}
+
+    def checkpoint_restore(self, token_hash: str, chat_id: str, cid: str, d) -> tuple:
+        """POST restore: tier 0, signed envelope like queue; forwards
+        {mode, confirm:true} (the app already previewed+confirmed)."""
+        self._check_chat_id(chat_id)
+        self._check_ckpt_id(cid)
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - CKPT_RESTORE_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        mode = d.get("mode")
+        if mode not in CKPT_MODES:
+            raise NeedsError(400, "bad_args", "mode must be files, conversation or both")
+
+        def forward():
+            status, out = self._call(
+                "POST", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/checkpoints/{cid}/restore",
+                {"mode": mode, "confirm": True}, CREATE_TIMEOUT)
+            if self._clean(out.get("id"), 128) != chat_id or out.get("restored") is not True:
+                raise NeedsError(502, "relay_bad_response", "mc-desk did not confirm the restore")
+            result = {"id": chat_id, "checkpoint_id": cid, "mode": mode, "restored": True}
+            if isinstance(out.get("checkpoints"), list):
+                result["checkpoints"] = self._clean_checkpoints(out, chat_id)["checkpoints"]
+            self.log("claude", "Checkpoint restored from the phone")
+            return status, result
+
+        return self._queue_mutation(
+            token_hash, d, {"chat_id": chat_id, "checkpoint_id": cid, "mode": mode},
+            "desk-chat-checkpoint-restore", tiers.chat_checkpoint_tier(mode), forward)

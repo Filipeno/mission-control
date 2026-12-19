@@ -1142,3 +1142,36 @@ class Http(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Checkpoints(Base):
+    CK = {"id": "c-1", "undo_checkpoint_id": "a" * 40, "checkpoints": [
+        {"id": "a" * 40, "label": "turn", "kind": "turn-end",
+         "created_at": "2026-12-18T19:00:00Z", "files_changed": 3, "summary": "s", "secret": "drop"},
+        {"id": "bad id!", "label": "drop"}]}
+
+    def test_list_sanitised(self):
+        hub = self.hub(FakeOpener((200, self.CK)))
+        out = hub.checkpoint_list("c-1")
+        self.assertEqual(len(out["checkpoints"]), 1)
+        self.assertEqual(out["undo_checkpoint_id"], "a" * 40)
+        self.assertNotIn("secret", out["checkpoints"][0])
+
+    def test_preview_and_bad_mode(self):
+        hub = self.hub(FakeOpener((200, {"id": "c-1", "files": [{"path": "a.txt", "action": "M"}]})))
+        out = hub.checkpoint_preview("c-1", "a" * 40, "files")
+        self.assertEqual(out["files_changed"], 1)
+        with self.assertRaises(NeedsError):
+            hub.checkpoint_preview("c-1", "a" * 40, "everything")
+        with self.assertRaises(NeedsError):
+            hub.checkpoint_preview("c-1", "../etc", "files")
+
+    def test_restore_tier0_forwards_confirm(self):
+        opener = FakeOpener((200, {"id": "c-1", "restored": True}))
+        hub = self.hub(opener)
+        body = {"mode": "both", "mutation_id": secrets.token_hex(8), "ts": int(time.time()), "sig": ""}
+        status, out = hub.checkpoint_restore(TH, "c-1", "a" * 40, body)
+        self.assertEqual((status, out["restored"]), (200, True))
+        self.assertEqual(opener.calls[0]["body"], {"mode": "both", "confirm": True})
+        self.assertEqual(tiers.chat_checkpoint_tier("both"), "0")
+        self.assertEqual(tiers.chat_checkpoint_tier("bogus"), "H")

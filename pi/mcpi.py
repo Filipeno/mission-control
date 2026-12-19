@@ -1227,6 +1227,20 @@ def make_app(state: AppState):
             return JSONResponse(result, status_code=status)
         return desk_call(req, act)
 
+    @app.get("/api/desk/chats/{chat_id}/checkpoints")
+    def desk_chat_checkpoints(req: Request, chat_id: str):
+        return desk_call(req, lambda: state.desk.checkpoint_list(chat_id))
+
+    @app.get("/api/desk/chats/{chat_id}/checkpoints/{cid}/preview")
+    def desk_chat_checkpoint_preview(req: Request, chat_id: str, cid: str):
+        return desk_call(req, lambda: state.desk.checkpoint_preview(chat_id, cid, req.query_params.get("mode", "both")))
+
+    @app.post("/api/desk/chats/{chat_id}/checkpoints/{cid}/restore")
+    def desk_chat_checkpoint_restore(req: Request, chat_id: str, cid: str, d: dict = Body(default={})):
+        def restore():
+            status, result = state.desk.checkpoint_restore(_hash_token(bearer(req)), chat_id, cid, d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, restore)
     # ------------------------------------------------------------ Palette + artifacts relay (palette_artifacts_hub.py)
     def palette_call(req: Request, fn):
         need_app(req)

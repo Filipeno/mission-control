@@ -89,6 +89,7 @@ import cz.filip.missioncontrol.data.DeskCommand
 import cz.filip.missioncontrol.data.DeskCommands
 import cz.filip.missioncontrol.data.DeskQueuedItem
 import cz.filip.missioncontrol.data.DeskResult
+import cz.filip.missioncontrol.data.Checkpoints
 import cz.filip.missioncontrol.data.ApiError
 import cz.filip.missioncontrol.data.Signer
 import cz.filip.missioncontrol.data.Store
@@ -349,6 +350,10 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     var queueManualCollapsed by rememberSaveable(sid) { mutableStateOf(false) }
     LaunchedEffect(imeOpen) { if (imeOpen) queueExpandedIme = false }
     var showArtifacts by remember { mutableStateOf(false) }   // this chat's artifacts (round palette/artifacts)
+    var checkpointSheet by remember { mutableStateOf<Boolean?>(null) }
+    var checkpointCount by remember { mutableStateOf<Int?>(null) }
+    var checkpointPending by remember { mutableStateOf(false) }
+    var checkpointRefresh by remember { mutableStateOf(0) }
     BackHandler(onBack = onBack)
     if (showArtifacts) {
         ArtifactsScreen(chatId = sid, chatTitle = desk?.title ?: "",
@@ -442,6 +447,19 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
         ?: s?.optString("agent")?.takeIf { it.lowercase() in setOf("claude", "codex", "gemini", "local") }
         ?: ""
     val slashOpen = isDeskChat && DeskCommands.shouldShow(text)
+    // Checkpoint count for the chip, fetched once per open/refresh (desk chats only).
+    // A 404 (Pi forwarding not landed yet) leaves the chip count-less; the sheet
+    // itself explains the blocker instead of the feature silently vanishing.
+    LaunchedEffect(isDeskChat, checkpointRefresh) {
+        if (!isDeskChat) return@LaunchedEffect
+        checkpointPending = true
+        when (val r = Checkpoints.fetch(ctx, sid)) {
+            is DeskResult.Ok -> checkpointCount = r.value.checkpoints.size
+            is DeskResult.Unauthorized -> onLoggedOut()
+            else -> Unit
+        }
+        checkpointPending = false
+    }
     LaunchedEffect(commandsEngine, slashOpen, isDeskChat) {
         if (!isDeskChat || commandsFor == commandsEngine) return@LaunchedEffect
         when (val r = Desk.fetchCommands(ctx, commandsEngine)) {
@@ -697,6 +715,39 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     Text(it, color = Mc.Bad, fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
+                if (isDeskChat) Row(
+                    Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CheckpointChip(checkpointCount, checkpointPending) { checkpointSheet = false }
+                    UndoTurnChip { checkpointSheet = true }
+                    Spacer(Modifier.weight(1f))
+                    if (working) Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark)
+                            .clickable(enabled = !stopBusy) {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                stopBusy = true   // instant pending state on the chip itself
+                                signedPostEx(ctx, "Stop $title".take(60), "msg|$sid|/stop", "/api/sessions/$sid/message",
+                                    JSONObject().put("text", "/stop"), hasKey,
+                                    onSigned = {}, tier = "0") { err ->
+                                    stopBusy = false
+                                    Toast.makeText(ctx,
+                                        if (err == null) "Stop sent" else if (err == "cancelled") err else "Not sent: $err",
+                                        Toast.LENGTH_LONG).show()
+                                    scope.launch { load(); loadQueue() }
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (stopBusy) {
+                            CircularProgressIndicator(Modifier.size(13.dp), color = Mc.Bad, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (stopBusy) "Stopping…" else "■ Stop", color = Mc.Bad, fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
+                }
                 // Send, or queue while the chat works. The queue route is used when it answered
                 // (the panel then shows the confirmed list); otherwise the signed message route,
                 // which the daemon also queues for phone sends while working.
@@ -873,6 +924,13 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editingQid = null }) { Text("Cancel") } })
+    }
+    // Checkpoints: list + undo + restore preview/confirm (tier 0, in-app confirm only).
+    checkpointSheet?.let { undo ->
+        CheckpointSheet(sid, startWithUndo = undo,
+            onClose = { checkpointSheet = null; checkpointRefresh++ },
+            onLoggedOut = onLoggedOut,
+            onRestored = { checkpointRefresh++; scope.launch { load(); loadQueue() } })
     }
 }
 

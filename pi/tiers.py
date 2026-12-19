@@ -195,6 +195,13 @@ def chat_queue_tier(action) -> str:
     return "0" if action in ("add", "edit", "send_now", "move", "remove") else "H"
 
 
+def chat_checkpoint_tier(mode) -> str:
+    """Checkpoint restore from the phone: files/conversation/both are "0"
+    (everyday, Filip 2026-12-18; in-app preview+confirm is the gate).
+    Anything unknown is H fail-closed."""
+    return "0" if mode in ("files", "conversation", "both") else "H"
+
+
 def message_tier() -> str:
     """A message typed into a session from the phone: no fingerprint (Filip 2026-12-18)."""
     return "0"
