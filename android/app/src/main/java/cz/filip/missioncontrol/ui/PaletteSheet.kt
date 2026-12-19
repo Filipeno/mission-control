@@ -212,7 +212,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                     .filter { it.isNotBlank() }.distinct().joinToString(" · ")
             }
             "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify", "open_brainstorm", "open_devicelab",
-            "open_advisor", "open_extensions" -> {
+            "open_advisor", "open_extensions", "open_agentbrowser", "open_habits" -> {
                 rememberRecent(ctx, item.id)
                 nav.onOpenExtras(); onClose()
             }

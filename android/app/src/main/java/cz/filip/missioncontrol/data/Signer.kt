@@ -140,6 +140,15 @@ object Signer {
         prompt.authenticate(promptInfo(title, "Confirm: opens a 5-minute window"))
     }
 
+    /** Plain fingerprint confirm (Stage16 first-fill approval): no signature, just the prompt. */
+    fun confirmFingerprint(a: FragmentActivity, title: String, done: (Boolean, String?) -> Unit) {
+        val prompt = BiometricPrompt(a, ContextCompat.getMainExecutor(a), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = done(true, null)
+            override fun onAuthenticationError(code: Int, err: CharSequence) = done(false, err.toString())
+        })
+        prompt.authenticate(promptInfo(title))
+    }
+
     private fun promptInfo(subtitle: String, title: String = "Confirm with fingerprint") = BiometricPrompt.PromptInfo.Builder()
         .setTitle(title)
         .setSubtitle(subtitle)

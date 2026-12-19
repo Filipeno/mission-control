@@ -65,7 +65,8 @@ MAX_TEXT = 64 * 1024                 # queue_message text, as the daemon counts 
 KINDS = ("chat", "engine", "command", "needs", "plan", "graphify", "artifact", "action")
 NAV_ACTIONS = ("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify",
                "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify",
-               "open_brainstorm", "open_devicelab", "open_advisor", "open_extensions")
+               "open_brainstorm", "open_devicelab", "open_advisor", "open_extensions",
+               "open_agentbrowser", "open_habits")
 RUN_ACTIONS = ("toggle_auto", "load_model", "run_command", "queue_message")
 H_ACTIONS = ("register_key", "key_registration", "gate_config", "set_gate_config",
              "auto_approve_config", "gate-config", "register-key")
@@ -664,6 +665,150 @@ class PaletteArtifactsHub(DeskHub):
         if self._clean(out.get("detail"), 300):
             result["detail"] = self._clean(out.get("detail"), 300)
         return result
+
+    # ------------------------------------------------------------ Stage16/17
+    # Agent browser (Stage16) + habit miner (Stage17) relay. The
+    # daemon never returns password values; this relay additionally
+    # whitelists fields and drops secret-looking keys, so a daemon
+    # bug cannot push a credential to the phone. First-fill approve
+    # forwards fingerprint_verified only as a bool the app set
+    # after its biometric prompt (daemon enforces phone+fingerprint
+    # on its own phone route; via Pi the app bearer is Filip's).
+    _SITE_RE = re.compile(r"^[a-z0-9.-]+(:[0-9]+)?$")
+
+    @classmethod
+    def _site_ok(cls, v) -> bool:
+        return isinstance(v, str) and bool(cls._SITE_RE.match(v.lower())) and ".." not in v
+
+    def _clean_browser(self, out) -> dict:
+        b = out.get("browser") if isinstance(out.get("browser"), dict) else out
+        tabs = []
+        for x in (b.get("tabs") or [])[:50] if isinstance(b.get("tabs"), list) else []:
+            if isinstance(x, dict) and _ITEM_ID_RE.match(str(x.get("id") or "")):
+                tabs.append({"id": self._clean(x.get("id"), 128),
+                             "title": self._clean_text(x.get("title"), 300),
+                             "url": self._clean(x.get("url"), 512),
+                             "filled": x.get("filled") is True})
+        def sites(key):
+            raw = b.get(key)
+            return [s for s in (self._clean(x, 128) for x in raw[:100])
+                    if self._site_ok(s)] if isinstance(raw, list) else []
+        log = []
+        for x in (b.get("fill_log") or [])[-50:] if isinstance(b.get("fill_log"), list) else []:
+            if isinstance(x, dict):
+                log.append({"site": self._clean(x.get("site"), 128),
+                            "result": self._clean(x.get("result"), 40),
+                            "at": self._clean(x.get("at"), 40)})
+        return {"ok": True, "running": b.get("running") is True,
+                "chrome_found": b.get("chrome_found") is True,
+                "vault_ready": b.get("vault_ready") is True,
+                "takeover": b.get("takeover") is True, "tabs": tabs,
+                "trusted_sites": sites("trusted_sites"),
+                "pending_fingerprint": sites("pending_fingerprint"),
+                "fill_log": log, "note": self._clean_text(b.get("note"), 500)}
+
+    def agentbrowser(self) -> dict:
+        _, out = self._call("GET", "/api/agentbrowser", None, READ_TIMEOUT)
+        return self._clean_browser(out)
+
+    def _browser_site_action(self, d, verb, extra=()) -> dict:
+        allowed = {"site", "tab_id"} | set(extra)
+        if not isinstance(d, dict) or sorted(set(d) - allowed) \
+                or not self._site_ok(d.get("site")):
+            raise NeedsError(400, "bad_args", f"{verb} takes site (host) only")
+        body = {"site": d["site"].lower()}
+        if isinstance(d.get("tab_id"), str) and _ITEM_ID_RE.match(d["tab_id"]):
+            body["tab_id"] = d["tab_id"]
+        for k in extra:
+            if isinstance(d.get(k), bool):
+                body[k] = d[k]
+        _, out = self._call("POST", f"/api/agentbrowser/{verb}", body, RUN_TIMEOUT)
+        result = {"ok": True, "site": body["site"],
+                  "status": self._clean(out.get("status"), 40)}
+        if isinstance(out.get("browser"), dict):
+            result["browser"] = self._clean_browser(out)
+        return result
+
+    def agentbrowser_login(self, d) -> dict:
+        return self._browser_site_action(d, "login")
+
+    def agentbrowser_approve(self, d) -> dict:
+        if not isinstance(d, dict) or d.get("fingerprint_verified") is not True:
+            raise NeedsError(403, "fingerprint_required",
+                             "first fill per site needs Filip phone fingerprint")
+        return self._browser_site_action(d, "approve", ("fingerprint_verified",))
+
+    def agentbrowser_revoke(self, d) -> dict:
+        return self._browser_site_action(d, "revoke")
+
+    def agentbrowser_takeover(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"on"}) \
+                or not isinstance(d.get("on"), bool):
+            raise NeedsError(400, "bad_args", "takeover takes on:bool only")
+        _, out = self._call("POST", "/api/agentbrowser/takeover",
+                            {"on": d["on"]}, RUN_TIMEOUT)
+        return self._clean_browser(out)
+
+    def agentbrowser_start(self, d) -> dict:
+        url = d.get("url") if isinstance(d, dict) else None
+        if url not in (None, "") and not (isinstance(url, str)
+                and (url.startswith("http://") or url.startswith("https://"))
+                and len(url) <= 2048):
+            raise NeedsError(400, "bad_args", "start url must be http(s)")
+        _, out = self._call("POST", "/api/agentbrowser/start",
+                            {"url": url or ""}, RUN_TIMEOUT)
+        return self._clean_browser(out)
+
+    def _clean_candidate(self, raw):
+        if not isinstance(raw, dict):
+            return None
+        cid = self._clean(raw.get("id"), 128)
+        if not _ITEM_ID_RE.match(cid) or ".." in cid:
+            return None
+        steps = [self._clean_text(x, 300) for x in (raw.get("steps") or [])[:12]
+                 if isinstance(raw.get("steps"), list)]
+        def num(k):
+            v = raw.get(k)
+            return v if isinstance(v, int) and not isinstance(v, bool) else 0
+        return {"id": cid, "kind": self._clean(raw.get("kind"), 40),
+                "become": self._clean(raw.get("become"), 40),
+                "steps": [s for s in steps if s], "count": num("count"),
+                "status": self._clean(raw.get("status"), 40) or "candidate",
+                "uses": num("uses"), "tokens_saved": num("tokens_saved"),
+                "tool_calls_saved": num("tool_calls_saved"),
+                "est_weekly_tokens_saved": num("est_weekly_tokens_saved")}
+
+    def _clean_habits(self, out) -> dict:
+        rep = out.get("report") if isinstance(out.get("report"), dict) else {}
+        return {"ok": True,
+                "candidates": [c for c in (self._clean_candidate(x)
+                               for x in (out.get("candidates") or [])[:100]
+                               if isinstance(out.get("candidates"), list)) if c],
+                "report": {"built": rep.get("built") if isinstance(rep.get("built"), int) else 0,
+                           "tokens_saved": rep.get("tokens_saved") if isinstance(rep.get("tokens_saved"), int) else 0,
+                           "tool_calls_saved": rep.get("tool_calls_saved") if isinstance(rep.get("tool_calls_saved"), int) else 0,
+                           "text": self._clean_text(rep.get("report"), 8000)}}
+
+    def habits(self) -> dict:
+        _, out = self._call("GET", "/api/habits", None, READ_TIMEOUT)
+        return self._clean_habits(out)
+
+    def _habit_id_action(self, d, verb) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"id"}) \
+                or not _ITEM_ID_RE.match(str(d.get("id") or "")) or ".." in str(d.get("id")):
+            raise NeedsError(400, "bad_args", f"{verb} takes id only")
+        _, out = self._call("POST", f"/api/habits/{verb}", {"id": d["id"]}, RUN_TIMEOUT)
+        cand = self._clean_candidate(out.get("candidate"))
+        return {"ok": True, "candidate": cand}
+
+    def habits_build(self, d) -> dict:
+        return self._habit_id_action(d, "build")
+
+    def habits_dismiss(self, d) -> dict:
+        return self._habit_id_action(d, "dismiss")
+
+    def habits_use(self, d) -> dict:
+        return self._habit_id_action(d, "use")
 
     # ------------------------------------------------------------ artifacts
 

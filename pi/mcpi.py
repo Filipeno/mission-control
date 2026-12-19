@@ -636,7 +636,7 @@ def make_app(state: AppState):
     def health():
         caps = (["needs", "plan"] if state.needs.configured else []) + \
             (["notes"] if state.notes.configured else []) + \
-            (["palette", "artifacts", "extras", "brainstorm", "devicelab", "advisor", "extensions"] if state.palette.configured else [])
+            (["palette", "artifacts", "extras", "brainstorm", "devicelab", "advisor", "extensions", "agentbrowser", "habits"] if state.palette.configured else [])
         return {"ok": True, "service": "mc-pi", "caps": caps}
 
     @app.post("/api/login")
@@ -1414,6 +1414,48 @@ def make_app(state: AppState):
     @app.post("/api/extensions/run")
     def extensions_run(req: Request, d: dict = Body(default={})):
         return palette_call(req, lambda: state.palette.extensions_run(d))
+
+    # Stage16/17 relay: agent browser + habit miner (tier 0, app
+    # bearer; first-fill approve needs fingerprint_verified).
+    @app.get("/api/agentbrowser")
+    def agentbrowser_list(req: Request):
+        return palette_call(req, lambda: state.palette.agentbrowser())
+
+    @app.post("/api/agentbrowser/start")
+    def agentbrowser_start(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.agentbrowser_start(d))
+
+    @app.post("/api/agentbrowser/login")
+    def agentbrowser_login(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.agentbrowser_login(d))
+
+    @app.post("/api/agentbrowser/approve")
+    def agentbrowser_approve(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.agentbrowser_approve(d))
+
+    @app.post("/api/agentbrowser/revoke")
+    def agentbrowser_revoke(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.agentbrowser_revoke(d))
+
+    @app.post("/api/agentbrowser/takeover")
+    def agentbrowser_takeover(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.agentbrowser_takeover(d))
+
+    @app.get("/api/habits")
+    def habits_list(req: Request):
+        return palette_call(req, lambda: state.palette.habits())
+
+    @app.post("/api/habits/build")
+    def habits_build(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.habits_build(d))
+
+    @app.post("/api/habits/dismiss")
+    def habits_dismiss(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.habits_dismiss(d))
+
+    @app.post("/api/habits/use")
+    def habits_use(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.habits_use(d))
 
     # Routines relay (desk_hub.py): reads app-bearer only, every mutation tier 0 (never H).
     # templates/from-template come before {rid} so they are not read as routine ids.

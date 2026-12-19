@@ -37,6 +37,11 @@ import cz.filip.missioncontrol.data.Stage89Parse
 import cz.filip.missioncontrol.data.AdvisorData
 import cz.filip.missioncontrol.data.ExtensionsData
 import cz.filip.missioncontrol.data.Stage1115
+import cz.filip.missioncontrol.data.BrowserData
+import cz.filip.missioncontrol.data.HabitsData
+import cz.filip.missioncontrol.data.Signer
+import cz.filip.missioncontrol.data.Stage1617
+import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,6 +70,9 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     var advisor by remember { mutableStateOf<AdvisorData?>(null) }
     var extensions by remember { mutableStateOf<ExtensionsData?>(null) }
     var projectText by remember { mutableStateOf("") }
+    var browser by remember { mutableStateOf<BrowserData?>(null) }
+    var habits by remember { mutableStateOf<HabitsData?>(null) }
+    var siteText by remember { mutableStateOf("") }
 
     fun load() {
         scope.launch {
@@ -99,7 +107,17 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
-    LaunchedEffect(Unit) { load(); load89(); load1115() }
+    fun load1617() {
+        scope.launch {
+            try {
+                browser = withContext(Dispatchers.IO) { Stage1617.browser(ctx) }
+                habits = withContext(Dispatchers.IO) { Stage1617.habits(ctx) }
+            } catch (e: Exception) {
+                notice = "Stage 16/17 unavailable: ${e.message ?: "error"}"
+            }
+        }
+    }
+    LaunchedEffect(Unit) { load(); load89(); load1115(); load1617() }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -437,5 +455,179 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 Text("Promotions: " + exts.promotions.joinToString(", "),
                     color = Mc.Muted, fontSize = 12.sp)
         }
+        Text("AGENT BROWSER (STAGE 16)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        val br = browser
+        if (br == null) Text("Loading agent browser…", color = Mc.Muted, fontSize = 13.sp)
+        if (br != null) {
+            Text((if (br.running) "Running" else "Stopped") +
+                " · vault " + (if (br.vaultReady) "ready" else "locked (one-time sign-in owed)") +
+                (if (br.takeover) " · takeover ON (agents paused)" else ""),
+                color = Mc.Muted, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = busy.isEmpty(), onClick = {
+                    busy = "browser-start"
+                    scope.launch {
+                        try {
+                            browser = withContext(Dispatchers.IO) { Stage1617.start(ctx, "") }
+                            notice = "Agent browser started."
+                        } catch (e: Exception) {
+                            notice = "Start failed: ${e.message ?: "error"}"
+                        }
+                        busy = ""
+                    }
+                }) { Text(if (busy == "browser-start") "Starting…" else "Start") }
+                TextButton(enabled = busy.isEmpty(), onClick = {
+                    busy = "takeover"
+                    scope.launch {
+                        try {
+                            browser = withContext(Dispatchers.IO) { Stage1617.takeover(ctx, !br.takeover) }
+                            notice = if (br.takeover) "Takeover ended." else "Takeover on — agents paused."
+                        } catch (e: Exception) {
+                            notice = "Takeover failed: ${e.message ?: "error"}"
+                        }
+                        busy = ""
+                    }
+                }) { Text(if (busy == "takeover") "…" else if (br.takeover) "End takeover" else "Take over") }
+            }
+            br.tabs.forEach { tab ->
+                Text("${tab.title.ifBlank { tab.url }}${if (tab.filled) " · password filled" else ""}",
+                    color = Mc.Text, fontSize = 12.sp)
+            }
+            OutlinedTextField(value = siteText, onValueChange = { siteText = it },
+                label = { Text("Login site (example.com)") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Button(enabled = busy.isEmpty() && siteText.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                onClick = {
+                    busy = "login"; val site = siteText.trim()
+                    scope.launch {
+                        try {
+                            val status = withContext(Dispatchers.IO) { Stage1617.login(ctx, site) }
+                            notice = "login $site: $status"
+                            load1617()
+                        } catch (e: Exception) {
+                            notice = "Login failed: ${e.message ?: "error"}"
+                        }
+                        busy = ""
+                    }
+                }) { Text(if (busy == "login") "Filling…" else "browser.login") }
+            br.pending.forEach { site ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("$site needs fingerprint (first fill)", color = Mc.Text,
+                        fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    TextButton(enabled = busy.isEmpty(), onClick = {
+                        val act = ctx as? FragmentActivity
+                        if (act == null) {
+                            notice = "Fingerprint prompt unavailable here."
+                        } else {
+                            busy = "approve:$site"
+                            Signer.confirmFingerprint(act, "First fill for $site") { ok, err ->
+                                if (!ok) {
+                                    notice = "Fingerprint not confirmed: ${err ?: "cancelled"}"
+                                    busy = ""
+                                } else {
+                                    scope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) { Stage1617.approve(ctx, site) }
+                                            notice = "$site trusted. Retry login."
+                                            load1617()
+                                        } catch (e: Exception) {
+                                            notice = "Approve failed: ${e.message ?: "error"}"
+                                        }
+                                        busy = ""
+                                    }
+                                }
+                            }
+                        }
+                    }) { Text(if (busy == "approve:$site") "Approving…" else "Approve") }
+                }
+            }
+            br.trusted.forEach { site ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Trusted: $site", color = Mc.Muted, fontSize = 12.sp,
+                        modifier = Modifier.weight(1f))
+                    TextButton(enabled = busy.isEmpty(), onClick = {
+                        busy = "revoke:$site"
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { Stage1617.revoke(ctx, site) }
+                                notice = "Revoked $site."
+                                load1617()
+                            } catch (e: Exception) {
+                                notice = "Revoke failed: ${e.message ?: "error"}"
+                            }
+                            busy = ""
+                        }
+                    }) { Text(if (busy == "revoke:$site") "Revoking…" else "Revoke") }
+                }
+            }
+            br.log.takeLast(5).reversed().forEach { l ->
+                Text("${l.site} · ${l.result}", color = Mc.Muted, fontSize = 11.sp)
+            }
+        }
+        Text("HABIT MINER (STAGE 17)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        val hb = habits
+        if (hb == null) Text("Loading habits…", color = Mc.Muted, fontSize = 13.sp)
+        if (hb != null) {
+            if (hb.candidates.isEmpty())
+                Text("No 3× habits yet.", color = Mc.Muted, fontSize = 13.sp)
+            hb.candidates.forEach { c ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(Mc.Card).padding(horizontal = 12.dp, vertical = 11.dp)) {
+                    Text("${c.become} · ${c.count}× · ${c.status}", color = Mc.Text, fontSize = 13.sp)
+                    Text(c.steps.joinToString(" → "), color = Mc.Muted, fontSize = 12.sp)
+                    if (c.uses > 0)
+                        Text("Used ${c.uses}× · saved ${c.tokensSaved} tokens, ${c.toolCallsSaved} calls",
+                            color = Mc.Muted, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (c.status == "candidate") {
+                            TextButton(enabled = busy.isEmpty(), onClick = {
+                                busy = "habit-build:${c.id}"
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { Stage1617.build(ctx, c.id) }
+                                        notice = "Built ${c.become} draft."
+                                        load1617()
+                                    } catch (e: Exception) {
+                                        notice = "Build failed: ${e.message ?: "error"}"
+                                    }
+                                    busy = ""
+                                }
+                            }) { Text(if (busy == "habit-build:${c.id}") "Building…" else "Build") }
+                            TextButton(enabled = busy.isEmpty(), onClick = {
+                                busy = "habit-dismiss:${c.id}"
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { Stage1617.dismiss(ctx, c.id) }
+                                        load1617()
+                                    } catch (e: Exception) {
+                                        notice = "Dismiss failed: ${e.message ?: "error"}"
+                                    }
+                                    busy = ""
+                                }
+                            }) { Text("Dismiss") }
+                        }
+                        if (c.status == "built") {
+                            TextButton(enabled = busy.isEmpty(), onClick = {
+                                busy = "habit-use:${c.id}"
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { Stage1617.use(ctx, c.id) }
+                                        notice = "Savings counter moved."
+                                        load1617()
+                                    } catch (e: Exception) {
+                                        notice = "Use failed: ${e.message ?: "error"}"
+                                    }
+                                    busy = ""
+                                }
+                            }) { Text(if (busy == "habit-use:${c.id}") "Recording…" else "Record use") }
+                        }
+                    }
+                }
+            }
+            if (hb.report.isNotBlank())
+                Text(hb.report, color = Mc.Muted, fontSize = 12.sp)
+        }
+
     }
 }
