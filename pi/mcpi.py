@@ -1209,6 +1209,10 @@ def make_app(state: AppState):
     def desk_commands(req: Request):
         return desk_call(req, lambda: state.desk.commands(req.query_params.get("engine", "")))
 
+    @app.get("/api/desk/usage")
+    def desk_usage(req: Request):
+        return desk_call(req, state.desk.usage)
+
     @app.get("/api/desk/chats/{chat_id}/queue")
     def desk_chat_queue(req: Request, chat_id: str):
         return desk_call(req, lambda: state.desk.queue_list(chat_id))

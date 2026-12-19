@@ -24,3 +24,6 @@ dist/
 build-locked-*
 .gradle-locked-*
 
+android/app/+*/
+android/+*/
+**/build-locked-*/

@@ -11,6 +11,7 @@ these calls to the daemon, with only the validated fields and no app headers:
   POST /api/desk/local/load       -> daemon POST /api/local/load       (tier 0: no fingerprint)
   GET  /api/desk/local/load       -> daemon GET  /api/local/load       (read; app bearer only)
   GET  /api/desk/commands         -> daemon GET  /api/commands         (read; slash-command registry, sanitised)
+  GET  /api/desk/usage            -> daemon GET  /api/usage + /api/usage/history?days=30 folded in (read; quota, sanitised)
   GET  /api/desk/chats/{id}/queue -> daemon GET  /api/chats/{id}/queue (read; queued messages, sanitised)
   POST /api/desk/chats/{id}/queue -> daemon POST /api/chats/{id}/queue (send-or-queue; tier 0, like a message)
   POST /api/desk/chats/{id}/queue/{qid}
@@ -69,6 +70,7 @@ The daemon token is never logged, echoed or returned: every error text passes th
 import hashlib
 import http.client
 import json
+import math
 import re
 import socket
 import threading
@@ -587,6 +589,202 @@ class DeskHub:
         """GET /api/desk/local/load -> sanitized {state, model, loaded_id, error?} (read, app bearer only)."""
         _, out = self._call("GET", "/api/local/load", None, ENGINES_TIMEOUT)
         return self._clean_load(out, LOAD_STATES)
+
+    # ------------------------------------------------------------ GET /api/desk/usage (quota dashboard)
+
+    @staticmethod
+    def _num(v, lo, hi):
+        """A real finite number in [lo, hi] (bool is not one), else None - unknown stays unknown."""
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
+            return None
+        return v
+
+    @classmethod
+    def _count(cls, v):
+        """A non-negative count (integral float ok), else None."""
+        n = cls._num(v, 0, 10 ** 15)
+        return int(n) if n is not None and float(n).is_integer() else None
+
+    @staticmethod
+    def _bool_or_none(v):
+        return v if isinstance(v, bool) else None
+
+    def _stamp_or_epoch(self, v):
+        """A timestamp the app can read: a well-shaped ISO stamp or epoch seconds/millis, else None."""
+        if isinstance(v, str) and _STAMP_RE.match(v):
+            return v
+        return self._num(v, 1, 253402300799000)
+
+    def _clean_usage_row(self, raw):
+        """One aggregates/series row (engine+model sums + cost); None if not an object.
+        cost_known is only true with a real cost_usd: unknown cost never becomes $0."""
+        if not isinstance(raw, dict):
+            return None
+        cost = self._num(raw.get("cost_usd"), 0, 10 ** 9)
+        return {"engine": self._clean(raw.get("engine"), 60),
+                "model": self._clean(raw.get("model"), MAX_MODEL),
+                "events": self._count(raw.get("events")),
+                "input_tokens": self._count(raw.get("input_tokens")),
+                "output_tokens": self._count(raw.get("output_tokens")),
+                "cache_read": self._count(raw.get("cache_read")),
+                "cache_creation": self._count(raw.get("cache_creation")),
+                "total_tokens": self._count(raw.get("total_tokens")),
+                "turns": self._count(raw.get("turns")), "tool_calls": self._count(raw.get("tool_calls")),
+                "cost_usd": cost, "cost_known": raw.get("cost_known") is True and cost is not None,
+                "cost_label": self._clean(raw.get("cost_label"), 300)}
+
+    def _clean_usage_history(self, out):
+        """Daemon GET /api/usage/history?days=30, whitelisted; None when it carries no
+        totals/series list (old daemon), so the folded key stays absent."""
+        if not isinstance(out.get("totals"), list) and not isinstance(out.get("series"), list):
+            return None
+        result = {}
+        if "generated_at" in out:
+            result["generated_at"] = self._stamp_or_epoch(out.get("generated_at"))
+        if "days" in out:
+            result["days"] = self._count(out.get("days"))
+        if "ledger_known" in out:
+            result["ledger_known"] = self._bool_or_none(out.get("ledger_known"))
+        if "ledger_label" in out:
+            result["ledger_label"] = self._clean(out.get("ledger_label"), 300)
+        if isinstance(out.get("totals"), list):
+            totals = []
+            for t in out["totals"][:90]:
+                if not isinstance(t, dict) or not self._clean(t.get("date"), 32):
+                    continue
+                totals.append({"date": self._clean(t.get("date"), 32),
+                               "events": self._count(t.get("events")),
+                               "input_tokens": self._count(t.get("input_tokens")),
+                               "output_tokens": self._count(t.get("output_tokens")),
+                               "total_tokens": self._count(t.get("total_tokens")),
+                               "turns": self._count(t.get("turns")),
+                               "tool_calls": self._count(t.get("tool_calls"))})
+            result["totals"] = totals
+        if isinstance(out.get("series"), list):
+            series = []
+            for r in out["series"][:512]:
+                row = self._clean_usage_row(r)
+                if row is None or not self._clean(r.get("date"), 32):
+                    continue
+                series.append(dict({"date": self._clean(r.get("date"), 32)}, **row))
+            result["series"] = series
+        return result
+
+    def usage(self) -> dict:
+        """GET /api/desk/usage -> daemon GET /api/usage, whitelisted to the daemon's quota
+        contract (internal/usage Dashboard), with GET /api/usage/history?days=30 folded in
+        under "history" so the phone makes one call. A read, gated by the app bearer, like the
+        engines/chats/commands reads: no fingerprint tier exists for reads in this relay (text entering
+        a chat is tier 0 since Filip 2026-12-18, and a dashboard poll must not prompt). The Pi's own GET /api/usage is the
+        older usage guard, hence the /desk/ prefix. Sections the daemon did not send stay absent, so the
+        app can say "not reported yet" instead of inventing zeros; inside a section, malformed rows are
+        dropped and malformed numbers become null (unknown), strings are cleaned/capped/redacted.
+        A history failure (old daemon without the route) only drops the folded history, never
+        the dashboard itself."""
+        _, out = self._call("GET", "/api/usage", None, ENGINES_TIMEOUT)
+        result = {}
+        if "generated_at" in out:
+            result["generated_at"] = self._stamp_or_epoch(out.get("generated_at"))
+        for k in ("known", "stale", "disabled", "ledger_known"):
+            if k in out:
+                result[k] = self._bool_or_none(out.get(k))
+        if "ledger_label" in out:
+            result["ledger_label"] = self._clean(out.get("ledger_label"), 300)
+        if isinstance(out.get("windows"), list):
+            windows = []
+            for w in out["windows"][:32]:
+                if not isinstance(w, dict):
+                    continue
+                f = w.get("forecast")
+                forecast = None
+                if isinstance(f, dict):
+                    forecast = {"known": self._bool_or_none(f.get("known")),
+                                "reason": self._clean(f.get("reason"), 300),
+                                "burn_pct_per_hour": self._num(f.get("burn_pct_per_hour"), 0, 10000),
+                                "eta_100_at": self._stamp_or_epoch(f.get("eta_100_at")),
+                                "projected_pct_at_reset": self._num(f.get("projected_pct_at_reset"), 0, 1000),
+                                "confidence": self._clean(f.get("confidence"), 40),
+                                "points": self._count(f.get("points")),
+                                "span_hours": self._num(f.get("span_hours"), 0, 100000)}
+                windows.append({"provider": self._clean(w.get("provider"), 60),
+                                "name": self._clean(w.get("name"), 60),
+                                "label": self._clean(w.get("label"), 120),
+                                "used_pct": self._num(w.get("used_pct"), 0, 1000),
+                                "reset_at": self._stamp_or_epoch(w.get("reset_at")),
+                                "expired": w.get("expired") is True,
+                                "stale": w.get("stale") is True,
+                                "source": self._clean(w.get("source"), 200),
+                                "forecast": forecast})
+            result["windows"] = windows
+        if isinstance(out.get("providers"), list):
+            result["providers"] = [
+                {"engine": self._clean(p.get("engine"), 60),
+                 "quota_known": self._bool_or_none(p.get("quota_known")),
+                 "quota_label": self._clean(p.get("quota_label"), 300),
+                 "source": self._clean(p.get("source"), 200)}
+                for p in out["providers"][:64] if isinstance(p, dict)]
+        if isinstance(out.get("aggregates"), dict):
+            aggregates = {}
+            for period in ("today", "last_7d", "last_30d"):
+                rows = out["aggregates"].get(period)
+                if isinstance(rows, list):
+                    aggregates[period] = [r for r in
+                                          (self._clean_usage_row(x) for x in rows[:64]) if r is not None]
+            result["aggregates"] = aggregates
+        if isinstance(out.get("bots"), dict):
+            b = out["bots"]
+            by_agent = {}
+            raw_use = b.get("usage_today_by_agent")
+            if isinstance(raw_use, dict):
+                items = list(raw_use.items())[:32]
+            elif isinstance(raw_use, list):
+                items = [(x.get("agent") or x.get("name"), x) for x in raw_use[:32] if isinstance(x, dict)]
+            else:
+                items = []
+            for name, v in items:
+                agent = self._clean(name, 60)
+                if not agent:
+                    continue
+                if isinstance(v, dict):
+                    v = next((v.get(k) for k in ("used", "count", "usage", "today") if k in v), None)
+                by_agent[agent] = self._count(v)
+            bots = {"known": self._bool_or_none(b.get("known")),
+                    "label": self._clean(b.get("label"), 300),
+                    "daily_cap": self._count(b.get("daily_cap")),   # 0 = unlimited, kept as 0
+                    "usage_today_by_agent": by_agent,
+                    "queued": self._count(b.get("queued")), "running": self._count(b.get("running")),
+                    "sessions": self._count(b.get("sessions")),
+                    "kill_switch": self._bool_or_none(b.get("kill_switch"))}
+            if "generated_at" in b:
+                bots["generated_at"] = self._stamp_or_epoch(b.get("generated_at"))
+            result["bots"] = bots
+        if isinstance(out.get("alerts"), list):
+            result["alerts"] = [{"id": self._clean(a.get("id"), 120),
+                                 "kind": self._clean(a.get("kind"), 60),
+                                 "provider": self._clean(a.get("provider"), 60),
+                                 "window": self._clean(a.get("window"), 60),
+                                 "agent": self._clean(a.get("agent"), 60),
+                                 "threshold": self._num(a.get("threshold"), 0, 1000),
+                                 "used_pct": self._num(a.get("used_pct"), 0, 1000),
+                                 "message": self._clean(a.get("message"), 500),
+                                 "since": self._stamp_or_epoch(a.get("since")),
+                                 "new": a.get("new") is True}
+                                for a in out["alerts"][:32] if isinstance(a, dict)]
+        if "cost_source" in out:
+            result["cost_source"] = self._clean(out.get("cost_source"), 500)
+        if "cost_as_of" in out:
+            result["cost_as_of"] = self._clean(out.get("cost_as_of"), 40)
+        if "retention_days" in out:
+            result["retention_days"] = self._count(out.get("retention_days"))
+        try:
+            _, hist = self._call("GET", "/api/usage/history?days=30", None, ENGINES_TIMEOUT)
+        except NeedsError as e:
+            self.log("claude", f"Usage history relay failed ({e.code}); dashboard served without it")
+        else:
+            cleaned = self._clean_usage_history(hist)
+            if cleaned is not None:
+                result["history"] = cleaned
+        return result
 
     # ------------------------------------------------------------ slash commands + queued messages
 

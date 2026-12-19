@@ -24,16 +24,17 @@ fun BoardScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLogged
     }
 }
 
-/** Systems = Devices (PC, laptop, room, lights, Pi) | Hardware (system health, local AI) | Always-allow rules | Usage (Claude usage guard). */
+/** Systems = Devices | Hardware | Rules (always-allow) | Usage (guard) | Quota (daemon usage dashboard). Five segments: labels stay short so 360 dp does not clip. */
 @Composable
 fun SystemsScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
-        SegmentBar(listOf("Devices", "Hardware", "Always-allow", "Usage"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
+        SegmentBar(listOf("Devices", "Hardware", "Rules", "Usage", "Quota"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
         val m = Modifier.weight(1f)
         when (seg) {
             Tabs.SYS_HARDWARE -> SystemScreen(onSettings, onLoggedOut, m)
             Tabs.SYS_RULES -> RulesScreen(onLoggedOut, m)
             Tabs.SYS_USAGE -> UsageScreen(onLoggedOut, m)
+            Tabs.SYS_QUOTA -> QuotaScreen(onLoggedOut, m)
             else -> HomeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = m, section = HomeSection.Devices)
         }
     }

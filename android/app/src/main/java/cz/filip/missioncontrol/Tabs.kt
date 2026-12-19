@@ -23,6 +23,7 @@ object Tabs {
     const val SYS_HARDWARE = 1
     const val SYS_RULES = 2
     const val SYS_USAGE = 3
+    const val SYS_QUOTA = 4
 
     /** A tab plus (for Board) the segment to show; -1 = leave the segment as it is. */
     class Dest(val tab: Int, val board: Int = -1, val systems: Int = -1)
