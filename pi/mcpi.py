@@ -1110,7 +1110,14 @@ def make_app(state: AppState):
 
     @app.get("/api/needs")
     def needs_list(req: Request):
-        return needs_call(req, state.needs.view)
+        def view():
+            out = state.needs.view()
+            # Additive: failed routines ride along for the app to surface; they are not Needs
+            # items (no badge count, no decide path). Best-effort + cached in desk_hub, so a
+            # dead daemon never blocks or breaks Needs.
+            out["routine_alerts"] = state.desk.routine_alerts()
+            return out
+        return needs_call(req, view)
 
     @app.post("/api/needs/approvals/{aid}/answer")
     def needs_approval(req: Request, aid: str, d: dict = Body(default={})):
@@ -1289,6 +1296,58 @@ def make_app(state: AppState):
                 "Content-Security-Policy": "sandbox",
                 "Cache-Control": "no-store"})
         return palette_call(req, download)
+    # Routines relay (desk_hub.py): reads app-bearer only, every mutation tier 0 (never H).
+    # templates/from-template come before {rid} so they are not read as routine ids.
+    @app.get("/api/desk/routines")
+    def desk_routines_list(req: Request):
+        return desk_call(req, state.desk.routines)
+
+    @app.post("/api/desk/routines")
+    def desk_routines_create(req: Request, d: dict = Body(default={})):
+        def create():
+            status, result = state.desk.routine_create(_hash_token(bearer(req)), d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, create)
+
+    @app.get("/api/desk/routines/templates")
+    def desk_routine_templates(req: Request):
+        return desk_call(req, state.desk.routine_templates)
+
+    @app.post("/api/desk/routines/from-template")
+    def desk_routine_from_template(req: Request, d: dict = Body(default={})):
+        def create():
+            status, result = state.desk.routine_from_template(_hash_token(bearer(req)), d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, create)
+
+    @app.get("/api/desk/routines/{rid}")
+    def desk_routine_get(req: Request, rid: str):
+        return desk_call(req, lambda: state.desk.routine(rid))
+
+    @app.put("/api/desk/routines/{rid}")
+    def desk_routine_update(req: Request, rid: str, d: dict = Body(default={})):
+        def update():
+            status, result = state.desk.routine_update(_hash_token(bearer(req)), rid, d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, update)
+
+    @app.delete("/api/desk/routines/{rid}")
+    def desk_routine_delete(req: Request, rid: str, d: dict = Body(default={})):
+        def delete():
+            status, result = state.desk.routine_delete(_hash_token(bearer(req)), rid, d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, delete)
+
+    @app.post("/api/desk/routines/{rid}/{action}")
+    def desk_routine_action(req: Request, rid: str, action: str, d: dict = Body(default={})):
+        def act():
+            status, result = state.desk.routine_action(_hash_token(bearer(req)), rid, action, d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, act)
+
+    @app.get("/api/desk/routines/{rid}/runs")
+    def desk_routine_runs(req: Request, rid: str):
+        return desk_call(req, lambda: state.desk.routine_runs(rid))
 
     @app.post("/api/ideas")
     async def idea(req: Request):

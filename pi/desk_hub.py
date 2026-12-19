@@ -16,6 +16,25 @@ these calls to the daemon, with only the validated fields and no app headers:
   POST /api/desk/chats/{id}/queue -> daemon POST /api/chats/{id}/queue (send-or-queue; tier 0, like a message)
   POST /api/desk/chats/{id}/queue/{qid}
                                   -> daemon POST .../queue/{qid}       (all tier 0)
+  GET  /api/desk/routines         -> daemon GET    /api/routines           (read)
+  POST /api/desk/routines         -> daemon POST   /api/routines           (tier 0)
+  GET  /api/desk/routines/{id}    -> daemon GET    /api/routines/{id}      (read)
+  PUT  /api/desk/routines/{id}    -> daemon PUT    /api/routines/{id}      (tier 0)
+  DELETE /api/desk/routines/{id}  -> daemon DELETE /api/routines/{id}      (tier 0)
+  POST /api/desk/routines/{id}/run|dry-run|enable|disable
+                                  -> daemon POST   same suffix             (tier 0)
+  GET  /api/desk/routines/{id}/runs -> daemon GET  /api/routines/{id}/runs (read)
+  GET  /api/desk/routines/templates -> daemon GET  /api/routines/templates (read)
+  POST /api/desk/routines/from-template -> daemon POST /api/routines/from-template (tier 0)
+
+Routines (scheduled script/AI steps on the daemon): every mutation is tier 0, create/update/delete
+included (tiers.routine_tier - same everyday class as a new AUTO chat; never H, only key/gate-config
+is H), signed like the queue ops over "desk-routine-<action>|<mutation_id>|<ts>|<content_hash>"
+with the same 10-minute replay cache (its own). Only whitelisted, bounded fields are forwarded or
+returned; a daemon 404 (no such routine/template) passes through as 404 not_found. Routine failures
+also surface additively in GET /api/needs as "routine_alerts" (routine_alerts(), 60 s cache,
+best-effort: a dead daemon yields [] and never blocks or breaks Needs; alerts are NOT Needs items,
+so they never enter the badge count or the decide path).
 
 POST body: {engine, model, folder, title, first_message, effort, auto, mutation_id, ts, sig}; unknown fields
 are refused. `auto` (per-chat AUTO mode: the chat auto-allows its tool approvals and answers its own
@@ -100,6 +119,36 @@ CKPT_RESTORE_FIELDS = frozenset(("mode", "mutation_id", "ts", "sig"))
 CKPT_MODES = ("files", "conversation", "both")
 MAX_CHECKPOINTS = 100
 _CKPT_ID_RE = re.compile(r"^[0-9a-f]{7,64}$")
+# Routines: the only routine fields the phone may send or see. The phone contract is FLAT
+# (schedule = cron/display string, step type/command/prompt); the daemon contract is NESTED
+# (schedule {kind,preset,time,day,expr,at}, step kind/cmd/prompt_template/timeout_s/...,
+# templates {id,name,description,routine:{...}}, from-template {template_id,routine:{...}},
+# run started_at/finished_at + step stdout_tail/detail, create/update {routine,warnings}).
+# This relay is the translation layer between the two (_daemon_routine/_clean_routine/
+# _clean_run); signing hashes the PHONE content, exactly what the app signed.
+ROUTINE_CONTENT_FIELDS = ("name", "schedule", "timezone", "steps", "enabled", "overlap", "missed",
+                          "notify", "notify_on_change", "wake_pc", "caps")
+ROUTINE_BODY_FIELDS = frozenset(ROUTINE_CONTENT_FIELDS + ("mutation_id", "ts", "sig"))
+ROUTINE_FROM_TEMPLATE_FIELDS = frozenset(("template", "name", "enabled", "mutation_id", "ts", "sig"))
+ROUTINE_ACTIONS = ("run", "dry-run", "enable", "disable")
+# Phone step keys: aliases (type/command/script/prompt/text/timeout) plus the daemon's own
+# names, so a step read back from the phone can be sent again unchanged.
+STEP_FIELDS = frozenset(("type", "kind", "name", "command", "cmd", "script", "prompt", "prompt_template",
+                         "text", "engine", "model", "folder", "cwd", "effort", "timeout", "timeout_s",
+                         "expect_exit", "stdout_contains", "on_fail", "mode", "when", "always",
+                         "continue_on_error", "args"))
+DAEMON_STEP_FIELDS = ("kind", "name", "cmd", "timeout_s", "expect_exit", "stdout_contains",
+                      "on_fail", "engine", "model", "prompt_template", "folder", "mode", "when", "always")
+CAP_FIELDS = ("max_runs_per_day", "ai_budget_per_run", "ai_budget_per_week")
+MAX_ROUTINES = 100
+MAX_RUNS = 50
+MAX_TEMPLATES = 32
+MAX_STEPS = 20
+MAX_ROUTINE_NAME = 120
+MAX_SCHEDULE = 120
+ROUTINE_ALERTS_TTL = 60         # routine_alerts() cache for the Needs payload
+# Daemon last_status values worth surfacing (parked/interrupted need Filip, ok/skipped do not).
+ROUTINE_FAILED = ("failed", "error", "timeout", "timed_out", "parked", "interrupted")
 MAX_QUEUE = 20                      # queued messages per chat (the daemon's cap); `to` is 0-based into it
 QUEUE_ORIGINS = ("web", "phone", "hub", "")
 MAX_COMMANDS = 64                   # slash commands per registry answer; the daemon's order is kept
@@ -154,6 +203,10 @@ class DeskHub:
         self._auto_muts = {}
         self._queue_lock = threading.Lock()    # queue add/action likewise, sharing one cache (a mutation_id
         self._queue_muts = {}                  # used for an add can never replay as an action, or vice versa)
+        self._routine_lock = threading.Lock()  # routine mutations likewise, in their own cache
+        self._routine_muts = {}
+        self._alerts_at = 0.0                  # routine_alerts() cache (Needs payload, best-effort)
+        self._alerts = []
 
     @property
     def configured(self) -> bool:
@@ -165,7 +218,7 @@ class DeskHub:
 
     # ------------------------------------------------------------ transport
 
-    def _call(self, method: str, path: str, body, timeout: float):
+    def _call(self, method: str, path: str, body, timeout: float, pass_404: bool = False):
         """One daemon call -> (status, dict). Raises NeedsError with the status the APP should see
         (never the daemon's 401/403). 400/409/429 pass through with the daemon's error envelope
         (429 is the load rate limit; for chats it likewise reaches the app as 429, not a 502)."""
@@ -185,11 +238,11 @@ class DeskHub:
                 out = json.loads(e.read(100_000) or b"{}")
             except (ValueError, OSError, RecursionError):
                 out = {}
-            raise self._map_http(e.code, out if isinstance(out, dict) else {}) from None
+            raise self._map_http(e.code, out if isinstance(out, dict) else {}, pass_404) from None
         except (urllib.error.URLError, OSError, socket.timeout, http.client.HTTPException) as e:
             raise NeedsError(503, "mc_offline", self._redact(getattr(e, "reason", e))[:200]) from None
         if not 200 <= status < 300:
-            raise self._map_http(status, {})
+            raise self._map_http(status, {}, pass_404)
         try:
             out = json.loads(raw or b"{}")
         except (ValueError, RecursionError):   # deeply nested daemon JSON must not crash the route
@@ -198,18 +251,18 @@ class DeskHub:
             raise NeedsError(502, "relay_bad_response", "mc-desk answered with something that is not an object")
         return status, out
 
-    def _map_http(self, code: int, body: dict) -> NeedsError:
+    def _map_http(self, code: int, body: dict, pass_404: bool = False) -> NeedsError:
         err = str(body.get("error") or "")
         detail = self._clean(body.get("detail"), 300)
         if code in (401, 403):
             return NeedsError(502, "relay_auth", "mc-desk refused mc-pi's relay credentials")   # never 401 to the app
-        if code in (400, 409, 429):
+        if code in (400, 409, 429) or (pass_404 and code == 404):
             # The error code is daemon text too: a token echoed there (or a long fragment of it, when the
             # token itself is longer than a code may be) must fall back to the generic code, never pass.
             if self._token and (self._token in err or (len(err) >= 12 and err in self._token)):
                 err = ""
             if not _ERR_RE.match(err):
-                err = {400: "bad_request", 409: "conflict", 429: "rate_limited"}[code]
+                err = {400: "bad_request", 404: "not_found", 409: "conflict", 429: "rate_limited"}[code]
             return NeedsError(code, err, detail)
         return NeedsError(502, "relay_error", f"mc-desk answered {code}")
 
@@ -1068,3 +1121,605 @@ class DeskHub:
         return self._queue_mutation(
             token_hash, d, {"chat_id": chat_id, "checkpoint_id": cid, "mode": mode},
             "desk-chat-checkpoint-restore", tiers.chat_checkpoint_tier(mode), forward)
+    # ------------------------------------------------------------ routines (scheduled script/AI steps)
+
+    @staticmethod
+    def _check_routine_id(rid) -> None:
+        if not isinstance(rid, str) or not CHAT_ID_RE.match(rid) or ".." in rid:
+            raise NeedsError(400, "bad_args", "bad routine id")
+
+    @staticmethod
+    def _check_step(step) -> dict:
+        """One routine step as forwarded: whitelisted keys, bounded scalar/list-of-string values.
+        A step must say what it does: a command/cmd/script or a prompt/text (the daemon decides
+        the rest); anything else is a 400 before any relay, never silently trimmed into a no-op."""
+        if not isinstance(step, dict) or not step:
+            raise NeedsError(400, "bad_args", "each step must be an object")
+        unknown = sorted(set(step) - STEP_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown step field(s): " + ", ".join(unknown)[:120])
+        out = {}
+        for k, v in step.items():
+            if isinstance(v, bool):
+                out[k] = v
+            elif isinstance(v, (int, float)) and not isinstance(v, bool):
+                if v != v or v in (float("inf"), float("-inf")) or abs(v) > 1_000_000:
+                    raise NeedsError(400, "bad_args", f"step {k} is out of range")
+                out[k] = v
+            elif isinstance(v, str):
+                if _control(v, allowed="\t\n\r") or len(v.encode("utf-8")) > MAX_FIRST_MESSAGE:
+                    raise NeedsError(400, "bad_args", f"step {k} must be text up to 64 KiB, no control characters")
+                out[k] = v
+            elif isinstance(v, list) and k == "args" and len(v) <= 32 \
+                    and all(isinstance(x, str) and not _control(x) and len(x) <= 1024 for x in v):
+                out[k] = list(v)
+            else:
+                raise NeedsError(400, "bad_args", f"step {k} has a bad type")
+        if not any(str(out.get(k) or "").strip()
+                   for k in ("command", "cmd", "script", "prompt", "prompt_template", "text")):
+            raise NeedsError(400, "bad_args", "each step needs a command or a prompt")
+        return out
+
+    @classmethod
+    def _validate_routine(cls, d, partial: bool) -> dict:
+        """The routine content fields, exactly as signed and forwarded. Create (partial=False)
+        requires name+schedule+steps; update (partial=True) requires at least one field. Optional
+        fields are validated only when present and forwarded only then (no invented defaults)."""
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - ROUTINE_BODY_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        c = {}
+        for k, cap in (("name", MAX_ROUTINE_NAME), ("schedule", MAX_SCHEDULE), ("timezone", 64),
+                       ("overlap", 32), ("missed", 32)):
+            if k in d:
+                v = d[k]
+                if not isinstance(v, str) or not v.strip() or len(v) > cap or _control(v):
+                    raise NeedsError(400, "bad_args", f"{k} must be 1-{cap} characters, no control characters")
+                c[k] = v.strip() if k == "name" else v
+        if "enabled" in d:
+            if not isinstance(d["enabled"], bool):
+                raise NeedsError(400, "bad_args", "enabled (a boolean) is required")
+            c["enabled"] = d["enabled"]
+        for k in ("notify_on_change", "wake_pc"):
+            if k in d:
+                if not isinstance(d[k], bool):
+                    raise NeedsError(400, "bad_args", f"{k} (a boolean) is required")
+                c[k] = d[k]
+        if "caps" in d:
+            caps = d["caps"]
+            if not isinstance(caps, dict) or not caps or set(caps) - set(CAP_FIELDS) or any(
+                    not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 100000
+                    for v in caps.values()):
+                raise NeedsError(400, "bad_args",
+                                 "caps must be an object over " + "/".join(CAP_FIELDS) + " (ints >= 0)")
+            c["caps"] = dict(caps)
+        if "notify" in d:
+            v = d["notify"]
+            if not isinstance(v, (bool, str)) or (isinstance(v, str) and (len(v) > 32 or _control(v))):
+                raise NeedsError(400, "bad_args", "notify must be a boolean or a short string")
+            c["notify"] = v
+        if "steps" in d:
+            steps = d["steps"]
+            if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_STEPS:
+                raise NeedsError(400, "bad_args", f"steps must be a list of 1-{MAX_STEPS} steps")
+            c["steps"] = [cls._check_step(s) for s in steps]
+        if partial:
+            if not c:
+                raise NeedsError(400, "bad_args", "nothing to update")
+        else:
+            for k in ("name", "schedule", "steps"):
+                if k not in c:
+                    raise NeedsError(400, "bad_args", f"{k} is required")
+        return c
+
+
+    # -- phone <-> daemon translation (see ROUTINE_CONTENT_FIELDS note) --
+
+    @staticmethod
+    def _daemon_schedule(v) -> dict:
+        """Phone schedule string -> daemon schedule object. Bare 5-field cron, the display
+        forms _clean_routine emits (preset/once/cron-prefixed, so a read-back round-trips),
+        or an already-nested daemon object (whitelisted keys only)."""
+        if isinstance(v, dict):
+            out = {k: v[k] for k in ("kind", "preset", "time", "day", "expr", "at")
+                   if isinstance(v.get(k), str) and v[k]}
+            if not out.get("kind"):
+                raise NeedsError(400, "bad_args", "schedule object needs kind")
+            return out
+        text = str(v or "").strip()
+        parts = text.split()
+        if text.startswith("cron ") and len(parts) == 6:
+            return {"kind": "cron", "expr": " ".join(parts[1:])}
+        if len(parts) == 5:
+            return {"kind": "cron", "expr": text}
+        if text == "hourly":
+            return {"kind": "preset", "preset": "hourly"}
+        if len(parts) == 2 and parts[0] in ("daily", "weekdays", "weekends"):
+            return {"kind": "preset", "preset": parts[0], "time": parts[1]}
+        if len(parts) == 3 and parts[0] == "weekly":
+            return {"kind": "preset", "preset": "weekly", "day": parts[1], "time": parts[2]}
+        if len(parts) == 2 and parts[0] == "once":
+            return {"kind": "once", "at": parts[1]}
+        raise NeedsError(400, "bad_args",
+                         "schedule must be a 5-field cron or daily/weekdays/weekends HH:MM, "
+                         "weekly <day> HH:MM, hourly, or once <time>")
+
+    @staticmethod
+    def _phone_schedule(v) -> str:
+        """Daemon schedule object -> the one display string the phone shows/edits."""
+        if isinstance(v, str):
+            return v
+        if not isinstance(v, dict):
+            return ""
+        kind = v.get("kind")
+        if kind == "cron":
+            return str(v.get("expr") or "")
+        if kind == "once":
+            return ("once " + str(v.get("at") or "")).strip()
+        if kind == "preset":
+            preset = str(v.get("preset") or "")
+            if preset == "hourly":
+                return "hourly"
+            if preset == "weekly":
+                return f"weekly {v.get('day') or ''} {v.get('time') or ''}".strip()
+            return f"{preset} {v.get('time') or ''}".strip()
+        return ""
+
+    @staticmethod
+    def _daemon_step(step: dict) -> dict:
+        """Phone step (aliases allowed) -> daemon step (kind/cmd/prompt_template/... only;
+        the daemon decoder refuses unknown fields, so aliases never reach it)."""
+        kind = str(step.get("kind") or step.get("type") or "").strip().lower()
+        cmd = step.get("cmd") or step.get("command") or step.get("script") or ""
+        prompt = step.get("prompt_template") or step.get("prompt") or step.get("text") or ""
+        if not kind:
+            kind = "script" if str(cmd).strip() else "ai"
+        out = {"kind": kind}
+        for k in ("name", "engine", "model", "folder", "stdout_contains", "on_fail", "mode", "when"):
+            if isinstance(step.get(k), str) and step[k]:
+                out[k] = step[k]
+        if str(cmd).strip():
+            out["cmd"] = cmd
+        if str(prompt).strip():
+            out["prompt_template"] = prompt
+        timeout = step.get("timeout_s", step.get("timeout"))
+        if isinstance(timeout, (int, float)) and not isinstance(timeout, bool):
+            out["timeout_s"] = int(timeout)
+        if isinstance(step.get("expect_exit"), int) and not isinstance(step.get("expect_exit"), bool):
+            out["expect_exit"] = step["expect_exit"]
+        if step.get("always") is True:
+            out["always"] = True
+        return out
+
+    @classmethod
+    def _daemon_routine(cls, content: dict) -> dict:
+        """Validated phone content -> daemon routine body (create, or merged update)."""
+        out = {}
+        for k in ("name", "timezone", "enabled", "overlap", "notify_on_change", "wake_pc", "caps"):
+            if k in content:
+                out[k] = content[k]
+        if "schedule" in content:
+            out["schedule"] = cls._daemon_schedule(content["schedule"])
+        if "steps" in content:
+            out["steps"] = [cls._daemon_step(s) for s in content["steps"]]
+        if "missed" in content:
+            out["missed"] = "run_once" if content["missed"] == "run" else content["missed"]
+        if "notify" in content:
+            n = content["notify"]
+            out["notify"] = ("push" if n else "silent") if isinstance(n, bool) else n
+        return out
+
+    @classmethod
+    def _daemon_full(cls, raw) -> dict:
+        """A daemon routine as read back, whitelisted to the fields a PUT replace must carry
+        (so a partial phone update cannot silently drop caps/wake_pc/notify_on_change)."""
+        if not isinstance(raw, dict):
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return this routine")
+        out = {}
+        for k in ("name", "timezone", "enabled", "overlap", "missed", "notify",
+                  "notify_on_change", "wake_pc"):
+            if k in raw:
+                out[k] = raw[k]
+        if isinstance(raw.get("schedule"), dict):
+            out["schedule"] = cls._daemon_schedule(raw["schedule"])
+        if isinstance(raw.get("caps"), dict):
+            out["caps"] = {k: raw["caps"][k] for k in CAP_FIELDS
+                           if isinstance(raw["caps"].get(k), int)}
+        steps = raw.get("steps") if isinstance(raw.get("steps"), list) else []
+        out["steps"] = [{k: s[k] for k in DAEMON_STEP_FIELDS if k in s}
+                        for s in steps[:MAX_STEPS] if isinstance(s, dict)]
+        return out
+
+    def _clean_step(self, raw):
+        """One daemon step -> phone step: type/command/prompt aliases the app reads, plus the
+        daemon names (kind/cmd/prompt_template/timeout_s/...) so it can be sent back as-is.
+        Strings cleaned/redacted/capped; unknown keys dropped."""
+        if not isinstance(raw, dict):
+            return None
+        out = {}
+        kind = self._clean(raw.get("kind") or raw.get("type"), 40)
+        if kind:
+            out["type"] = kind
+            out["kind"] = kind
+        cmd = raw.get("cmd") or raw.get("command") or raw.get("script")
+        if isinstance(cmd, str) and cmd:
+            out["command"] = self._clean_text(cmd, MAX_FIRST_MESSAGE)
+            out["cmd"] = out["command"]
+        prompt = raw.get("prompt_template") or raw.get("prompt") or raw.get("text")
+        if isinstance(prompt, str) and prompt:
+            out["prompt"] = self._clean_text(prompt, MAX_FIRST_MESSAGE)
+            out["prompt_template"] = out["prompt"]
+        for k in ("name", "engine", "model", "folder", "stdout_contains", "on_fail", "mode", "when"):
+            if self._clean(raw.get(k), 200):
+                out[k] = self._clean(raw.get(k), 200)
+        for k in ("timeout_s", "expect_exit"):
+            v = raw.get(k)
+            if isinstance(v, int) and not isinstance(v, bool) and abs(v) <= 1_000_000:
+                out[k] = v
+        if raw.get("always") is True:
+            out["always"] = True
+        return out or None
+
+    def _clean_warnings(self, raw) -> list:
+        if not isinstance(raw, list):
+            return []
+        return [w for w in (self._clean(x, 300) for x in raw[:5]) if w]
+
+    def _clean_routine(self, raw):
+        """One daemon routine/template -> phone routine, or None. Templates arrive nested
+        ({id,name,description,routine:{...}}): the nested routine is cleaned and the
+        template id/name/description win. Schedule object -> display string; warnings,
+        caps, notify_on_change, wake_pc, version, pending_runs ride along bounded.
+        A row whose id the phone could not act on is dropped; `enabled` is a real bool."""
+        if not isinstance(raw, dict):
+            return None
+        nested = raw.get("routine") if isinstance(raw.get("routine"), dict) else None
+        src = nested if nested is not None else raw
+        rid = self._clean(raw.get("id") or src.get("id"), 128)
+        if not CHAT_ID_RE.match(rid) or ".." in rid:
+            return None
+        r = {"id": rid,
+             "name": self._clean(raw.get("name") or src.get("name"), MAX_ROUTINE_NAME),
+             "schedule": self._clean(self._phone_schedule(src.get("schedule")), MAX_SCHEDULE),
+             "timezone": self._clean(src.get("timezone"), 64),
+             "enabled": src.get("enabled") is True,
+             "overlap": self._clean(src.get("overlap"), 32),
+             "missed": self._clean(src.get("missed"), 32),
+             "last_status": self._clean(src.get("last_status"), 40)}
+        notify = src.get("notify")
+        r["notify"] = notify if isinstance(notify, bool) else self._clean(notify, 32)
+        for k in ("last_run", "next_run"):
+            stamp = src.get(k)
+            r[k] = stamp if isinstance(stamp, str) and _STAMP_RE.match(stamp) else ""
+        if self._clean(raw.get("description") or src.get("description"), 300):
+            r["description"] = self._clean(raw.get("description") or src.get("description"), 300)
+        raw_steps = src.get("steps") if isinstance(src.get("steps"), list) else []
+        r["steps"] = [x for x in (self._clean_step(x) for x in raw_steps[:MAX_STEPS]) if x]
+        warnings = self._clean_warnings(src.get("warnings"))
+        if warnings:
+            r["warnings"] = warnings
+        if isinstance(src.get("caps"), dict):
+            caps = {k: src["caps"][k] for k in CAP_FIELDS
+                    if isinstance(src["caps"].get(k), int)
+                    and not isinstance(src["caps"].get(k), bool)}
+            if caps:
+                r["caps"] = caps
+        for k in ("notify_on_change", "wake_pc"):
+            if isinstance(src.get(k), bool):
+                r[k] = src[k]
+        for k in ("version", "pending_runs"):
+            if isinstance(src.get(k), int) and not isinstance(src.get(k), bool):
+                r[k] = src[k]
+        return r
+
+    def _clean_run(self, raw):
+        """One daemon run -> phone run: started_at/finished_at -> started/finished, step
+        stdout_tail -> summary, detail -> error (failed/parked/interrupted only). The
+        rendered AI prompt and idempotency keys never reach the phone."""
+        if not isinstance(raw, dict):
+            return None
+        run = {"id": self._clean(raw.get("id"), 128),
+               "routine_id": self._clean(raw.get("routine_id"), 128),
+               "status": self._clean(raw.get("status"), 40),
+               "summary": self._clean_text(raw.get("summary"), 4000)}
+        for phone, daemon in (("started", "started_at"), ("finished", "finished_at")):
+            stamp = raw.get(daemon) or raw.get(phone)
+            run[phone] = stamp if isinstance(stamp, str) and _STAMP_RE.match(stamp) else ""
+        if self._clean(raw.get("trigger"), 40):
+            run["trigger"] = self._clean(raw.get("trigger"), 40)
+        if isinstance(raw.get("ai_turns"), int) and not isinstance(raw.get("ai_turns"), bool):
+            run["ai_turns"] = raw["ai_turns"]
+        if isinstance(raw.get("changed"), bool):
+            run["changed"] = raw["changed"]
+        raw_steps = raw.get("steps") if isinstance(raw.get("steps"), list) else []
+        steps = []
+        for st in raw_steps[:MAX_STEPS]:
+            if not isinstance(st, dict):
+                continue
+            status = self._clean(st.get("status"), 40)
+            step = {"name": self._clean(st.get("name") or st.get("kind"), MAX_ROUTINE_NAME),
+                    "status": status,
+                    "summary": self._clean_text(
+                        st.get("stdout_tail") or st.get("summary") or st.get("output"), 4000)}
+            detail = st.get("detail") or st.get("error")
+            if detail and status in ("failed", "parked", "interrupted", "error"):
+                step["error"] = self._clean_text(detail, 1000)
+            steps.append(step)
+        run["steps"] = steps
+        return run
+
+    @staticmethod
+    def _unwrap_list(out: dict, *keys):
+        for k in keys:
+            if isinstance(out.get(k), list):
+                return out[k]
+        return None
+
+    def routines(self) -> dict:
+        """GET /api/desk/routines -> {"routines": [sanitized]} (read, app bearer only)."""
+        _, out = self._call("GET", "/api/routines", None, ENGINES_TIMEOUT, pass_404=True)
+        raw = self._unwrap_list(out, "routines", "items")
+        if raw is None:
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return a routine list")
+        seen, routines = set(), []
+        for item in raw[:MAX_ROUTINES]:
+            r = self._clean_routine(item)
+            if r and r["id"] not in seen:
+                seen.add(r["id"])
+                routines.append(r)
+        notes = []
+        raw_notes = out.get("notifications") if isinstance(out.get("notifications"), list) else []
+        for n in raw_notes[:20]:
+            if not isinstance(n, dict):
+                continue
+            stamp = n.get("created_at")
+            notes.append({"id": n.get("id") if isinstance(n.get("id"), int) else 0,
+                          "routine_id": self._clean(n.get("routine_id"), 128),
+                          "run_id": self._clean(n.get("run_id"), 128),
+                          "kind": self._clean(n.get("kind"), 40),
+                          "title": self._clean(n.get("title"), 200),
+                          "body": self._clean_text(n.get("body"), 1000),
+                          "created_at": stamp if isinstance(stamp, str)
+                          and _STAMP_RE.match(stamp) else "",
+                          "read": n.get("read") is True})
+        return {"routines": routines, "notifications": notes}
+
+    def routine(self, rid: str) -> dict:
+        """GET /api/desk/routines/{id} -> one sanitized routine (read, app bearer only)."""
+        self._check_routine_id(rid)
+        _, out = self._call("GET", f"/api/routines/{urllib.parse.quote(rid, safe='')}",
+                            None, ENGINES_TIMEOUT, pass_404=True)
+        r = self._clean_routine(out.get("routine") if isinstance(out.get("routine"), dict) else out)
+        if not r or r["id"] != rid:
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return this routine")
+        return r
+
+    def routine_runs(self, rid: str) -> dict:
+        """GET /api/desk/routines/{id}/runs -> {"id", "runs": [sanitized, daemon order]} (read)."""
+        self._check_routine_id(rid)
+        _, out = self._call("GET", f"/api/routines/{urllib.parse.quote(rid, safe='')}/runs",
+                            None, ENGINES_TIMEOUT, pass_404=True)
+        raw = self._unwrap_list(out, "runs", "items")
+        if raw is None:
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return a run list")
+        return {"id": rid, "runs": [r for r in (self._clean_run(x) for x in raw[:MAX_RUNS]) if r]}
+
+    def routine_templates(self) -> dict:
+        """GET /api/desk/routines/templates -> {"templates": [sanitized]} (read, app bearer only).
+        Templates ship disabled on the daemon; the sanitized `enabled` says so, never invented."""
+        _, out = self._call("GET", "/api/routines/templates", None, ENGINES_TIMEOUT, pass_404=True)
+        raw = self._unwrap_list(out, "templates", "items")
+        if raw is None:
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return a template list")
+        seen, templates = set(), []
+        for item in raw[:MAX_TEMPLATES]:
+            t = self._clean_routine(item)
+            if t and t["id"] not in seen:
+                seen.add(t["id"])
+                templates.append(t)
+        return {"templates": templates}
+
+    def routine_alerts(self) -> list:
+        """Failed routines for the Needs payload (additive "routine_alerts", never Needs items):
+        [{id, name, last_status, last_run}] for last_status in ROUTINE_FAILED. Cached 60 s and
+        best-effort: not configured / daemon down / bad answer all yield the last known list
+        (initially []), so Needs is never blocked or broken by routines. Short 2 s timeout."""
+        now = time.monotonic()
+        if now - self._alerts_at < ROUTINE_ALERTS_TTL:
+            return list(self._alerts)
+        self._alerts_at = now          # stamp first: a dead daemon is retried at most once a minute
+        if not self.configured:
+            self._alerts = []
+            return []
+        try:
+            _, out = self._call("GET", "/api/routines", None, 2, pass_404=True)
+            raw = self._unwrap_list(out, "routines", "items") or []
+            alerts = []
+            for item in raw[:MAX_ROUTINES]:
+                r = self._clean_routine(item)
+                if r and r["last_status"].lower() in ROUTINE_FAILED:
+                    alerts.append({"id": r["id"], "name": r["name"],
+                                   "last_status": r["last_status"], "last_run": r["last_run"]})
+            self._alerts = alerts
+        except Exception:
+            pass                        # keep the last known list; Needs must not fail over routines
+        return list(self._alerts)
+
+    def _routine_mutation(self, token_hash: str, d, action: str, content: dict, forward) -> tuple:
+        """The signed-mutation shell for routines, mirroring _queue_mutation: mutation_id shape,
+        the 10-minute (token hash, mutation_id) replay cache (one cache for every routine op, so
+        an id used to create can never replay as a delete), ts/sig shape, verify at
+        tiers.routine_tier(action) (all "0"), then forward() -> (status, result). A NeedsError
+        from forward() releases the signature unless the daemon decided (400/404/409)."""
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        mid = str(d.get("mutation_id") or "")
+        if not MUT_RE.match(mid):
+            raise NeedsError(400, "bad_args", "mutation_id (8-128 letters, digits, - _) is required")
+        phash = content_hash(content)
+        with self._routine_lock:
+            now = time.time()
+            self._routine_muts = {k: e for k, e in self._routine_muts.items() if now - e["at"] <= MUTATION_TTL}
+            prev = self._routine_muts.get((token_hash, mid))
+            if prev is not None:
+                if prev["hash"] != phash:
+                    raise NeedsError(409, "mutation_id_reused", "this mutation_id was used for a different request")
+                status, result = prev["result"]
+                return status, dict(result, deduped=True)
+            ts = d.get("ts")
+            if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
+                raise NeedsError(400, "bad_args", "bad ts")
+            sig = self._sig(d)
+            tier = tiers.routine_tier(action)
+            try:
+                self.claude.verify(token_hash, f"desk-routine-{action}|{mid}|{ts}|{phash}", sig, ts, tier=tier)
+            except PermissionError as e:
+                raise NeedsError(403, "fingerprint", str(e), tier=tier) from None
+            try:
+                status, result = forward()
+            except NeedsError as e:
+                if sig and e.status not in (400, 404, 409):
+                    self.claude.release_sig(sig)   # nothing was decided: the signed body may be tried again
+                raise
+            self._routine_muts[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
+            return status, result
+
+    def _routine_answer(self, out: dict, rid: str = "") -> dict:
+        """A daemon routine answer (flat or nested under "routine"), sanitized. When [rid] is
+        given the echo must name it - anything else is a 502, never passed through to guess at."""
+        r = self._clean_routine(out.get("routine") if isinstance(out.get("routine"), dict) else out)
+        if not r or (rid and r["id"] != rid):
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return the routine")
+        warnings = self._clean_warnings(out.get("warnings"))
+        if warnings:
+            r["warnings"] = warnings
+        return r
+
+    def routine_create(self, token_hash: str, d) -> tuple:
+        """POST /api/desk/routines -> (status, sanitized routine). Tier 0; the validated phone
+        content is translated to the daemon shape and forwarded (no mutation_id: the daemon's
+        routine bodies have no such field, dedupe is Pi-side via the replay cache). Secret-scan
+        warnings from the daemon ride back on the routine, never dropped."""
+        content = self._validate_routine(d, partial=False)
+
+        def forward():
+            status, out = self._call("POST", "/api/routines", self._daemon_routine(content),
+                                     CREATE_TIMEOUT, pass_404=True)
+            r = self._routine_answer(out)
+            self.log("claude", f"Routine '{r['name']}' created from the phone")
+            return status, r
+
+        return self._routine_mutation(token_hash, d, "create", content, forward)
+
+    def routine_update(self, token_hash: str, rid: str, d) -> tuple:
+        """PUT /api/desk/routines/{id} -> (status, sanitized routine). Tier 0, partial phone
+        fields. The daemon PUT is a full replace, so the current routine is read first and
+        the partial fields merged onto it (caps/wake_pc/steps survive a rename)."""
+        self._check_routine_id(rid)
+        content = self._validate_routine(d, partial=True)
+
+        def forward():
+            _, cur = self._call("GET", f"/api/routines/{urllib.parse.quote(rid, safe='')}",
+                                None, ENGINES_TIMEOUT, pass_404=True)
+            raw = cur.get("routine") if isinstance(cur.get("routine"), dict) else cur
+            merged = dict(self._daemon_full(raw), **self._daemon_routine(content))
+            status, out = self._call("PUT", f"/api/routines/{urllib.parse.quote(rid, safe='')}",
+                                     merged, CREATE_TIMEOUT, pass_404=True)
+            r = self._routine_answer(out, rid)
+            self.log("claude", f"Routine '{r['name']}' updated from the phone")
+            return status, r
+
+        return self._routine_mutation(token_hash, d, "update", dict(content, routine_id=rid), forward)
+
+    def routine_delete(self, token_hash: str, rid: str, d) -> tuple:
+        """DELETE /api/desk/routines/{id} -> (status, {"id", "deleted": True}). Tier 0. The daemon
+        may answer {ok}/{deleted} or the routine itself; only an explicit refusal shape is a 502."""
+        self._check_routine_id(rid)
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - frozenset(("mutation_id", "ts", "sig")))
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+
+        def forward():
+            status, out = self._call("DELETE", f"/api/routines/{urllib.parse.quote(rid, safe='')}",
+                                     None, CREATE_TIMEOUT, pass_404=True)
+            if out.get("deleted") is False or out.get("ok") is False:
+                raise NeedsError(502, "relay_bad_response", "mc-desk did not confirm the delete")
+            self.log("claude", "Routine deleted from the phone")
+            return status, {"id": rid, "deleted": True}
+
+        return self._routine_mutation(token_hash, d, "delete", {"routine_id": rid}, forward)
+
+    def routine_action(self, token_hash: str, rid: str, action: str, d) -> tuple:
+        """POST /api/desk/routines/{id}/run|dry-run|enable|disable -> (status, result). Tier 0.
+        run/dry-run answer the sanitized run when the daemon returns one (flat or under "run"),
+        else {"id", "started": True}; enable/disable must echo the routine with the requested
+        enabled bool (the set_chat_auto echo pattern), anything else is a 502."""
+        self._check_routine_id(rid)
+        if action not in ROUTINE_ACTIONS:
+            raise NeedsError(400, "bad_args", "action must be one of " + ", ".join(ROUTINE_ACTIONS))
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - frozenset(("mutation_id", "ts", "sig")))
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+
+        def forward():
+            status, out = self._call("POST", f"/api/routines/{urllib.parse.quote(rid, safe='')}/{action}",
+                                     {}, CREATE_TIMEOUT, pass_404=True)
+            if action in ("enable", "disable"):
+                r = self._routine_answer(out, rid)
+                if r["enabled"] is not (action == "enable"):
+                    raise NeedsError(502, "relay_bad_response",
+                                     "mc-desk did not confirm the requested enabled state")
+                self.log("claude", f"Routine '{r['name']}' {'enabled' if r['enabled'] else 'disabled'} from the phone")
+                return status, r
+            raw_run = out.get("run") if isinstance(out.get("run"), dict) else out
+            run = self._clean_run(raw_run) if isinstance(raw_run, dict) and (
+                raw_run.get("status") or raw_run.get("started") or raw_run.get("summary")) else None
+            self.log("claude", f"Routine {action} requested from the phone")
+            if run:
+                run["routine_id"] = run["routine_id"] or rid
+                return status, {"id": rid, "run": run}
+            return status, {"id": rid, "started": True}
+
+        return self._routine_mutation(token_hash, d, action, {"routine_id": rid, "action": action}, forward)
+
+    def routine_from_template(self, token_hash: str, d) -> tuple:
+        """POST /api/desk/routines/from-template {template, name?, enabled?} -> (status, routine).
+        Tier 0. The template id is shape-checked here; the daemon is the authority on which
+        templates exist (its 404 passes through). Templates default disabled daemon-side: an
+        absent `enabled` forwards nothing, so that default stands."""
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - ROUTINE_FROM_TEMPLATE_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        template = d.get("template")
+        if not isinstance(template, str) or not CHAT_ID_RE.match(template) or ".." in template:
+            raise NeedsError(400, "bad_args", "template (a template id) is required")
+        content = {"template": template}
+        if "name" in d:
+            name = d["name"]
+            if not isinstance(name, str) or not name.strip() or len(name) > MAX_ROUTINE_NAME or _control(name):
+                raise NeedsError(400, "bad_args", f"name must be 1-{MAX_ROUTINE_NAME} characters")
+            content["name"] = name.strip()
+        if "enabled" in d:
+            if not isinstance(d["enabled"], bool):
+                raise NeedsError(400, "bad_args", "enabled (a boolean) is required")
+            content["enabled"] = d["enabled"]
+
+        def forward():
+            # Daemon shape: {template_id, routine:{name?,enabled?}} overrides.
+            overrides = {k: content[k] for k in ("name", "enabled") if k in content}
+            status, out = self._call("POST", "/api/routines/from-template",
+                                     {"template_id": template, "routine": overrides},
+                                     CREATE_TIMEOUT, pass_404=True)
+            r = self._routine_answer(out)
+            self.log("claude", f"Routine '{r['name']}' created from template {template} from the phone")
+            return status, r
+
+        return self._routine_mutation(token_hash, d, "from-template", content, forward)

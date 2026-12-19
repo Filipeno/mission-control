@@ -200,6 +200,18 @@ def chat_checkpoint_tier(mode) -> str:
     (everyday, Filip 2026-12-18; in-app preview+confirm is the gate).
     Anything unknown is H fail-closed."""
     return "0" if mode in ("files", "conversation", "both") else "H"
+ROUTINE_ACTIONS = ("create", "update", "delete", "run", "dry-run", "enable", "disable", "from-template")
+
+
+def routine_tier(action) -> str:
+    """One routine mutation from the phone (desk_hub.py routines): create/update/delete/run/
+    dry-run/enable/disable/from-template are all "0" (no fingerprint), like starting a chat in any
+    permission mode, arming per-chat AUTO and queueing slash commands - a routine is the same
+    everyday class (a script/AI step Filip wrote, run on a schedule), and tier "M" is kept for the
+    key machinery only, no everyday action requires it. NEVER "H": only key registration and
+    gate-config are really important (Filip 2026-12-18). Unknown actions stay "H" fail-closed;
+    desk_hub refuses them before this anyway. Reads (list/runs/templates) are app-bearer only."""
+    return "0" if action in ROUTINE_ACTIONS else "H"
 
 
 def message_tier() -> str:
@@ -243,6 +255,9 @@ def palette_action_tier(action, command: str = "") -> str:
 
 def artifact_tier() -> str:
     """Listing/previewing/downloading a chat artifact from the phone: a read, no fingerprint."""
+    return "0"
+
+
 # ---- mc-desk Plan (plan_hub.py): projects / items / timeline from the phone ----
 PLAN_ACTIONS = ("projects", "items", "timeline", "create", "update", "delete")
 PLAN_STATUSES = ("todo", "doing", "done", "blocked")

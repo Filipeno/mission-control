@@ -34,6 +34,10 @@ import kotlin.coroutines.resume
  *                              (send-or-queue: queued=false when it went straight into an idle chat)
  *   POST /api/desk/chats/{id}/queue/{qid} {action,text?,to?,mutation_id,ts,sig} -> {id,queue:[...]}
  *                              (action: edit|remove|move|send_now; to = 0-based target index for move)
+ *   GET/POST /api/desk/routines, GET/PUT/DELETE /api/desk/routines/{id},
+ *   POST /api/desk/routines/{id}/run|dry-run|enable|disable, GET /api/desk/routines/{id}/runs,
+ *   GET /api/desk/routines/templates, POST /api/desk/routines/from-template
+ *                              (routines: scheduled script/AI steps; every mutation tier 0, see DeskRoutines)
  * Starting a writer chat, loading a local model and toggling per-chat AUTO are tier 0: no fingerprint
  * (Filip 2026-12-18; sig ""). Per-chat AUTO mode (the chat auto-allows its tool approvals and answers
  * its own questions, so it runs overnight without babysitting): arming and disarming are both tier 0.
@@ -553,7 +557,7 @@ object DeskQueue {
         for (b in segment.toByteArray(Charsets.UTF_8)) {
             val u = b.toInt() and 0xFF
             val ch = u.toChar()
-            if (ch in safe) out.append(ch) else out.append("%%%02X".format(u))
+            if (ch in safe) out.append(ch) else out.append("%%%02X".format(java.util.Locale.ROOT, u))
         }
         return out.toString()
     }
@@ -738,6 +742,89 @@ class DeskClient(
         else DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the queue for this chat")
     }
 
+    // ------------------------------------------------------------ routines
+
+    fun fetchRoutines(): DeskResult<List<DeskRoutine>> =
+        when (val r = exchange("GET", "/api/desk/routines", null)) {
+            is DeskResult.Ok -> DeskRoutineParse.routines(r.value)?.let { DeskResult.Ok(it) }
+                ?: DeskResult.Error(502, "relay_bad_response", "mc-pi sent no routine list")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<List<DeskRoutine>>)
+        }
+
+    fun fetchRoutineTemplates(): DeskResult<List<DeskRoutine>> =
+        when (val r = exchange("GET", "/api/desk/routines/templates", null)) {
+            is DeskResult.Ok -> DeskRoutineParse.templates(r.value)?.let { DeskResult.Ok(it) }
+                ?: DeskResult.Error(502, "relay_bad_response", "mc-pi sent no template list")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<List<DeskRoutine>>)
+        }
+
+    /** One routine's run history; an answer with no runs array is an error, never "no runs yet". */
+    fun fetchRoutineRuns(id: String): DeskResult<List<DeskRoutineRun>> =
+        when (val r = exchange("GET", DeskRoutines.runsPath(id.trim()), null)) {
+            is DeskResult.Ok -> DeskRoutineParse.runs(r.value)?.let { DeskResult.Ok(it) }
+                ?: DeskResult.Error(502, "relay_bad_response", "mc-pi sent no run list")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<List<DeskRoutineRun>>)
+        }
+
+    /** One fresh mutation_id per routine attempt, exactly like [prepare]: a retry is a new attempt. */
+    fun prepareRoutine(action: String, path: String, method: String, content: Map<String, Any?>,
+                       bodyContent: Map<String, Any?> = content): DeskPreparedRoutine {
+        val mid = newId(); val ts = nowSec()
+        return DeskPreparedRoutine(action, path, method, content, mid, ts,
+            DeskRoutines.signedText(action, mid, ts, content), bodyContent)
+    }
+
+    fun prepareRoutineCreate(r: DeskRoutineRequest): DeskPreparedRoutine =
+        prepareRoutine("create", "/api/desk/routines", "POST", DeskRoutines.contentCreate(r.normalized()))
+
+    /** Partial update (PUT): signs the fields plus routine_id, posts only the fields. */
+    fun prepareRoutineUpdate(id: String, fields: Map<String, Any?>): DeskPreparedRoutine {
+        val rid = id.trim()
+        return prepareRoutine("update", DeskRoutines.routinePath(rid), "PUT",
+            fields + ("routine_id" to rid), bodyContent = fields)
+    }
+
+    fun prepareRoutineFromTemplate(template: String): DeskPreparedRoutine =
+        prepareRoutine("from-template", "/api/desk/routines/from-template", "POST",
+            mapOf("template" to template.trim()))
+
+    /** enable/disable/run/dry-run/delete: no content fields are posted, routine_id (+action) is signed. */
+    fun prepareRoutineAction(id: String, action: String): DeskPreparedRoutine {
+        val rid = id.trim()
+        return when (action) {
+            "delete" -> prepareRoutine(action, DeskRoutines.routinePath(rid), "DELETE",
+                mapOf("routine_id" to rid), bodyContent = emptyMap())
+            else -> prepareRoutine(action, DeskRoutines.actionPath(rid, action), "POST",
+                mapOf("routine_id" to rid, "action" to action), bodyContent = emptyMap())
+        }
+    }
+
+    /** Post a create/from-template/enable/disable: the answer must be the routine itself. */
+    fun sendRoutine(p: DeskPreparedRoutine, sig: String): DeskResult<DeskRoutine> =
+        when (val r = exchange(p.method, p.path, p.body(sig))) {
+            is DeskResult.Ok -> DeskRoutineParse.routine(r.value)?.let { DeskResult.Ok(it) }
+                ?: DeskResult.Error(502, "relay_bad_response", "mc-pi did not return the routine")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskRoutine>)
+        }
+
+    /** Post a run/dry-run: the answer must name this routine (started and/or the run). */
+    fun sendRoutineRun(p: DeskPreparedRoutine, id: String, sig: String): DeskResult<DeskRoutineStarted> =
+        when (val r = exchange(p.method, p.path, p.body(sig))) {
+            is DeskResult.Ok -> DeskRoutineParse.started(r.value, id.trim())?.let { DeskResult.Ok(it) }
+                ?: DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the run for this routine")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskRoutineStarted>)
+        }
+
+    /** Post a delete: the answer must confirm this routine is deleted. */
+    fun sendRoutineDelete(p: DeskPreparedRoutine, id: String, sig: String): DeskResult<Boolean> =
+        when (val r = exchange(p.method, p.path, p.body(sig))) {
+            is DeskResult.Ok ->
+                if (((r.value.opt("id") as? String) ?: "") == id.trim() && r.value.opt("deleted") == true)
+                    DeskResult.Ok(true)
+                else DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the delete")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<Boolean>)
+        }
+
     private fun exchange(method: String, path: String, body: String?): DeskResult<JSONObject> = try {
         val r = transport.send(method, path, body)
         DeskErrors.map(r.status, r.json)
@@ -746,6 +833,227 @@ class DeskClient(
     } catch (e: ApiError) {
         if (e.code == 0) DeskResult.Offline(e.message ?: "Pi not reachable") else DeskResult.Error(e.code, "", e.message ?: "")
     }
+}
+
+// ------------------------------------------------------------------------------------------------ routines
+
+/**
+ * One routine step as the daemon reports it. [type] is e.g. "script" / "ai"; [command] is set for a
+ * script step, [prompt] for an AI step (the other stays ""). Unknown daemon fields never reach here:
+ * mc-pi whitelists step keys, and this parse reads only these.
+ */
+class DeskRoutineStep(val type: String, val name: String, val command: String, val prompt: String) {
+    /** The one line the UI shows for the step: its command, else its prompt, else its name/type. */
+    fun label(): String = command.ifBlank { prompt }.ifBlank { name }.ifBlank { type }
+}
+
+/**
+ * One routine (also a template row: same shape plus [description], shipped disabled).
+ * [lastRun]/[nextRun] are RFC3339 or "" when the daemon sent none; [lastStatus] "" = never ran.
+ * [notify] is the daemon's raw value as text ("true"/"false"/a mode word, "" when absent).
+ */
+class DeskRoutine(
+    val id: String, val name: String, val schedule: String, val timezone: String,
+    val steps: List<DeskRoutineStep>, val enabled: Boolean, val overlap: String, val missed: String,
+    val notify: String, val lastRun: String, val nextRun: String, val lastStatus: String,
+    val description: String = "",
+    /** Secret-scan warnings from the daemon on create/update (stored as given, never silent). */
+    val warnings: List<String> = emptyList(),
+) {
+    fun withEnabled(e: Boolean) = DeskRoutine(id, name, schedule, timezone, steps, e, overlap, missed,
+        notify, lastRun, nextRun, lastStatus, description, warnings)
+    /** True when the last run failed (the same set mc-pi's routine_alerts uses). */
+    fun failed(): Boolean = lastStatus.lowercase() in DeskRoutines.FAILED
+}
+
+/** One step result inside a run. */
+class DeskRoutineRunStep(val name: String, val status: String, val summary: String, val error: String)
+
+/** One routine run from the history. [started]/[finished] RFC3339 or "". */
+class DeskRoutineRun(
+    val id: String, val routineId: String, val started: String, val finished: String,
+    val status: String, val summary: String, val steps: List<DeskRoutineRunStep>,
+)
+
+/** The answer of POST run/dry-run: the run when the daemon returned one, else just started=true. */
+class DeskRoutineStarted(val id: String, val started: Boolean, val run: DeskRoutineRun?)
+
+/**
+ * What the create form sends: one step, either a script [command] or an AI [prompt] (exactly one
+ * non-blank). [schedule] is a cron string (a preset from [DeskRoutines.PRESETS] or typed).
+ */
+class DeskRoutineRequest(
+    val name: String, val schedule: String, val timezone: String,
+    val command: String, val prompt: String, val enabled: Boolean = true,
+) {
+    fun normalized() = DeskRoutineRequest(name.trim(), schedule.trim(), timezone.trim(),
+        command.trim(), prompt.trim(), enabled)
+}
+
+/**
+ * Routines over the mc-pi relay (pi/desk_hub.py): reads are app-bearer only; every mutation is
+ * tier 0 (no fingerprint, sig "" — create/update/delete included, never H; tiers.routine_tier).
+ * Signed texts (the mutation envelope, like the queue ops):
+ *   desk-routine-<action>|<mutation_id>|<ts>|<content hash>
+ * action: create|update|delete|run|dry-run|enable|disable|from-template; content is exactly the
+ * forwarded fields (update/delete/run/... also carry routine_id, run/... also action), so mc-pi
+ * hashing the posted fields gets the same content. THE one place these texts are built.
+ */
+object DeskRoutines {
+    val ACTIONS = listOf("create", "update", "delete", "run", "dry-run", "enable", "disable", "from-template")
+    val FAILED = setOf("failed", "error", "timeout", "timed_out", "parked", "interrupted")
+
+    /** Schedule presets for the create form: label key -> cron. The form also allows a typed cron. */
+    val PRESETS = listOf(
+        "daily-7" to "0 7 * * *",
+        "weekdays-7" to "0 7 * * 1-5",
+        "daily-22" to "0 22 * * *",
+        "hourly" to "0 * * * *",
+        "weekly-mon-7" to "0 7 * * 1",
+    )
+
+    fun tier(action: String): String = if (action in ACTIONS) "0" else "H"
+
+    /** The step the create form forwards: script+command or ai+prompt, never both, never neither. */
+    fun stepOf(r: DeskRoutineRequest): Map<String, Any?> =
+        if (r.command.isNotBlank()) mapOf("type" to "script", "command" to r.command)
+        else mapOf("type" to "ai", "prompt" to r.prompt)
+
+    /** The signed/forwarded content of a create. */
+    fun contentCreate(r: DeskRoutineRequest): Map<String, Any?> = mapOf(
+        "name" to r.name, "schedule" to r.schedule, "timezone" to r.timezone,
+        "steps" to listOf(stepOf(r)), "enabled" to r.enabled,
+    )
+
+    fun signedText(action: String, mutationId: String, ts: Long, content: Map<String, Any?>): String =
+        "desk-routine-$action|$mutationId|$ts|${NeedsSigning.contentHash(content)}"
+
+    /** The posted body: the content fields, byte for byte, plus mutation_id / ts / sig. */
+    fun body(content: Map<String, Any?>, mutationId: String, ts: Long, sig: String): JSONObject {
+        val b = JSONObject()
+        for ((k, v) in content) b.put(k, jsonOf(v))
+        return b.put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
+    }
+
+    private fun jsonOf(v: Any?): Any = when (v) {
+        is Map<*, *> -> JSONObject().also { o -> for ((k, x) in v) o.put(k as String, jsonOf(x)) }
+        is List<*> -> JSONArray().also { a -> for (x in v) a.put(jsonOf(x)) }
+        else -> v ?: JSONObject.NULL
+    }
+
+    /** Percent-encode anything outside the id shape mc-pi accepts, like [DeskAuto.path]. */
+    private fun enc(segment: String): String {
+        val safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~"
+        val out = StringBuilder()
+        for (b in segment.toByteArray(Charsets.UTF_8)) {
+            val u = b.toInt() and 0xFF
+            val ch = u.toChar()
+            if (ch in safe) out.append(ch) else out.append("%%%02X".format(java.util.Locale.ROOT, u))
+        }
+        return out.toString()
+    }
+
+    fun routinePath(id: String): String = "/api/desk/routines/${enc(id)}"
+    fun actionPath(id: String, action: String): String = "/api/desk/routines/${enc(id)}/$action"
+    fun runsPath(id: String): String = "/api/desk/routines/${enc(id)}/runs"
+
+    /** Why this create request must not be sent yet, or null. mc-pi re-validates everything. */
+    fun validate(r: DeskRoutineRequest): String? = when {
+        r.name.isBlank() -> "name"
+        r.schedule.isBlank() -> "schedule"
+        r.command.isBlank() == r.prompt.isBlank() -> "step"   // exactly one of command/prompt
+        else -> null
+    }
+}
+
+object DeskRoutineParse {
+    private fun step(j: JSONObject): DeskRoutineStep = DeskRoutineStep(
+        type = ((j.opt("type") as? String) ?: (j.opt("kind") as? String) ?: "").take(40),
+        name = ((j.opt("name") as? String) ?: "").take(200),
+        command = ((j.opt("command") as? String) ?: (j.opt("cmd") as? String)
+            ?: (j.opt("script") as? String) ?: "").take(4000),
+        prompt = ((j.opt("prompt") as? String) ?: (j.opt("prompt_template") as? String)
+            ?: (j.opt("text") as? String) ?: "").take(4000),
+    )
+
+    /** One routine/template row, or null without a usable id. Wrong-typed fields parse to ""/false. */
+    fun routine(j: JSONObject): DeskRoutine? {
+        val id = ((j.opt("id") as? String) ?: "").take(200)
+        if (id.isBlank()) return null
+        val steps = (j.opt("steps") as? JSONArray)?.let { a ->
+            (0 until minOf(a.length(), 20)).mapNotNull { a.optJSONObject(it) }.map { step(it) }
+        } ?: emptyList()
+        val notify = when (val n = j.opt("notify")) {
+            is Boolean -> n.toString()
+            is String -> n.take(40)
+            else -> ""
+        }
+        fun s(k: String, cap: Int = 200) = ((j.opt(k) as? String) ?: "").take(cap)
+        return DeskRoutine(
+            id = id, name = s("name"), schedule = s("schedule"), timezone = s("timezone", 80),
+            steps = steps, enabled = j.opt("enabled") == true,
+            overlap = s("overlap", 40), missed = s("missed", 40), notify = notify,
+            lastRun = s("last_run", 40), nextRun = s("next_run", 40), lastStatus = s("last_status", 40),
+            description = s("description", 400),
+            warnings = (j.opt("warnings") as? JSONArray)?.let { a ->
+                (0 until minOf(a.length(), 5)).mapNotNull { a.opt(it) as? String }
+                    .map { it.take(300) }.filter { it.isNotBlank() }
+            } ?: emptyList(),
+        )
+    }
+
+    /** The list answer, or null when malformed (no routines array): never a confirmed empty list. */
+    fun routines(j: JSONObject): List<DeskRoutine>? {
+        val arr = j.opt("routines") as? JSONArray ?: return null
+        return (0 until minOf(arr.length(), 100)).mapNotNull { arr.optJSONObject(it) }
+            .mapNotNull { routine(it) }.distinctBy { it.id }
+    }
+
+    fun templates(j: JSONObject): List<DeskRoutine>? {
+        val arr = j.opt("templates") as? JSONArray ?: return null
+        return (0 until minOf(arr.length(), 32)).mapNotNull { arr.optJSONObject(it) }
+            .mapNotNull { routine(it) }.distinctBy { it.id }
+    }
+
+    fun run(j: JSONObject): DeskRoutineRun {
+        fun s(k: String, cap: Int = 200) = ((j.opt(k) as? String) ?: "").take(cap)
+        val steps = (j.opt("steps") as? JSONArray)?.let { a ->
+            (0 until minOf(a.length(), 20)).mapNotNull { a.optJSONObject(it) }.map { st ->
+                DeskRoutineRunStep(
+                    name = ((st.opt("name") as? String) ?: "").take(200),
+                    status = ((st.opt("status") as? String) ?: "").take(40),
+                    summary = ((st.opt("summary") as? String) ?: "").take(4000),
+                    error = ((st.opt("error") as? String) ?: "").take(1000),
+                )
+            }
+        } ?: emptyList()
+        return DeskRoutineRun(s("id"), s("routine_id"), s("started", 40), s("finished", 40),
+            s("status", 40), s("summary", 4000), steps)
+    }
+
+    /** The runs answer, or null when malformed (no runs array). */
+    fun runs(j: JSONObject): List<DeskRoutineRun>? {
+        val arr = j.opt("runs") as? JSONArray ?: return null
+        return (0 until minOf(arr.length(), 50)).mapNotNull { arr.optJSONObject(it) }.map { run(it) }
+    }
+
+    /** The run/dry-run answer: {id, started} or {id, run}; null when it names another routine. */
+    fun started(j: JSONObject, id: String): DeskRoutineStarted? {
+        if (((j.opt("id") as? String) ?: "") != id) return null
+        val run = (j.opt("run") as? JSONObject)?.let { run(it) }
+        return DeskRoutineStarted(id, started = run != null || j.opt("started") == true, run = run)
+    }
+}
+
+/** A routine mutation attempt: [body] with sig "" (tier 0) is what is posted. */
+class DeskPreparedRoutine(
+    val action: String, val path: String, val method: String,
+    val content: Map<String, Any?>, val mutationId: String, val ts: Long, val signedText: String,
+    /** What is actually posted (without the envelope). Action/delete sign routine_id (+action)
+     *  but post no content fields: mc-pi refuses unknown body fields there. */
+    val bodyContent: Map<String, Any?> = content,
+) {
+    fun body(sig: String): String = DeskRoutines.body(bodyContent, mutationId, ts, sig).toString()
 }
 
 // ------------------------------------------------------------------------------------------------ Android glue
@@ -824,6 +1132,59 @@ object Desk {
         val cl = client(act.applicationContext)
         val p = cl.prepareLoad(model)
         return signed(act, p.signedText, promptTitle, tier = "0") { sig -> cl.sendLoad(p, sig) }
+    }
+
+    // ------------------------------------------------------------ routines (all tier 0, no fingerprint)
+
+    suspend fun fetchRoutines(c: Context): DeskResult<List<DeskRoutine>> =
+        withContext(Dispatchers.IO) { client(c).fetchRoutines() }
+
+    suspend fun fetchRoutineTemplates(c: Context): DeskResult<List<DeskRoutine>> =
+        withContext(Dispatchers.IO) { client(c).fetchRoutineTemplates() }
+
+    suspend fun fetchRoutineRuns(c: Context, id: String): DeskResult<List<DeskRoutineRun>> =
+        withContext(Dispatchers.IO) { client(c).fetchRoutineRuns(id) }
+
+    /** Create a routine from the form (tier 0): posts straight away with sig "". */
+    suspend fun createRoutine(act: FragmentActivity, r: DeskRoutineRequest): DeskResult<DeskRoutine> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareRoutineCreate(r)
+        return withContext(Dispatchers.IO) { cl.sendRoutine(p, "") }
+    }
+
+    /** Partially update one routine (tier 0); the answer is the confirmed routine. */
+    suspend fun updateRoutine(act: FragmentActivity, id: String, fields: Map<String, Any?>): DeskResult<DeskRoutine> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareRoutineUpdate(id, fields)
+        return withContext(Dispatchers.IO) { cl.sendRoutine(p, "") }
+    }
+
+    /** Instantiate a template (tier 0); it lands disabled unless the daemon says otherwise. */
+    suspend fun routineFromTemplate(act: FragmentActivity, template: String): DeskResult<DeskRoutine> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareRoutineFromTemplate(template)
+        return withContext(Dispatchers.IO) { cl.sendRoutine(p, "") }
+    }
+
+    /** Enable/disable one routine (tier 0); the answer is the confirmed routine. */
+    suspend fun setRoutineEnabled(act: FragmentActivity, id: String, enabled: Boolean): DeskResult<DeskRoutine> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareRoutineAction(id, if (enabled) "enable" else "disable")
+        return withContext(Dispatchers.IO) { cl.sendRoutine(p, "") }
+    }
+
+    /** Run now / dry-run one routine (tier 0). */
+    suspend fun runRoutine(act: FragmentActivity, id: String, dryRun: Boolean): DeskResult<DeskRoutineStarted> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareRoutineAction(id, if (dryRun) "dry-run" else "run")
+        return withContext(Dispatchers.IO) { cl.sendRoutineRun(p, id, "") }
+    }
+
+    /** Delete one routine (tier 0). */
+    suspend fun deleteRoutine(act: FragmentActivity, id: String): DeskResult<Boolean> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareRoutineAction(id, "delete")
+        return withContext(Dispatchers.IO) { cl.sendRoutineDelete(p, id, "") }
     }
 
     /**

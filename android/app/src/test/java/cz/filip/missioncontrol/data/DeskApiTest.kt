@@ -635,3 +635,89 @@ class DeskApiTest {
         assertEquals(3, rows.first { it.id == "c-1" }.withAuto(true).queueCount)
     }
 }
+
+class DeskRoutinesTest {
+    @Test fun tiersAreAllZeroNeverH() {
+        for (a in DeskRoutines.ACTIONS) assertEquals("0", DeskRoutines.tier(a))
+        assertEquals("H", DeskRoutines.tier("wipe"))
+        assertEquals("H", DeskRoutines.tier(""))
+    }
+
+    @Test fun parsesRoutinesTemplatesRuns() {
+        val rows = DeskRoutineParse.routines(JSONObject("""{"routines":[
+            {"id":"r-1","name":"Disk","schedule":"0 7 * * *","timezone":"Europe/Prague",
+             "steps":[{"type":"script","command":"df -h"}],
+             "enabled":true,"overlap":"skip","missed":"run","notify":true,
+             "last_run":"2026-12-18T07:00:00+01:00","next_run":"2026-12-19T07:00:00+01:00",
+             "last_status":"failed","warnings":["step 0 cmd looks like a secret"]},
+            {"id":"r-1","name":"dup"},{"name":"no id"}]}"""))!!
+        assertEquals(1, rows.size)
+        val r = rows[0]
+        assertEquals("Disk", r.name); assertTrue(r.enabled); assertTrue(r.failed())
+        assertEquals("df -h", r.steps[0].label())
+        assertEquals("true", r.notify)
+        assertFalse(r.withEnabled(false).enabled)
+        assertEquals(listOf("step 0 cmd looks like a secret"), r.warnings)
+        assertNull(DeskRoutineParse.routines(JSONObject("""{"nope":[]}""")))
+        val templates = DeskRoutineParse.templates(JSONObject("""{"templates":[
+            {"id":"morning-brief","name":"Morning brief","description":"d","enabled":false,
+             "steps":[{"type":"ai","prompt":"summarize"}]}]}"""))!!
+        assertEquals("morning-brief", templates[0].id)
+        assertFalse(templates[0].enabled)
+        assertEquals("summarize", templates[0].steps[0].label())
+        val runs = DeskRoutineParse.runs(JSONObject("""{"id":"r-1","runs":[
+            {"id":"run-1","routine_id":"r-1","started":"2026-12-18T07:00:00+01:00",
+             "status":"ok","summary":"fine","steps":[{"name":"disk","status":"ok","summary":"12 GB"}]}]}"""))!!
+        assertEquals("ok", runs[0].status)
+        assertEquals("12 GB", runs[0].steps[0].summary)
+        assertNull(DeskRoutineParse.runs(JSONObject("""{}""")))
+    }
+
+    @Test fun createBodyAndActionBodyShapes() {
+        val t = FakeDeskTransport()
+        var ids = 0
+        val c = DeskClient(t, { "mutation-${++ids}" }, { 1_700_000_000L })
+        val req = DeskRoutineRequest(" Disk ", "0 7 * * *", "Europe/Prague", "df -h", "", true)
+        assertNull(DeskRoutines.validate(req.normalized()))
+        assertEquals("step", DeskRoutines.validate(req.copy2(command = "x", prompt = "y")))
+        val p = c.prepareRoutineCreate(req)
+        assertTrue(p.signedText.startsWith("desk-routine-create|mutation-1|1700000000|"))
+        val body = JSONObject(p.body(""))
+        assertEquals("Disk", body.getString("name"))
+        assertEquals("script", body.getJSONArray("steps").getJSONObject(0).getString("type"))
+        assertEquals("df -h", body.getJSONArray("steps").getJSONObject(0).getString("command"))
+        // Action ops sign routine_id+action but post only the envelope (mc-pi refuses extra fields).
+        val a = c.prepareRoutineAction("r-1", "dry-run")
+        assertEquals("/api/desk/routines/r-1/dry-run", a.path)
+        val ab = JSONObject(a.body(""))
+        assertFalse(ab.has("routine_id")); assertFalse(ab.has("action"))
+        assertTrue(ab.has("mutation_id"))
+        val d = c.prepareRoutineAction("r-1", "delete")
+        assertEquals("DELETE", d.method)
+        assertEquals("/api/desk/routines/r-1", d.path)
+    }
+
+    @Test fun clientCallsRoutinesRoutes() {
+        val t = FakeDeskTransport()
+        var ids = 0
+        val c = DeskClient(t, { "mutation-${++ids}" }, { 1_700_000_000L })
+        t.script.add(RawReply(200, JSONObject("""{"routines":[{"id":"r-1","name":"Disk","enabled":true}]}""")))
+        val rows = (c.fetchRoutines() as DeskResult.Ok).value
+        assertEquals("r-1", rows[0].id)
+        assertEquals(Triple("GET", "/api/desk/routines", null), t.sent.last())
+        t.script.add(RawReply(202, JSONObject("""{"id":"r-1","started":true}""")))
+        val started = (c.sendRoutineRun(c.prepareRoutineAction("r-1", "run"), "r-1", "") as DeskResult.Ok).value
+        assertTrue(started.started)
+        assertEquals("POST", t.sent.last().first)
+        assertEquals("/api/desk/routines/r-1/run", t.sent.last().second)
+        t.script.add(RawReply(200, JSONObject("""{"id":"other","started":true}""")))
+        assertTrue(c.sendRoutineRun(c.prepareRoutineAction("r-1", "run"), "r-1", "") is DeskResult.Error)
+        t.script.add(RawReply(404, JSONObject("""{"error":"not_found","detail":"no routine"}""")))
+        val e = c.fetchRoutineRuns("r-9") as DeskResult.Error
+        assertEquals(404, e.status); assertEquals("not_found", e.code)
+    }
+}
+
+/** Test-only copy helper (DeskRoutineRequest is a plain class). */
+private fun DeskRoutineRequest.copy2(command: String, prompt: String) =
+    DeskRoutineRequest(name, schedule, timezone, command, prompt, enabled)

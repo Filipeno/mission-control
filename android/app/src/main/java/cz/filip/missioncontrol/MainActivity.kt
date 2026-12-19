@@ -89,7 +89,8 @@ private val tabs = listOf(
 )
 
 private const val MORE_USAGE = 0
-private const val MORE_SETTINGS = 1
+private const val MORE_ROUTINES = 1
+private const val MORE_SETTINGS = 2
 
 class MainActivity : FragmentActivity() {
     companion object {

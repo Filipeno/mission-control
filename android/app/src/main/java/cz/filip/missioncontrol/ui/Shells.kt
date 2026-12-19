@@ -40,13 +40,16 @@ fun SystemsScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLogg
     }
 }
 
-/** More = Usage (plans, helpers, hub status) | Settings (account, update, push, theme). */
+/** More = Usage (plans, helpers, hub status) | Routines (scheduled script/AI steps) | Settings (account, update, push, theme). */
 @Composable
 fun MoreScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
-        SegmentBar(listOf("Usage", "Settings"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
+        SegmentBar(listOf("Usage", "Routines", "Settings"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
         val m = Modifier.weight(1f)
-        if (seg == 1) SettingsScreen(onBack = {}, onLoggedOut = onLoggedOut, modifier = m, showBack = false)
-        else ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = m, section = ClaudeSection.Usage)
+        when (seg) {
+            1 -> RoutinesScreen(onLoggedOut = onLoggedOut, modifier = m)
+            2 -> SettingsScreen(onBack = {}, onLoggedOut = onLoggedOut, modifier = m, showBack = false)
+            else -> ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = m, section = ClaudeSection.Usage)
+        }
     }
 }
