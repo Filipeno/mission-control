@@ -63,7 +63,8 @@ MAX_ARGS = 2000
 MAX_TEXT = 64 * 1024                 # queue_message text, as the daemon counts message bytes
 
 KINDS = ("chat", "engine", "command", "needs", "plan", "graphify", "artifact", "action")
-NAV_ACTIONS = ("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify")
+NAV_ACTIONS = ("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify",
+               "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify")
 RUN_ACTIONS = ("toggle_auto", "load_model", "run_command", "queue_message")
 H_ACTIONS = ("register_key", "key_registration", "gate_config", "set_gate_config",
              "auto_approve_config", "gate-config", "register-key")
@@ -286,6 +287,87 @@ class PaletteArtifactsHub(DeskHub):
             self._run_muts[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
             self.log("claude", f"Palette action {content['action']} from the phone")
             return status, result
+
+    # ------------------------------------------------------------ Stage10 extras
+    # Capture/timeline/digest relay (tier 0). Verify RUN is refused
+    # here: running a command is main/session only on the daemon, and
+    # the phone surface shows gate results, never starts them.
+    def _clean_capture(self, raw):
+        if not isinstance(raw, dict):
+            return None
+        cid, status = self._clean(raw.get("id"), 128), raw.get("status")
+        if not _ITEM_ID_RE.match(cid) or status not in ("inbox", "brainstorm", "done", "skipped"):
+            return None
+        return {"id": cid, "ts": self._clean(raw.get("ts"), 40),
+                "source": self._clean(raw.get("source"), 20),
+                "text": self._clean_text(raw.get("text"), 8000), "status": status}
+
+    def _clean_event(self, raw):
+        if not isinstance(raw, dict):
+            return None
+        kind = raw.get("kind")
+        if kind not in ("capture", "verify", "chat", "helper", "digest", "firewall", "task"):
+            return None
+        ev = {"id": self._clean(raw.get("id"), 128), "ts": self._clean(raw.get("ts"), 40),
+              "kind": kind, "title": self._clean(raw.get("title"), 300),
+              "side_effect": raw.get("side_effect") is True}
+        cost = raw.get("cost_usd")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool) and 0 <= cost <= 100000:
+            ev["cost_usd"] = cost
+        return ev
+
+    def extras(self) -> dict:
+        _, out = self._call("GET", "/api/extras", None, READ_TIMEOUT)
+        caps = [c for c in (self._clean_capture(x) for x in (out.get("captures") or [])[:100]) if c]
+        events = [e for e in (self._clean_event(x) for x in (out.get("events") or [])[-100:]) if e]
+        verifies = []
+        for v in (out.get("verifies") or [])[-20:]:
+            if isinstance(v, dict):
+                verifies.append({"ts": self._clean(v.get("ts"), 40), "pass": v.get("pass") is True,
+                                 "exit_code": v.get("exit_code") if isinstance(v.get("exit_code"), int) else None,
+                                 "argv": [self._clean(a, 200) for a in (v.get("argv") or [])[:12] if isinstance(a, str)]})
+        known = out.get("known_cost_usd")
+        return {"captures": caps, "events": events, "verifies": verifies,
+                "known_cost_usd": known if isinstance(known, (int, float)) and not isinstance(known, bool) else 0,
+                "unknown_cost_rows": out.get("unknown_cost_rows") if isinstance(out.get("unknown_cost_rows"), int) else 0}
+
+    def extras_capture(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"text", "source", "project"}):
+            raise NeedsError(400, "bad_args", "capture takes text/source/project only")
+        text = d.get("text")
+        if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > 8000 or _control(text, allowed="\t\n\r"):
+            raise NeedsError(400, "bad_args", "text must be 1..8000 bytes")
+        source = d.get("source") if d.get("source") in ("share", "phone", "hotkey", "web", "tui") else "phone"
+        _, out = self._call("POST", "/api/extras/capture",
+                            {"text": text, "source": source}, RUN_TIMEOUT)
+        cap = self._clean_capture(out.get("capture"))
+        if not cap:
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not confirm the capture")
+        return {"ok": True, "capture": cap, "deduped": out.get("deduped") is True}
+
+    def extras_route(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"id", "to"}):
+            raise NeedsError(400, "bad_args", "route takes id/to only")
+        if not _ITEM_ID_RE.match(str(d.get("id") or "")) or d.get("to") not in ("brainstorm", "done", "skipped", "inbox"):
+            raise NeedsError(400, "bad_args", "bad capture id or route")
+        _, out = self._call("POST", "/api/extras/route",
+                            {"id": d["id"], "to": d["to"]}, RUN_TIMEOUT)
+        cap = self._clean_capture(out.get("capture"))
+        if not cap:
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not confirm the route")
+        return {"ok": True, "capture": cap,
+                "brainstorm_prompt": self._clean_text(out.get("brainstorm_prompt"), 9000)}
+
+    def extras_digest(self, kind) -> dict:
+        if kind not in ("morning", "evening", "", None):
+            raise NeedsError(400, "bad_args", "kind must be morning or evening")
+        path = "/api/extras/digest" + (("?kind=" + kind) if kind else "")
+        _, out = self._call("GET", path, None, READ_TIMEOUT)
+        dig = out.get("digest") if isinstance(out.get("digest"), dict) else {}
+        return {"digest": {"kind": self._clean(dig.get("kind"), 20),
+                           "text": self._clean_text(dig.get("text"), 4000),
+                           "inbox": dig.get("inbox") if isinstance(dig.get("inbox"), int) else 0,
+                           "last_verify": self._clean(dig.get("last_verify"), 20)}}
 
     # ------------------------------------------------------------ artifacts
 

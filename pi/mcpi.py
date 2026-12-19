@@ -636,7 +636,7 @@ def make_app(state: AppState):
     def health():
         caps = (["needs", "plan"] if state.needs.configured else []) + \
             (["notes"] if state.notes.configured else []) + \
-            (["palette", "artifacts"] if state.palette.configured else [])
+            (["palette", "artifacts", "extras"] if state.palette.configured else [])
         return {"ok": True, "service": "mc-pi", "caps": caps}
 
     @app.post("/api/login")
@@ -1337,6 +1337,24 @@ def make_app(state: AppState):
                 "Content-Security-Policy": "sandbox",
                 "Cache-Control": "no-store"})
         return palette_call(req, download)
+    # Stage10 extras relay: capture/timeline/digest (tier 0, app
+    # bearer). No verify-run route from the phone by design.
+    @app.get("/api/extras")
+    def extras_list(req: Request):
+        return palette_call(req, lambda: state.palette.extras())
+
+    @app.post("/api/extras/capture")
+    def extras_capture(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.extras_capture(d))
+
+    @app.post("/api/extras/route")
+    def extras_route(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.extras_route(d))
+
+    @app.get("/api/extras/digest")
+    def extras_digest(req: Request):
+        return palette_call(req, lambda: state.palette.extras_digest(req.query_params.get("kind", "")))
+
     # Routines relay (desk_hub.py): reads app-bearer only, every mutation tier 0 (never H).
     # templates/from-template come before {rid} so they are not read as routine ids.
     @app.get("/api/desk/routines")

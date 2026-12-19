@@ -108,6 +108,22 @@ class ShareActivity : FragmentActivity() {
                     }
                     finish()
                 }) { Text("Send to Claude's inbox", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            Button(enabled = !busy && text.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Card, contentColor = Mc.Text), onClick = {
+                    // Stage10: share sheet -> capture inbox -> brainstorm.
+                    val app = applicationContext
+                    val idea = text.trim()
+                    Toast.makeText(app, "Captured to inbox", Toast.LENGTH_SHORT).show()
+                    kotlin.concurrent.thread {
+                        try { cz.filip.missioncontrol.data.Extras.capture(app, idea, "share") }
+                        catch (e: Exception) {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                Toast.makeText(app, "Capture failed: ${e.message ?: "failed"}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                    finish()
+                }) { Text("Capture to inbox (Extras)", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             Text("…or type it into a session:", color = Mc.Muted, fontSize = 13.sp)
             if (data == null) Text("Loading sessions…", color = Mc.Muted, fontSize = 13.sp)
             sessions.take(8).forEach { s ->

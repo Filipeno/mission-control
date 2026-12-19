@@ -78,6 +78,7 @@ class PaletteNav(
     val onNewChat: (engine: String, model: String) -> Unit,
     val onOpenArtifacts: (chatId: String, title: String) -> Unit,
     val onLoggedOut: () -> Unit,
+    val onOpenExtras: () -> Unit = {},
 )
 
 private val KIND_ORDER = listOf("chat", "needs", "plan", "command", "engine", "graphify", "artifact", "action")
@@ -209,6 +210,10 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                 rememberRecent(ctx, item.id)
                 notice = listOf(item.title, item.param("path"), item.subtitle)
                     .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+            }
+            "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify" -> {
+                rememberRecent(ctx, item.id)
+                nav.onOpenExtras(); onClose()
             }
             "toggle_auto" -> {
                 val auto = item.params["auto"] as? Boolean

@@ -44,11 +44,12 @@ fun SystemsScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLogg
 @Composable
 fun MoreScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
-        SegmentBar(listOf("Usage", "Routines", "Settings"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
+        SegmentBar(listOf("Usage", "Routines", "Extras", "Settings"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
         val m = Modifier.weight(1f)
         when (seg) {
             1 -> RoutinesScreen(onLoggedOut = onLoggedOut, modifier = m)
-            2 -> SettingsScreen(onBack = {}, onLoggedOut = onLoggedOut, modifier = m, showBack = false)
+            2 -> ExtrasScreen(onLoggedOut = onLoggedOut, modifier = m)
+            3 -> SettingsScreen(onBack = {}, onLoggedOut = onLoggedOut, modifier = m, showBack = false)
             else -> ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = m, section = ClaudeSection.Usage)
         }
     }

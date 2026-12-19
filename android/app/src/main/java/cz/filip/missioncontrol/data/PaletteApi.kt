@@ -50,7 +50,8 @@ class PaletteItem(
 }
 
 object PaletteActions {
-    val NAV = setOf("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify")
+    val NAV = setOf("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify",
+        "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify")
     val RUN = setOf("toggle_auto", "load_model", "run_command", "queue_message")
     val H = setOf("register_key", "key_registration", "gate_config", "set_gate_config",
         "auto_approve_config", "gate-config", "register-key")

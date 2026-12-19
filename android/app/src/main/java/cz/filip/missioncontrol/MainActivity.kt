@@ -90,7 +90,8 @@ private val tabs = listOf(
 
 private const val MORE_USAGE = 0
 private const val MORE_ROUTINES = 1
-private const val MORE_SETTINGS = 2
+private const val MORE_EXTRAS = 2
+private const val MORE_SETTINGS = 3
 
 class MainActivity : FragmentActivity() {
     companion object {
@@ -320,6 +321,7 @@ private fun App(onLoggedIn: () -> Unit) {
             },
             onOpenArtifacts = { chatId, title -> artifactsFor = chatId to title },
             onLoggedOut = logout,
+            onOpenExtras = { selected = Tabs.MORE; moreSeg = MORE_EXTRAS; userChose = true },
         ),
         onClose = { paletteOpen = false },
     )
