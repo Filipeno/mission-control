@@ -64,7 +64,8 @@ MAX_TEXT = 64 * 1024                 # queue_message text, as the daemon counts 
 
 KINDS = ("chat", "engine", "command", "needs", "plan", "graphify", "artifact", "action")
 NAV_ACTIONS = ("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify",
-               "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify")
+               "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify",
+               "open_brainstorm", "open_devicelab")
 RUN_ACTIONS = ("toggle_auto", "load_model", "run_command", "queue_message")
 H_ACTIONS = ("register_key", "key_registration", "gate_config", "set_gate_config",
              "auto_approve_config", "gate-config", "register-key")
@@ -368,6 +369,97 @@ class PaletteArtifactsHub(DeskHub):
                            "text": self._clean_text(dig.get("text"), 4000),
                            "inbox": dig.get("inbox") if isinstance(dig.get("inbox"), int) else 0,
                            "last_verify": self._clean(dig.get("last_verify"), 20)}}
+
+
+    # ------------------------------------------------------------ Stage8/9
+    # Brainstorm + device lab relay (tier 0). Kill release and
+    # gateway acquire are refused daemon-side for the phone key;
+    # the relay never widens that.
+    def _clean_session(self, raw):
+        if not isinstance(raw, dict):
+            return None
+        sid, stage = self._clean(raw.get("id"), 128), raw.get("stage")
+        if not _ITEM_ID_RE.match(sid) or stage not in ("intake", "drafting", "critique", "merge", "sent", "done"):
+            return None
+        parts = [self._clean(x.get("name"), 40) for x in (raw.get("participants") or [])[:8]
+                 if isinstance(x, dict)]
+        return {"id": sid, "title": self._clean(raw.get("title"), 200), "stage": stage,
+                "participants": [x for x in parts if x],
+                "entries": len(raw.get("entries") or []),
+                "plan": self._clean_text(raw.get("plan"), 4000)}
+
+    def brainstorm(self) -> dict:
+        _, out = self._call("GET", "/api/brainstorm", None, READ_TIMEOUT)
+        sessions = [s for s in (self._clean_session(x) for x in (out.get("sessions") or [])[:50]) if s]
+        return {"sessions": sessions}
+
+    def brainstorm_create(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"idea", "title", "project", "capture_id"}):
+            raise NeedsError(400, "bad_args", "brainstorm create takes idea/title/project/capture_id only")
+        idea = d.get("idea")
+        if not isinstance(idea, str) or not idea.strip() or len(idea.encode("utf-8")) > 8000:
+            raise NeedsError(400, "bad_args", "idea must be 1..8000 bytes")
+        _, out = self._call("POST", "/api/brainstorm/create", {"idea": idea}, RUN_TIMEOUT)
+        sess = self._clean_session(out.get("session"))
+        if not sess:
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not confirm the session")
+        return {"ok": True, "session": sess}
+
+    def brainstorm_advance(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"id", "to"}):
+            raise NeedsError(400, "bad_args", "advance takes id/to only")
+        if not _ITEM_ID_RE.match(str(d.get("id") or "")) or d.get("to") not in (
+                "drafting", "critique", "merge", "sent", "done"):
+            raise NeedsError(400, "bad_args", "bad session id or stage")
+        _, out = self._call("POST", "/api/brainstorm/advance",
+                            {"id": d["id"], "to": d["to"]}, RUN_TIMEOUT)
+        sess = self._clean_session(out.get("session"))
+        if not sess:
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not confirm the advance")
+        return {"ok": True, "session": sess}
+
+    def devicelab(self) -> dict:
+        _, out = self._call("GET", "/api/devicelab", None, READ_TIMEOUT)
+        inv = out.get("inventory") if isinstance(out.get("inventory"), dict) else {}
+        devs = []
+        for x in (inv.get("devices") or [])[:20]:
+            if isinstance(x, dict) and _ITEM_ID_RE.match(str(x.get("serial") or "")):
+                devs.append({"serial": x["serial"], "state": self._clean(x.get("state"), 20),
+                             "transport": self._clean(x.get("transport"), 20),
+                             "model": self._clean(x.get("model"), 60)})
+        return {"killed": out.get("killed") is True, "devices": devs,
+                "emulator_avd": self._clean(out.get("emulator_avd"), 80),
+                "companion": self._clean(out.get("companion"), 80)}
+
+    def devicelab_kill(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"on"}) or not isinstance(d.get("on"), bool):
+            raise NeedsError(400, "bad_args", "kill takes on:bool only")
+        _, out = self._call("POST", "/api/devicelab/kill", {"on": d["on"]}, RUN_TIMEOUT)
+        return {"ok": True, "killed": out.get("killed") is True}
+
+    def devicelab_emulator(self, d) -> dict:
+        if not isinstance(d, dict) or d.get("action") not in ("start", "stop"):
+            raise NeedsError(400, "bad_args", "emulator action must be start or stop")
+        _, out = self._call("POST", "/api/devicelab/emulator",
+                            {"action": d["action"]}, RUN_TIMEOUT)
+        return {"ok": True, "avd": self._clean(out.get("avd"), 80),
+                "reused": self._clean(out.get("reused"), 80)}
+
+    def devicelab_act(self, d) -> dict:
+        verbs = ("screenshot", "tap", "swipe", "key", "launch", "hierarchy", "logcat")
+        if not isinstance(d, dict) or d.get("verb") not in verbs:
+            raise NeedsError(400, "bad_args", "verb not allowed from phone relay")
+        body = {"verb": d["verb"]}
+        for k in ("x", "y", "x2", "y2", "lines"):
+            if isinstance(d.get(k), int) and not isinstance(d.get(k), bool):
+                body[k] = d[k]
+        for k in ("serial", "key", "package"):
+            if isinstance(d.get(k), str) and len(d[k]) <= 128:
+                body[k] = d[k]
+        _, out = self._call("POST", "/api/devicelab/act", body, RUN_TIMEOUT)
+        return {"ok": True, "verb": d["verb"],
+                "path": self._clean(out.get("path"), 300),
+                "bytes": out.get("bytes") if isinstance(out.get("bytes"), int) else None}
 
     # ------------------------------------------------------------ artifacts
 

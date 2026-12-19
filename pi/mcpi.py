@@ -636,7 +636,7 @@ def make_app(state: AppState):
     def health():
         caps = (["needs", "plan"] if state.needs.configured else []) + \
             (["notes"] if state.notes.configured else []) + \
-            (["palette", "artifacts", "extras"] if state.palette.configured else [])
+            (["palette", "artifacts", "extras", "brainstorm", "devicelab"] if state.palette.configured else [])
         return {"ok": True, "service": "mc-pi", "caps": caps}
 
     @app.post("/api/login")
@@ -1354,6 +1354,36 @@ def make_app(state: AppState):
     @app.get("/api/extras/digest")
     def extras_digest(req: Request):
         return palette_call(req, lambda: state.palette.extras_digest(req.query_params.get("kind", "")))
+
+
+    # Stage8/9 relay: brainstorm + device lab (tier 0, app bearer).
+    @app.get("/api/brainstorm")
+    def brainstorm_list(req: Request):
+        return palette_call(req, lambda: state.palette.brainstorm())
+
+    @app.post("/api/brainstorm/create")
+    def brainstorm_create(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.brainstorm_create(d))
+
+    @app.post("/api/brainstorm/advance")
+    def brainstorm_advance(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.brainstorm_advance(d))
+
+    @app.get("/api/devicelab")
+    def devicelab_status(req: Request):
+        return palette_call(req, lambda: state.palette.devicelab())
+
+    @app.post("/api/devicelab/kill")
+    def devicelab_kill(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.devicelab_kill(d))
+
+    @app.post("/api/devicelab/emulator")
+    def devicelab_emulator(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.devicelab_emulator(d))
+
+    @app.post("/api/devicelab/act")
+    def devicelab_act(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.devicelab_act(d))
 
     # Routines relay (desk_hub.py): reads app-bearer only, every mutation tier 0 (never H).
     # templates/from-template come before {rid} so they are not read as routine ids.

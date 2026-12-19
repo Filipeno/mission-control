@@ -30,6 +30,10 @@ import androidx.compose.ui.unit.sp
 import cz.filip.missioncontrol.data.ApiError
 import cz.filip.missioncontrol.data.Extras
 import cz.filip.missioncontrol.data.ExtrasData
+import cz.filip.missioncontrol.data.BrainstormSession
+import cz.filip.missioncontrol.data.LabStatus
+import cz.filip.missioncontrol.data.Stage89
+import cz.filip.missioncontrol.data.Stage89Parse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,6 +56,9 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     var captureText by remember { mutableStateOf("") }
     var digest by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
+    var sessions by remember { mutableStateOf<List<BrainstormSession>>(emptyList()) }
+    var lab by remember { mutableStateOf<LabStatus?>(null) }
+    var ideaText by remember { mutableStateOf("") }
 
     fun load() {
         scope.launch {
@@ -65,7 +72,17 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
-    LaunchedEffect(Unit) { load() }
+    fun load89() {
+        scope.launch {
+            try {
+                sessions = withContext(Dispatchers.IO) { Stage89.sessions(ctx) }
+                lab = withContext(Dispatchers.IO) { Stage89.lab(ctx) }
+            } catch (e: Exception) {
+                notice = "Stage 8/9 unavailable: ${e.message ?: "error"}"
+            }
+        }
+    }
+    LaunchedEffect(Unit) { load(); load89() }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -166,6 +183,95 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             d.verifies.takeLast(5).reversed().forEach { v ->
                 Text("${if (v.pass) "PASS" else "FAIL"} ${v.argv.joinToString(" ")} · exit ${v.exitCode ?: "—"}",
                     color = Mc.Text, fontSize = 13.sp)
+            }
+            Text("BRAINSTORM (STAGE 8)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(value = ideaText, onValueChange = { ideaText = it },
+                label = { Text("Idea to draft, critique, merge") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            Button(enabled = busy.isEmpty() && ideaText.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                onClick = {
+                    busy = "bs"; val idea = ideaText.trim()
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { Stage89.create(ctx, idea) }
+                            notice = "Brainstorm started at intake."; ideaText = ""; load89()
+                        } catch (e: Exception) {
+                            notice = "Brainstorm failed: ${e.message ?: "error"}"
+                        }
+                        busy = ""
+                    }
+                }) { Text(if (busy == "bs") "Starting…" else "Start brainstorm") }
+            if (sessions.isEmpty()) Text("No brainstorm sessions yet.", color = Mc.Muted, fontSize = 13.sp)
+            sessions.forEach { s ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(Mc.Card).padding(horizontal = 12.dp, vertical = 11.dp)) {
+                    Text(s.title, color = Mc.Text, fontSize = 13.sp)
+                    Text("${s.stage} · ${s.entries} entries · ${s.participants.joinToString(", ")}",
+                        color = Mc.Muted, fontSize = 11.sp)
+                    if (s.plan.isNotBlank()) Text(s.plan, color = Mc.Text, fontSize = 12.sp)
+                    Stage89Parse.nextStage(s.stage)?.let { next ->
+                        TextButton(enabled = busy.isEmpty(), onClick = {
+                            busy = s.id
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { Stage89.advance(ctx, s.id, next) }
+                                    notice = "Advanced to $next."; load89()
+                                } catch (e: Exception) {
+                                    notice = "Advance failed: ${e.message ?: "error"}"
+                                }
+                                busy = ""
+                            }
+                        }) { Text(if (busy == s.id) "Advancing…" else "→ $next") }
+                    }
+                }
+            }
+            Text("DEVICE LAB (STAGE 9)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            lab?.let { l ->
+                Text("Ladder USB → Wi-Fi → companion (${l.companion}) · kill switch ${if (l.killed) "ON" else "off"} · AVD ${l.emulatorAvd}",
+                    color = Mc.Muted, fontSize = 12.sp)
+                if (l.devices.isEmpty()) Text("No devices on the ladder.", color = Mc.Muted, fontSize = 13.sp)
+                l.devices.forEach { dev ->
+                    Text("${dev.serial} · ${dev.transport} · ${dev.state}${if (dev.model.isNotBlank()) " · ${dev.model}" else ""}",
+                        color = Mc.Text, fontSize = 13.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
+                        busy = "kill"
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { Stage89.kill(ctx, !l.killed) }
+                                load89()
+                            } catch (e: Exception) {
+                                notice = "Kill switch failed: ${e.message ?: "error"}"
+                            }
+                            busy = ""
+                        }
+                    }) { Text(if (busy == "kill") "…" else if (l.killed) "Release kill (main only)" else "Engage kill switch") }
+                    Button(enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
+                        busy = "emu"
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { Stage89.emulator(ctx, "start") }
+                                notice = "Emulator start sent."; load89()
+                            } catch (e: Exception) {
+                                notice = "Emulator failed: ${e.message ?: "error"}"
+                            }
+                            busy = ""
+                        }
+                    }) { Text(if (busy == "emu") "Starting…" else "Start emulator") }
+                    Button(enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
+                        busy = "shot"
+                        scope.launch {
+                            try {
+                                val r = withContext(Dispatchers.IO) { Stage89.screenshot(ctx) }
+                                notice = "Screenshot: ${r.optString("path")} (${r.optInt("bytes")} B)"
+                            } catch (e: Exception) {
+                                notice = "Screenshot failed: ${e.message ?: "error"}"
+                            }
+                            busy = ""
+                        }
+                    }) { Text(if (busy == "shot") "Shooting…" else "Screenshot") }
+                }
             }
         }
     }
