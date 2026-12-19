@@ -245,7 +245,6 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
             ).padding(horizontal = 16.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val d = data
-                val sessions = d?.optJSONArray("sessions").objects()
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.weight(1f)) { Header(when (section) { ClaudeSection.Needs -> "Needs"; ClaudeSection.Chats -> "Chats"; ClaudeSection.Usage -> "Usage" }) }
                     if (section == ClaudeSection.Chats) {
@@ -270,6 +269,12 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     }
                 }
                 if (section == ClaudeSection.Needs) top()
+                if (section == ClaudeSection.Chats) {
+                    // Single source, mounted before the /api/claude gate: cached cards
+                    // show instantly even while that fetch is pending or failing.
+                    DeskChatsSection(onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id })
+                    return@Column
+                }
                 error?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }
                 if (d == null) { if (error == null && section != ClaudeSection.Needs) SkeletonCards(); return@Column }
                 if (section != ClaudeSection.Usage && d.optBoolean("helper") == false && d.optBoolean("pc_online")) {
@@ -281,14 +286,6 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     UsageCard(d.optJSONObject("usage") ?: JSONObject(), d.optJSONObject("parked") ?: JSONObject())
                     d.optJSONObject("helpers")?.let { HelpersCard(it) }
                     HubStatus(d.optJSONObject("logs") ?: JSONObject(), d.optString("handoff"))
-                    return@Column
-                }
-                if (section == ClaudeSection.Chats) {
-                    DeskChatsSection(onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id })   // mc-desk chats, tap opens (DeskChats.kt)
-                    val l = live
-                    if (l != null) SessionList(l, onOpen = { openDeskRaw = ""; openSid = it }, onConfig = { gateConfig = true }, part = SessionPart.Sessions)
-                    Label(if (l != null) "Other AIs" else "Sessions")
-                    Sessions(if (l != null) emptyList() else sessions, d.optJSONObject("parked") ?: JSONObject(), d.optJSONObject("usage") ?: JSONObject())
                     return@Column
                 }
 
@@ -312,7 +309,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 if (questions.isNotEmpty()) Label("Helper questions · ${questions.count { it.optString("state") != "answered" }}", Mc.Warn)
                 questions.forEach { q -> HelperQuestionCard(q, helperPending[q.optString("id")]) { text, done -> sendAnswer(q.getString("id"), text, done) } }
 
-                live?.let { SessionList(it, onOpen = { sid -> openDeskRaw = ""; openSid = sid }, onConfig = { gateConfig = true }, part = SessionPart.Asks) }
+                live?.let { SessionList(it, onOpen = { sid -> openDeskRaw = ""; openSid = sid }, onConfig = { gateConfig = true } ) }
             }
         }
         if (section == ClaudeSection.Chats) IdeaDock(audioMode = data?.optBoolean("ideas_audio") == true)
@@ -486,39 +483,6 @@ private fun DarkButton(text: String, modifier: Modifier = Modifier, color: Color
 
 private val day = SimpleDateFormat("d MMM", Locale.ENGLISH)
 private fun backAt(t: Double): String = if (t * 1000 - System.currentTimeMillis() > 20 * 3600_000L) day.format(Date((t * 1000).toLong())) else clock(t)
-
-@Composable
-private fun Sessions(sessions: List<JSONObject>, parked: JSONObject, usage: JSONObject) {
-    Column {
-        val rows = mutableListOf<Triple<String, String, Color>>()   // name, chip, color
-        sessions.sortedBy { when (it.optString("status")) { "waiting" -> 0; "busy" -> 1; else -> 2 } }.forEach { s ->
-            when (s.optString("status")) {
-                "waiting" -> rows += Triple(s.optString("title"), "Needs you", Mc.Warn)
-                "busy" -> rows += Triple(s.optString("title"), "Working", Mc.Accent)
-                else -> rows += Triple(s.optString("title"), "Idle", Mc.Idle)
-            }
-        }
-        fun parkedUntil(prefix: String) = parked.keys().asSequence().filter { it == prefix || it.startsWith("$prefix#") }
-            .map { parked.getDouble(it) }.maxOrNull()
-        val codexUsage = usage.optJSONObject("codex")
-        val codexBack = parkedUntil("codex") ?: if (codexUsage?.optBoolean("limit_reached") == true)
-            codexUsage.optJSONArray("windows").objects().mapNotNull { it.optDouble("resets_at").takeIf { r -> !r.isNaN() } }.maxOrNull() else null
-        rows += Triple("Codex", codexBack?.let { "Limit · back ${backAt(it)}" } ?: "Idle", if (codexBack != null) Mc.Warn else Mc.Idle)
-        val gem = parkedUntil("gemini")
-        rows += Triple("Gemini", gem?.let { "Key parked · back ${backAt(it)}" } ?: "Idle", if (gem != null) Mc.Warn else Mc.Idle)
-        val agy = parkedUntil("agy")
-        rows += Triple("Antigravity", agy?.let { "Limit · back ${backAt(it)}" } ?: "Idle", if (agy != null) Mc.Warn else Mc.Idle)
-        rows.forEachIndexed { i, (name, chip, color) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-                Spacer(Modifier.width(14.dp))
-                Text(name, color = Mc.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Chip(chip, if (color == Mc.Idle) Mc.Muted else color, Mc.ButtonDark)
-            }
-            if (i < rows.size - 1) HorizontalDivider(color = Mc.Border)
-        }
-    }
-}
 
 private fun windowLabel(w: JSONObject): String {
     val span = when (w.optInt("seconds")) { 18000 -> "5 hours"; 604800 -> "week"; 2592000 -> "month"; else -> "session" }

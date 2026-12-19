@@ -105,3 +105,18 @@ fun decodeDeskSummary(raw: String): DeskChatSummary? {
         ).takeIf { it.id.isNotBlank() }
     }.getOrNull()
 }
+
+/** The cached chat list as saveable text (cap 100, the parse cap). */
+fun encodeDeskChats(list: List<DeskChatSummary>): String {
+    val a = org.json.JSONArray()
+    list.take(100).forEach { a.put(JSONObject(encodeDeskSummary(it))) }
+    return a.toString()
+}
+
+fun decodeDeskChats(raw: String): List<DeskChatSummary>? {
+    if (raw.isBlank()) return null
+    return runCatching {
+        val a = org.json.JSONArray(raw)
+        (0 until a.length()).mapNotNull { decodeDeskSummary(a.optJSONObject(it)?.toString() ?: "") }
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+}

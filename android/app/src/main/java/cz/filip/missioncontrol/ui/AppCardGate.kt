@@ -18,6 +18,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -36,6 +40,39 @@ import org.json.JSONObject
 /** Short name of a tool for labels: "mcp__ccd_session__start_session" -> "start_session". */
 fun toolShort(tool: String) = tool.replace(Regex("^mcp__.+?__"), "")
 
+/** One-line preview of a gate input: description/command/file/title first line, never raw JSON. */
+fun gatePreview(tool: String, inp: JSONObject): String {
+    val raw = listOf("description", "command", "file_path", "title", "prompt", "plan")
+        .firstNotNullOfOrNull { k -> inp.optString(k).takeIf { it.isNotBlank() } } ?: ""
+    val first = raw.lineSequence().firstOrNull()?.trim().orEmpty()
+    val base = if (first.contains('\\') || first.contains('/')) first.substringAfterLast('\\').substringAfterLast('/') else first
+    return base.take(80)
+}
+
+/**
+ * Declutter: a gate's detail collapsed to one tappable line
+ * "▸ ⚙ run_command · <preview> · <folder>"; the full body (JSON/diff/content,
+ * cwd, screenshot) shows only expanded. Allow/Deny stay visible either way.
+ */
+@Composable
+internal fun GateDetail(g: JSONObject, tool: String, inp: JSONObject, body: @Composable () -> Unit) {
+    var open by rememberSaveable(g.optString("id")) { mutableStateOf(false) }
+    val preview = gatePreview(tool, inp)
+    val folder = g.optString("cwd").substringAfterLast('\\').substringAfterLast('/')
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { open = !open }
+            .padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(if (open) "▾" else "▸", color = Mc.Idle, fontSize = 13.sp, modifier = Modifier.width(16.dp))
+            Text("⚙ ${toolShort(tool)}", color = Mc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, softWrap = false)
+            val tail = listOf(preview, folder).filter { it.isNotBlank() }.joinToString(" · ")
+            if (tail.isNotBlank()) Text(" · $tail", color = Mc.Muted, fontSize = 13.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        }
+        if (open) body()
+    }
+}
+
 /**
  * One of the Claude desktop app's own approval cards (stage 11a-1): tool, session, the full input (scrollable),
  * the PC screenshot taken when the card appeared, and Allow once / Deny (one tap each) at opposite ends. When the Pi says
@@ -52,14 +89,20 @@ internal fun AppCardGate(g: JSONObject, pending: CardPending?, onAllow: () -> Un
     McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
         Label("Claude app card · ${toolShort(tool)}", Mc.Warn)
         Text(g.optString("card_title").ifBlank { g.optString("session") }, color = Mc.Muted, fontSize = 13.sp)
-        if (tool == "mcp__ccd_session__start_session") {
-            Text("Start a new session: “${inp.optString("title")}”", color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 6.dp))
-            val meta = listOf(inp.optString("cwd").ifBlank { inp.optString("folder") }, inp.optString("model"), inp.optString("effort"),
-                inp.optString("context"), inp.optString("initiation")).filter { it.isNotBlank() }
-            if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = Mc.Muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-            CodeBox(inp.optString("prompt").ifBlank { inp.toString(2) })
-        } else if (inp.length() > 0) CodeBox(inp.toString(2))
+        GateDetail(g, tool, inp) {
+            if (tool == "mcp__ccd_session__start_session") {
+                Text("Start a new session: “${inp.optString("title")}”", color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 6.dp))
+                val meta = listOf(inp.optString("cwd").ifBlank { inp.optString("folder") }, inp.optString("model"), inp.optString("effort"),
+                    inp.optString("context"), inp.optString("initiation")).filter { it.isNotBlank() }
+                if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = Mc.Muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                CodeBox(inp.optString("prompt").ifBlank { inp.toString(2) })
+            } else if (inp.length() > 0) CodeBox(inp.toString(2))
+            if (g.optString("cwd").isNotBlank()) Text("Folder: ${g.optString("cwd")}", color = Mc.Muted, fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 6.dp))
+            Text("The PC clicks the card for you. If it is locked, the answer waits for unlock (up to 8 h).",
+                color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        }
         if (!g.optBoolean("input_found", true)) Text("The request's details were not found in the session's transcript: check the screenshot or the PC.",
             color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         if (g.optBoolean("truncated")) Text("Too long to show fully here: check it at the PC before allowing.", color = Mc.Warn, fontSize = 13.sp)
@@ -93,12 +136,6 @@ internal fun AppCardGate(g: JSONObject, pending: CardPending?, onAllow: () -> Un
             alwaysLabel = if (g.optBoolean("can_always")) "Always for this folder" else null,
             onAlways = onAlways,
         )
-        if (g.optBoolean("can_always") && ans == null) {
-            Text("${toolShort(tool)} in ${g.optString("cwd")}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
-                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-        }
-        Text("The PC clicks the card for you. If it is locked, the answer waits for unlock (up to 8 h).", color = Mc.Muted, fontSize = 13.sp,
-            modifier = Modifier.padding(top = 6.dp))
     }
 }
 

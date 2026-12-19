@@ -42,6 +42,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -179,25 +181,20 @@ fun stateChip(state: String): Pair<String, Color> = when (state.lowercase()) {
     else -> "Idle" to Mc.Idle
 }
 
-/** Claude sessions block of the Claude tab: requests on top, then the live sessions. */
-/** The Asks (gates, proposals) go to the Needs tab, the session rows to Chats. */
-enum class SessionPart { All, Asks, Sessions }
-
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** Asks block of the Needs tab: gates + proposals + auto-approve footer.
+ *  The old Claude-sessions row list is gone (declutter): Chats is the single
+ *  mc-desk card list, so back can never flash the old UI. */
 @Composable
-fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit, part: SessionPart = SessionPart.All) {
-    val sessions = s.optJSONArray("sessions").objs()
+fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit) {
     val gates = s.optJSONArray("gates").objs()
     val props = s.optJSONArray("proposals").objs()
-    val needs = gates.map { it.optString("session_id") }.toSet() + props.map { it.optString("session_id") }.toSet()
     if (!s.optBoolean("fresh")) Text("The PC is not reporting sessions right now (asleep or helper off).", color = Mc.Warn, fontSize = 13.sp)
-    if (part != SessionPart.Sessions && (gates.isNotEmpty() || props.isNotEmpty())) {
+    if (gates.isNotEmpty() || props.isNotEmpty()) {
         Label("Asks you · ${gates.size + props.size}", Mc.Warn)
         gates.forEach { g ->
-            // An app card whose PC session is not in the live list opens on its own (the Pi serves it by its gate id).
             McCard(onClick = { onOpen(g.optString("session_id").ifBlank { g.optString("id") }) }) {
                 Label(when (g.optString("kind")) { "question" -> "Question"; "plan" -> "Plan"; "appcard" -> "Claude app card · ${toolShort(g.optString("tool"))}"
-                    else -> "Permission · ${g.optString("tool")}" }, Mc.Warn)
+                    else -> "Permission · ${toolShort(g.optString("tool"))}" }, Mc.Warn)
                 Text(g.optString("summary"), color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 3,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                 Text(g.optString("session"), color = Mc.Muted, fontSize = 13.sp)
@@ -210,51 +207,6 @@ fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit, p
                 Text(p.optString("session"), color = Mc.Muted, fontSize = 13.sp)
             }
         }
-    }
-    if (part == SessionPart.Asks) {
-        val cfg0 = s.optJSONObject("gate_config") ?: JSONObject()
-        Text("Auto-approve: " + (if (cfg0.optString("auto") == "readonly") "read-only tools" else "nothing") + " · change",
-            color = Mc.Accent, fontSize = 13.sp, modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onConfig).padding(vertical = 12.dp))
-        return
-    }
-    Label("Claude sessions · ${sessions.size}")
-    if (sessions.isEmpty()) Text("No Claude session is running.", color = Mc.Muted, fontSize = 14.sp)
-    val sorted = sessions.sortedWith(compareBy<JSONObject>({ if (it.optString("id") in needs) 0 else when (it.optString("state")) { "waiting" -> 1; "working" -> 2; else -> 3 } },
-        { -it.optDouble("updated", 0.0) }))
-    var all by remember { mutableStateOf(false) }
-    val ctx = LocalContext.current
-    var pin by remember { mutableStateOf(cz.filip.missioncontrol.widget.SessionWidget.pin(ctx)) }
-    val active = sorted.count { it.optString("id") in needs || it.optString("state") != "idle" }
-    val shown = if (all) sorted else sorted.take(maxOf(active + 3, 5))
-    Column {
-        shown.forEachIndexed { i, x ->
-            val (chip, color) = if (x.optString("id") in needs) "Asks you" to Mc.Warn else stateChip(x.optString("state"))
-            val pinned = x.optString("id") == pin
-            Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(x.optString("id")) }, onLongClick = {
-                // Long-press pins this session to the home-screen session widget (press again to unpin).
-                pin = if (pinned) "" else x.optString("id")
-                cz.filip.missioncontrol.widget.SessionWidget.setPin(ctx, pin)
-                Toast.makeText(ctx, if (pinned) "Unpinned from the widget" else "Pinned to the session widget", Toast.LENGTH_SHORT).show()
-            }).padding(vertical = 10.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.padding(top = 6.dp).size(10.dp).clip(CircleShape).background(color))
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text((if (pinned) "📌 " else "") + x.optString("title"), color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(chip, color = if (color == Mc.Idle) Mc.Muted else color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
-                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).padding(horizontal = 10.dp, vertical = 4.dp))
-                    }
-                    x.optString("last").takeIf { it.isNotBlank() }?.let { Text(it, color = Mc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    Text(x.optString("cwd").substringAfterLast('\\') + (x.optDouble("updated", 0.0).takeIf { it > 0 }?.let { " · ${sinceText(it)}" } ?: ""),
-                        color = Mc.Idle, fontSize = 12.sp)
-                }
-            }
-            if (i < shown.size - 1) HorizontalDivider(color = Mc.Border)
-        }
-        if (sorted.size > shown.size || all) Text(if (all) "Show fewer" else "Show ${sorted.size - shown.size} more idle sessions",
-            color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.fillMaxWidth().clickable { all = !all }.padding(vertical = 12.dp))
     }
     val cfg = s.optJSONObject("gate_config") ?: JSONObject()
     Text("Auto-approve: " + (if (cfg.optString("auto") == "readonly") "read-only tools" else "nothing") + " · change",
@@ -515,10 +467,10 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
         val contextPct = s?.let { if (it.has("context_pct") && !it.isNull("context_pct")) it.optInt("context_pct", -1) else -1 }
             ?.takeIf { it in 0..100 } ?: desk?.contextPct
         val state = s?.optString("state")?.takeIf { it.isNotBlank() } ?: desk?.state ?: ""
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Accent) }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                Text(title, color = Mc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = if (imeOpen) 1 else 2,
+                Text(title, color = Mc.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                     if (state.isNotBlank()) {
@@ -527,9 +479,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                             modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).padding(horizontal = 10.dp, vertical = 3.dp))
                         Spacer(Modifier.width(8.dp))
                     }
-                    val meta = listOf(model, contextPct?.let { "$it% context" } ?: "",
-                        agent.takeIf { it.isNotBlank() && it != model && it != "claude" } ?: "",
-                        cwdBase.takeIf { it.isNotBlank() && it != title } ?: "")
+                    val meta = listOf(model, contextPct?.let { "$it% context" } ?: "")
                         .filter { it.isNotBlank() }.joinToString(" · ")
                     if (meta.isNotBlank()) Text(meta, color = Mc.Muted, fontSize = 13.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -540,14 +490,14 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
             }
-            if (isDeskChat) TextButton(onClick = { showArtifacts = true },
-                modifier = Modifier.padding(top = 2.dp)) {
-                Text("Artifacts", color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            if (isDeskChat) IconButton(onClick = { showArtifacts = true }, modifier = Modifier.size(40.dp)) {
+                Text("▦", color = Mc.Accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { contentDescription = "Artifacts" })
             }
             Box(Modifier.padding(start = 8.dp)) { autoToggle() }   // AUTO pill (DeskChats.kt); nothing for non-desk sessions
         }
-        HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 8.dp))
-        Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 4.dp))
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }
             val d = data ?: run { if (error == null) Text("Loading…", color = Mc.Muted); null }
             if (d != null) {
@@ -715,39 +665,6 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     Text(it, color = Mc.Bad, fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
-                if (isDeskChat) Row(
-                    Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CheckpointChip(checkpointCount, checkpointPending) { checkpointSheet = false }
-                    UndoTurnChip { checkpointSheet = true }
-                    Spacer(Modifier.weight(1f))
-                    if (working) Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark)
-                            .clickable(enabled = !stopBusy) {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                stopBusy = true   // instant pending state on the chip itself
-                                signedPostEx(ctx, "Stop $title".take(60), "msg|$sid|/stop", "/api/sessions/$sid/message",
-                                    JSONObject().put("text", "/stop"), hasKey,
-                                    onSigned = {}, tier = "0") { err ->
-                                    stopBusy = false
-                                    Toast.makeText(ctx,
-                                        if (err == null) "Stop sent" else if (err == "cancelled") err else "Not sent: $err",
-                                        Toast.LENGTH_LONG).show()
-                                    scope.launch { load(); loadQueue() }
-                                }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (stopBusy) {
-                            CircularProgressIndicator(Modifier.size(13.dp), color = Mc.Bad, strokeWidth = 2.dp)
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(if (stopBusy) "Stopping…" else "■ Stop", color = Mc.Bad, fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                    }
-                }
                 // Send, or queue while the chat works. The queue route is used when it answered
                 // (the panel then shows the confirmed list); otherwise the signed message route,
                 // which the daemon also queues for phone sends while working.
@@ -824,8 +741,25 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         scope.launch { load(); loadQueue() }
                     }
                 }
-                Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (isDeskChat) {
+                        var menu by remember { mutableStateOf(false) }
+                        Box(Modifier.padding(bottom = 3.dp)) {
+                            IconButton(onClick = { menu = true }, modifier = Modifier.size(44.dp).clip(CircleShape).background(Mc.ButtonDark)) {
+                                Text("⋮", color = Mc.Text, fontSize = 20.sp,
+                                    modifier = Modifier.semantics { contentDescription = "Chat actions" })
+                            }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Mc.Card) {
+                                DropdownMenuItem(text = { Text("Checkpoints" + (checkpointCount?.let { " · $it" } ?: "") + if (checkpointPending) " …" else "", color = Mc.Text) },
+                                    onClick = { menu = false; checkpointSheet = false })
+                                DropdownMenuItem(text = { Text("Undo last turn", color = Mc.Text) },
+                                    onClick = { menu = false; checkpointSheet = true })
+                                DropdownMenuItem(text = { Text("Artifacts", color = Mc.Text) },
+                                    onClick = { menu = false; showArtifacts = true })
+                            }
+                        }
+                    }
                     OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Message…", maxLines = 1) },
                         maxLines = if (imeOpen) 3 else 5, shape = RoundedCornerShape(24.dp),
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
@@ -849,14 +783,14 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                                 }
                             }
                             .semantics { role = Role.Button; contentDescription = "Stop the current turn" }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (stopBusy) {
                             CircularProgressIndicator(Modifier.size(13.dp), color = Mc.Bad, strokeWidth = 2.dp)
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(if (stopBusy) "Stopping…" else "■ Stop", color = Mc.Bad, fontSize = 13.sp,
+                        Text(if (stopBusy) "…" else "■", color = Mc.Bad, fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                     IconButton(onClick = {
@@ -1197,17 +1131,23 @@ private fun CollapsedRow(r: JSONObject, nowMs: Long, rowKey: String) {
     val summary: String
     val status: String
     if (role == "thinking") {
-        name = "Thinking"; summary = ""
+        name = "◐ Thinking"; summary = ""
         status = when {
-            running -> "thinking" + (elapsed?.let { " $it" } ?: "…")
+            running -> elapsed ?: "…"
             elapsed != null -> elapsed
             else -> ""
         }
+    } else if (role == "permission") {
+        val tool = r.optString("tool").takeIf { it.isNotBlank() }
+        name = "✓ Permission" + (tool?.let { " · ${toolShort(it)}" } ?: ""); summary = ""
+        status = r.optString("status").ifBlank { if (r.optBoolean("error")) "denied" else "" }
     } else {
         val tool = r.optString("tool").takeIf { it.isNotBlank() }
         val rawName = tool ?: text.substringBefore(':').trim().ifBlank { "tool" }
-        summary = text.removePrefix(rawName).removePrefix(":").trim()
-        name = rawName.take(48)
+        // Never show raw JSON / cwd / sha on the collapsed line; detail has it.
+        val rawSummary = text.removePrefix(rawName).removePrefix(":").trim()
+        summary = if (rawSummary.startsWith("{") || rawSummary.contains("sha256") || rawSummary.length > 60) "" else rawSummary
+        name = "⚙ " + toolShort(rawName).take(40)
         val exit = if (r.has("exit") && !r.isNull("exit")) r.optInt("exit", Int.MIN_VALUE) else Int.MIN_VALUE
         status = when {
             running -> "running" + (elapsed?.let { " $it" } ?: "")
@@ -1220,7 +1160,7 @@ private fun CollapsedRow(r: JSONObject, nowMs: Long, rowKey: String) {
     }
     val failed = r.optBoolean("error") && !running
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { open = !open }
-        .padding(horizontal = 4.dp, vertical = 5.dp)) {
+        .padding(horizontal = 4.dp, vertical = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (open) "▾" else "▸", color = Mc.Idle, fontSize = 13.sp, modifier = Modifier.width(16.dp))
             Text(name, color = if (failed) Mc.Bad else Mc.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
@@ -1258,7 +1198,7 @@ private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String) {
             Text(t, color = Mc.Text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.align(Alignment.CenterEnd)
                 .clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(Mc.Chip).padding(horizontal = 12.dp, vertical = 9.dp))
         }
-        "thinking", "tool" -> CollapsedRow(r, nowMs, rowKey)
+        "thinking", "tool", "permission" -> CollapsedRow(r, nowMs, rowKey)
         "claude" -> {
             // Flat AI text: full width, no bubble, no border (Variant A).
             var open by rememberSaveable(rowKey) { mutableStateOf(false) }
@@ -1275,7 +1215,8 @@ private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String) {
         else -> {
             val footer = turnFooter(r)
             if (t.isNotBlank()) Text(t, color = if (r.optBoolean("error")) Mc.Bad else Mc.Idle, fontSize = 12.5.sp,
-                lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp))
             if (footer != null) Text(footer, color = Mc.Idle, fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 4.dp))
         }
@@ -1399,8 +1340,9 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
             }
             return@McCard
         }
-        Label(if (kind == "plan") "Plan · approve to start" else "Wants to run · $tool", Mc.Warn)
+        Label(if (kind == "plan") "Plan · approve to start" else "Wants to run · ${toolShort(tool)}", Mc.Warn)
         val planDoc = if (kind == "plan") g.optString("doc") else ""
+        GateDetail(g, tool, inp) {
         when {
             kind == "plan" && inp.optString("plan").isBlank() -> Text(
                 if (planDoc.isNotBlank()) "Claude's plan is ready. Open it to read it, comment on lines and approve or reject it."
@@ -1419,9 +1361,10 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
             else -> CodeBox(inp.toString(2))
         }
         Text("Folder: ${g.optString("cwd")}" + (g.optString("agent").takeIf { it.isNotBlank() }?.let { " · subagent $it" } ?: ""),
-            color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-        if (g.optBoolean("truncated")) Text("Too long to show fully here: check it at the PC before allowing.", color = Mc.Warn, fontSize = 13.sp)
+            color = Mc.Muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 6.dp))
         if (kind != "plan") GateShot(g)
+        }
+        if (g.optBoolean("truncated")) Text("Too long to show fully here: check it at the PC before allowing.", color = Mc.Warn, fontSize = 13.sp)
         Spacer(Modifier.height(10.dp))
         var note by rememberSaveable(g.optString("id")) { mutableStateOf<String?>(null) }
         var askComments by rememberSaveable(g.optString("id")) { mutableStateOf(false) }
@@ -1460,10 +1403,6 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
             secondaryLabel = if (kind != "plan") "Deny and tell Claude why…" else null,
             onSecondary = { note = "" },
         )
-        if (kind != "plan" && kind != "question" && kind != "appcard" && g.optBoolean("can_always") && decided == null) {
-            Text("${toolShort(tool)} in ${g.optString("cwd")}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-        }
         note?.let { n ->
             AlertDialog(onDismissRequest = { note = null }, containerColor = Mc.Card, title = { Text(if (kind == "plan") "Reject the plan" else "Deny with a note") },
                 text = { OutlinedTextField(value = n, onValueChange = { note = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },

@@ -79,6 +79,14 @@ object Store {
     }
     fun setLastPushAt(c: Context, t: Long) = sp(c).edit().putLong("last_push", t).apply()
 
+    /** Last mc-desk chat list (JSON), so Chats shows cards instantly on cold start/back. */
+    fun deskChats(c: Context): String = sp(c).getString("desk_chats", "") ?: ""
+    fun setDeskChats(c: Context, raw: String) {
+        val e = sp(c).edit()
+        if (raw.isEmpty()) e.remove("desk_chats") else e.putString("desk_chats", raw)
+        e.apply()
+    }
+
     // ------------------------------------------------------------ KeyStore AES-GCM
 
     private fun key(): SecretKey {

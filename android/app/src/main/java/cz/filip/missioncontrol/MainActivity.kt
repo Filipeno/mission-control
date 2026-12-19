@@ -188,7 +188,7 @@ private fun App(onLoggedIn: () -> Unit) {
     // here and restored when the tab comes back.
     val tabHolder = rememberSaveableStateHolder()
     var userChose by rememberSaveable { mutableStateOf(MainActivity.wantTab.intValue >= 0) }
-    val logout = { Store.setToken(ctx, null); EventService.stop(ctx); loggedIn = false; recordClass = false }
+    val logout = { Store.setToken(ctx, null); Store.setDeskChats(ctx, ""); cz.filip.missioncontrol.ui.DeskChatsCache.chats = null; EventService.stop(ctx); loggedIn = false; recordClass = false }
     val openSettings = { selected = Tabs.MORE; moreSeg = MORE_SETTINGS; recordClass = false }
 
     BackHandler(enabled = recordClass) { recordClass = false }

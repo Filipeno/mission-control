@@ -122,6 +122,9 @@ class WatchRowPassthrough(unittest.TestCase):
                          (11.5, 41000, False, "exit 0", 0))
         running = sh._clean_row({"role": "tool", "text": "run_command", "at": 12, "running": True, "started_at": 12})
         self.assertIs(running["running"], True)
+        perm = sh._clean_row({"role": "permission", "tool": "run_command", "text": "Permission",
+                              "detail": '{"command":"ls"}', "status": "allowed", "at": 13})
+        self.assertEqual((perm["role"], perm["tool"], perm["status"]), ("permission", "run_command", "allowed"))
 
     def test_old_row_shape_and_junk_dropped(self):
         old = sh._clean_row({"role": "claude", "text": "hi", "at": 5})

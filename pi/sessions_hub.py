@@ -599,7 +599,7 @@ def _clean_prop(p: dict) -> dict:
             "at": float(p.get("at") or 0)}
 
 
-ROW_ROLES = ("user", "claude", "tool", "thinking", "note")
+ROW_ROLES = ("user", "claude", "tool", "thinking", "note", "permission")
 
 
 def _clean_row(r: dict) -> dict:
@@ -609,7 +609,7 @@ def _clean_row(r: dict) -> dict:
     text caps at 2000, other text at 4000. Turn-footer numbers (context_pct / gen_tok_s) pass
     when a row carries them. Every new field is optional: an old daemon/Pi row cleans to exactly
     the old shape, and a wrong-typed value is dropped, never coerced."""
-    role = _s(r.get("role"), 8)
+    role = _s(r.get("role"), 12)
     if role not in ROW_ROLES:
         role = "note"
     at = _num(r.get("at"), 0, 253402300799)

@@ -35,6 +35,7 @@ import androidx.fragment.app.FragmentActivity
 import cz.filip.missioncontrol.data.Desk
 import cz.filip.missioncontrol.data.DeskChatSummary
 import cz.filip.missioncontrol.data.DeskResult
+import cz.filip.missioncontrol.data.Store
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -46,17 +47,20 @@ import kotlinx.coroutines.launch
  * is open. Hidden entirely when the Pi has no mc-desk relay configured (the New chat sheet
  * explains that case).
  */
+/** Last fetched chat list, kept across chat open/back so returning never flashes a loading/old list. */
+object DeskChatsCache { var chats: List<DeskChatSummary>? = null; var hidden: Boolean = false }
+
 @Composable
 fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit) {
     val ctx = LocalContext.current
-    var chats by remember { mutableStateOf<List<DeskChatSummary>?>(null) }
-    var hidden by remember { mutableStateOf(false) }
+    var chats by remember { mutableStateOf(DeskChatsCache.chats ?: decodeDeskChats(Store.deskChats(ctx)).also { DeskChatsCache.chats = it }) }
+    var hidden by remember { mutableStateOf(DeskChatsCache.hidden) }
     var error by remember { mutableStateOf<String?>(null) }
 
     suspend fun refresh() {
         when (val r = Desk.fetchChats(ctx)) {
-            is DeskResult.Ok -> { chats = r.value; hidden = false; error = null }
-            is DeskResult.NotConfigured -> hidden = true
+            is DeskResult.Ok -> { chats = r.value; DeskChatsCache.chats = r.value; DeskChatsCache.hidden = false; Store.setDeskChats(ctx, encodeDeskChats(r.value)); hidden = false; error = null }
+            is DeskResult.NotConfigured -> { hidden = true; DeskChatsCache.hidden = true; DeskChatsCache.chats = null; Store.setDeskChats(ctx, "") }
             is DeskResult.Unauthorized -> error = "The login has expired. Log in again in Settings."
             is DeskResult.Offline -> if (chats != null) error = r.message
             is DeskResult.Cancelled -> error = r.reason
@@ -76,7 +80,13 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit) {
     error?.let { Text(it, color = Mc.Bad, fontSize = 13.sp) }
     val rows = chats
     when {
-        rows == null -> if (error == null) Text("Loading mc-desk chats…", color = Mc.Muted, fontSize = 14.sp)
+        rows == null -> if (error == null) repeat(4) {
+            // Skeleton in the new card design while the first fetch runs.
+            McCard { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.fillMaxWidth(0.55f).heightIn(min = 14.dp).clip(RoundedCornerShape(7.dp)).background(Mc.ButtonDark))
+                Spacer(Modifier.fillMaxWidth(0.35f).heightIn(min = 11.dp).clip(RoundedCornerShape(6.dp)).background(Mc.ButtonDark))
+            } }
+        }
         rows.isEmpty() -> Text("No mc-desk chats yet. Start one with New chat.", color = Mc.Muted, fontSize = 14.sp)
         else -> rows.forEach { chat ->
             McCard(onClick = { onOpen(chat) }) {
@@ -146,7 +156,7 @@ fun DeskAutoToggle(chatId: String, initial: DeskChatSummary?) {
             try {
                 when (val r = Desk.setChatAuto(act, row.id, auto, "AUTO ${if (auto) "on" else "off"} · $title".take(60))) {
                     is DeskResult.Ok -> {
-                        chat = row.withAuto(r.value.auto)
+                        chat = row.withAuto(r.value.auto); DeskChatsCache.chats = DeskChatsCache.chats?.map { if (it.id == row.id) it.withAuto(r.value.auto) else it }; DeskChatsCache.chats?.let { Store.setDeskChats(ctx, encodeDeskChats(it)) }
                         Toast.makeText(ctx, "AUTO ${if (r.value.auto) "on" else "off"}: $title", Toast.LENGTH_SHORT).show()
                     }
                     is DeskResult.Cancelled -> error = r.reason
@@ -168,12 +178,12 @@ fun DeskAutoToggle(chatId: String, initial: DeskChatSummary?) {
 
     // Compact AUTO pill for the session header (Variant A): one tap toggles; the pill shows the
     // target state at once with a spinner while mc-pi confirms (instant feedback).
-    Column(Modifier.padding(top = 8.dp), horizontalAlignment = Alignment.End) {
+    Column(horizontalAlignment = Alignment.End) {
         Row(
-            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50))
+            Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(50))
                 .background(if (shownAuto) Mc.Accent else Mc.ButtonDark)
                 .clickable(enabled = target == null) { toggle(!shownAuto) }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (target != null) {
@@ -184,12 +194,7 @@ fun DeskAutoToggle(chatId: String, initial: DeskChatSummary?) {
                 Spacer(Modifier.width(6.dp))
             }
             Text(
-                when {
-                    target == true -> "AUTO on…"
-                    target == false -> "AUTO off…"
-                    shownAuto -> "AUTO on"
-                    else -> "AUTO off"
-                },
+                if (target != null) "AUTO…" else "AUTO",
                 color = if (shownAuto) Mc.OnAccent else Mc.Muted, fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
             )
