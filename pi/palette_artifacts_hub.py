@@ -66,7 +66,7 @@ KINDS = ("chat", "engine", "command", "needs", "plan", "graphify", "artifact", "
 NAV_ACTIONS = ("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify",
                "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify",
                "open_brainstorm", "open_devicelab", "open_advisor", "open_extensions",
-               "open_agentbrowser", "open_habits", "open_ideas", "open_stage18")
+               "open_agentbrowser", "open_habits", "open_ideas", "open_stage18", "open_final23")
 RUN_ACTIONS = ("toggle_auto", "load_model", "run_command", "queue_message")
 H_ACTIONS = ("register_key", "key_registration", "gate_config", "set_gate_config",
              "auto_approve_config", "gate-config", "register-key")
@@ -935,6 +935,82 @@ class PaletteArtifactsHub(DeskHub):
         return {"ok": True, "ping": {"task": self._clean(ping.get("task"), 120),
                 "provider": self._clean(ping.get("provider"), 60),
                 "status": self._clean(ping.get("status"), 40) or "unconfigured"}}
+
+
+    # ------------------------------------------------------------ final23
+    # Stage5 parity + Stage6 watchdog + Stage13 proposals +
+    # backups. Sanitised relay: no archive paths, no proposal
+    # detail, no decide/create/restore (main-token only).
+
+    def final23(self) -> dict:
+        _, out = self._call("GET", "/api/final23", None, READ_TIMEOUT)
+        gaps = []
+        for g in (out.get("parity_gaps") or [])[:80] if isinstance(out.get("parity_gaps"), list) else []:
+            if isinstance(g, dict):
+                gaps.append({"engine": self._clean(g.get("engine"), 20),
+                             "feature": self._clean(g.get("feature"), 40),
+                             "state": self._clean(g.get("state"), 20),
+                             "note": self._clean_text(g.get("note"), 200)})
+        watchdog = []
+        for w in (out.get("watchdog") or [])[:30] if isinstance(out.get("watchdog"), list) else []:
+            if isinstance(w, dict):
+                watchdog.append({"service_id": self._clean(w.get("service_id"), 60),
+                                 "state": self._clean(w.get("state"), 20),
+                                 "action": self._clean(w.get("action"), 40),
+                                 "last_at": self._clean(w.get("last_at"), 40)})
+        proposals = []
+        for pr in (out.get("proposals") or [])[:50] if isinstance(out.get("proposals"), list) else []:
+            if isinstance(pr, dict) and _ITEM_ID_RE.match(str(pr.get("id") or "")):
+                proposals.append({"id": pr["id"], "project": self._clean_text(pr.get("project"), 120),
+                                  "kind": self._clean(pr.get("kind"), 40),
+                                  "title": self._clean_text(pr.get("title"), 200),
+                                  "state": self._clean(pr.get("state"), 30),
+                                  "canary": self._clean(pr.get("canary"), 20)})
+        backups = []
+        for b in (out.get("backups") or [])[:30] if isinstance(out.get("backups"), list) else []:
+            if isinstance(b, dict) and _ITEM_ID_RE.match(str(b.get("id") or "")):
+                backups.append({"id": b["id"], "created_at": self._clean(b.get("created_at"), 40),
+                                "files": len(b.get("files") or []) if isinstance(b.get("files"), list) else 0,
+                                "total_bytes": b.get("total_bytes") if isinstance(b.get("total_bytes"), int) else 0,
+                                "verified": b.get("verified") is True,
+                                "restore_test": self._clean(b.get("restore_test"), 60)})
+        stuck = []
+        for s in (out.get("stuck") or [])[:50] if isinstance(out.get("stuck"), list) else []:
+            if isinstance(s, dict):
+                stuck.append({"kind": self._clean(s.get("kind"), 20),
+                              "ref": self._clean_text(s.get("ref"), 200),
+                              "action": self._clean(s.get("action"), 30)})
+        return {"ok": True, "parity_gaps": gaps, "watchdog": watchdog,
+                "proposals": proposals, "backups": backups, "stuck": stuck}
+
+    def final23_probe(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - set()):
+            raise NeedsError(400, "bad_args", "probe takes no args")
+        _, out = self._call("POST", "/api/final23/probe", {}, RUN_TIMEOUT)
+        probe = out.get("probe") if isinstance(out.get("probe"), dict) else {}
+        return {"ok": True, "gemini_route": self._clean(probe.get("gemini_route"), 30) or "unavailable",
+                "route_note": self._clean_text(probe.get("route_note"), 300),
+                "verified_live": False}
+
+    def final23_proposal_add(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"project", "kind", "title", "detail"}):
+            raise NeedsError(400, "bad_args", "proposal add takes project/kind/title/detail only")
+        body = {k: d[k][:2000] for k in ("project", "kind", "title", "detail")
+                if isinstance(d.get(k), str) and d[k]}
+        if not body.get("project") or not body.get("kind") or not body.get("title"):
+            raise NeedsError(400, "bad_args", "proposal needs project/kind/title")
+        _, out = self._call("POST", "/api/final23/proposal/add", body, RUN_TIMEOUT)
+        pr = out.get("proposal") if isinstance(out.get("proposal"), dict) else {}
+        return {"ok": True, "id": self._clean(pr.get("id"), 60),
+                "state": self._clean(pr.get("state"), 30)}
+
+    def final23_backup_verify(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"id"}) \
+                or not _ITEM_ID_RE.match(str(d.get("id") or "")) or ".." in str(d.get("id")):
+            raise NeedsError(400, "bad_args", "backup verify takes id only")
+        _, out = self._call("POST", "/api/final23/backup/verify", {"id": d["id"]}, RUN_TIMEOUT)
+        b = out.get("backup") if isinstance(out.get("backup"), dict) else {}
+        return {"ok": True, "id": d["id"], "verified": b.get("verified") is True}
 
     # ------------------------------------------------------------ artifacts
 

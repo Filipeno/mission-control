@@ -636,7 +636,7 @@ def make_app(state: AppState):
     def health():
         caps = (["needs", "plan"] if state.needs.configured else []) + \
             (["notes"] if state.notes.configured else []) + \
-            (["palette", "artifacts", "extras", "brainstorm", "devicelab", "advisor", "extensions", "agentbrowser", "habits", "ideas", "stage18"] if state.palette.configured else [])
+            (["palette", "artifacts", "extras", "brainstorm", "devicelab", "advisor", "extensions", "agentbrowser", "habits", "ideas", "stage18", "final23"] if state.palette.configured else [])
         return {"ok": True, "service": "mc-pi", "caps": caps}
 
     @app.post("/api/login")
@@ -1501,6 +1501,22 @@ def make_app(state: AppState):
     @app.post("/api/stage18/test-ping")
     def stage18_ping(req: Request, d: dict = Body(default={})):
         return palette_call(req, lambda: state.palette.stage18_test_ping(d))
+
+    @app.get("/api/final23")
+    def final23_list(req: Request):
+        return palette_call(req, lambda: state.palette.final23())
+
+    @app.post("/api/final23/probe")
+    def final23_probe(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.final23_probe(d))
+
+    @app.post("/api/final23/proposal/add")
+    def final23_proposal_add(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.final23_proposal_add(d))
+
+    @app.post("/api/final23/backup/verify")
+    def final23_backup_verify(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.final23_backup_verify(d))
 
     # Routines relay (desk_hub.py): reads app-bearer only, every mutation tier 0 (never H).
     # templates/from-template come before {rid} so they are not read as routine ids.

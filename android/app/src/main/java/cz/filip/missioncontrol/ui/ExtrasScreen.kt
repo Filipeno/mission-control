@@ -44,6 +44,8 @@ import cz.filip.missioncontrol.data.Stage1617
 import cz.filip.missioncontrol.data.IdeasData
 import cz.filip.missioncontrol.data.Stage18Data
 import cz.filip.missioncontrol.data.Stage12184
+import cz.filip.missioncontrol.data.Final23
+import cz.filip.missioncontrol.data.Final23Data
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -79,6 +81,8 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     var ideas by remember { mutableStateOf<IdeasData?>(null) }
     var stage18 by remember { mutableStateOf<Stage18Data?>(null) }
     var ideaUrl by remember { mutableStateOf("") }
+    var final23 by remember { mutableStateOf<Final23Data?>(null) }
+    var proposalTitle by remember { mutableStateOf("") }
 
     fun load() {
         scope.launch {
@@ -133,7 +137,16 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
-    LaunchedEffect(Unit) { load(); load89(); load1115(); load1617(); load12184() }
+    fun loadFinal23() {
+        scope.launch {
+            try {
+                final23 = withContext(Dispatchers.IO) { Final23.load(ctx) }
+            } catch (e: Exception) {
+                notice = "Final23 unavailable: ${e.message ?: "error"}"
+            }
+        }
+    }
+    LaunchedEffect(Unit) { load(); load89(); load1115(); load1617(); load12184(); loadFinal23() }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -745,6 +758,81 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             s18.checks.forEach { check ->
                 Text("${check.status} · ${check.name} · ${check.detail}",
                     color = Mc.Muted, fontSize = 12.sp)
+            }
+        }
+
+
+        Text("PARITY, WATCHDOG, CARETAKER, BACKUPS (FINAL23)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        val f23 = final23
+        if (f23 == null) Text("Loading parity/watchdog…", color = Mc.Muted, fontSize = 13.sp)
+        if (f23 != null) {
+            Text("${f23.gaps.size} parity gaps · ${f23.stuckCount} stuck · unknown stays unknown",
+                color = Mc.Muted, fontSize = 12.sp)
+            Button(enabled = busy.isEmpty(), modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp), onClick = {
+                    busy = "f23-probe"
+                    scope.launch {
+                        try {
+                            val route = withContext(Dispatchers.IO) { Final23.probe(ctx) }
+                            notice = "Gemini route: $route (probe, not live proof)"
+                        } catch (e: Exception) {
+                            notice = "Probe failed: ${e.message ?: "error"}"
+                        }
+                        busy = ""
+                    }
+                }) { Text(if (busy == "f23-probe") "Probing…" else "Probe engines") }
+            f23.gaps.take(20).forEach { g ->
+                Text("${g.engine} ${g.feature}: ${g.state} — ${g.note}",
+                    color = Mc.Text, fontSize = 12.sp)
+            }
+            f23.watchdog.forEach { w ->
+                Text("${w.serviceId}: ${w.state} · ${w.action}" +
+                    if (w.lastAt.isBlank()) " · never reported" else " · ${w.lastAt}",
+                    color = Mc.Muted, fontSize = 12.sp)
+            }
+            OutlinedTextField(value = proposalTitle, onValueChange = { proposalTitle = it },
+                label = { Text("Caretaker proposal (mc-desk)") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Button(enabled = busy.isEmpty() && proposalTitle.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                onClick = {
+                    busy = "f23-proposal"; val title = proposalTitle.trim()
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { Final23.proposalAdd(ctx, "mc-desk", title) }
+                            notice = "Proposal recorded (never auto-applies)."
+                            proposalTitle = ""; loadFinal23()
+                        } catch (e: Exception) {
+                            notice = "Proposal failed: ${e.message ?: "error"}"
+                        }
+                        busy = ""
+                    }
+                }) { Text(if (busy == "f23-proposal") "Recording…" else "Record proposal") }
+            f23.proposals.forEach { pr ->
+                Text("${pr.title} · ${pr.project}/${pr.kind} · ${pr.state} · canary ${pr.canary}",
+                    color = Mc.Text, fontSize = 12.sp)
+            }
+            if (f23.backups.isEmpty())
+                Text("No backups yet — restore unproven.", color = Mc.Muted, fontSize = 12.sp)
+            f23.backups.forEach { b ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${b.id} · ${b.files} files · ${if (b.verified) "verified" else "NOT verified"}" +
+                        " · restore ${b.restoreTest.ifBlank { "not tested" }}",
+                        color = Mc.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    TextButton(enabled = busy.isEmpty(), onClick = {
+                        busy = "f23-verify:${b.id}"
+                        scope.launch {
+                            try {
+                                val ok = withContext(Dispatchers.IO) { Final23.backupVerify(ctx, b.id) }
+                                notice = if (ok) "Backup verified." else "Backup NOT verified."
+                                loadFinal23()
+                            } catch (e: Exception) {
+                                notice = "Verify failed: ${e.message ?: "error"}"
+                            }
+                            busy = ""
+                        }
+                    }) { Text(if (busy == "f23-verify:${b.id}") "…" else "Verify") }
+                }
             }
         }
 

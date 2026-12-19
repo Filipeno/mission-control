@@ -213,7 +213,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
             }
             "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify", "open_brainstorm", "open_devicelab",
             "open_advisor", "open_extensions", "open_agentbrowser", "open_habits",
-            "open_ideas", "open_stage18" -> {
+            "open_ideas", "open_stage18", "open_final23" -> {
                 rememberRecent(ctx, item.id)
                 nav.onOpenExtras(); onClose()
             }
