@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 object DeskChatsCache { var chats: List<DeskChatSummary>? = null; var hidden: Boolean = false }
 
 @Composable
-fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit) {
+fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
     val ctx = LocalContext.current
     var chats by remember { mutableStateOf(DeskChatsCache.chats ?: decodeDeskChats(Store.deskChats(ctx)).also { DeskChatsCache.chats = it }) }
     var hidden by remember { mutableStateOf(DeskChatsCache.hidden) }
@@ -76,7 +76,14 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit) {
     }
 
     if (hidden) return
-    Label("mc-desk chats")
+    val all = chats.orEmpty()
+    StatStrip(listOf(
+        workingCount(all.map { it.state }).toString() to "working",
+        needsBadge().toString() to "needs",
+        all.size.toString() to "sessions",
+        (weekPct?.let { "$it%" } ?: "—") to "week",
+    ))
+    Label("Recent · last used first")
     error?.let { Text(it, color = Mc.Bad, fontSize = 13.sp) }
     val rows = chats
     when {
@@ -91,24 +98,35 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit) {
         else -> rows.forEach { chat ->
             McCard(onClick = { onOpen(chat) }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(chat.title.ifBlank { chat.engine.ifBlank { chat.id } }, color = Mc.Text, fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val sub = listOf(chat.engine, chat.model, chat.state,
-                            chat.queueCount?.takeIf { it > 0 }?.let { "queued $it" } ?: "", chat.folder)
-                            .filter { it.isNotBlank() }.joinToString(" · ")
-                        if (sub.isNotBlank()) Text(sub, color = Mc.Muted, fontSize = 12.sp,
+                    val dotColor = when (chat.state.lowercase()) {
+                        "working", "running", "busy" -> Mc.Good
+                        "waiting", "needs", "queued" -> Mc.Warn
+                        "error", "failed" -> Mc.Bad
+                        else -> Mc.Muted
+                    }
+                    Spacer(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dotColor))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(chat.title.ifBlank { chat.engine.ifBlank { chat.id } }, color = Mc.Text, fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val sub = listOf(chat.model.ifBlank { chat.engine }, chat.state,
+                            NeedsLogic.relTime(chat.lastActivity),
+                            chat.queueCount?.takeIf { it > 0 }?.let { "queued $it" } ?: "")
+                            .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                        if (sub.isNotBlank()) Text(sub, color = Mc.Muted, fontSize = 11.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (chat.auto) {
                         Spacer(Modifier.width(8.dp))
-                        Text("AUTO", color = Mc.OnAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, softWrap = false,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Mc.Accent)
+                        val working = chat.state.lowercase() in setOf("working", "running", "busy")
+                        Text("AUTO", color = if (working) Mc.OnAccent else Mc.Accent, fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                            modifier = Modifier.clip(RoundedCornerShape(5.dp))
+                                .background(if (working) Mc.Accent else Mc.AccentBg)
                                 .padding(horizontal = 8.dp, vertical = 4.dp))
                     }
                     Spacer(Modifier.width(6.dp))
-                    Text("›", color = Mc.Muted, fontSize = 20.sp, maxLines = 1, softWrap = false)
+                    Text("›", color = Mc.Muted, fontSize = 18.sp, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -180,7 +198,7 @@ fun DeskAutoToggle(chatId: String, initial: DeskChatSummary?) {
     // target state at once with a spinner while mc-pi confirms (instant feedback).
     Column(horizontalAlignment = Alignment.End) {
         Row(
-            Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(50))
+            Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(5.dp))
                 .background(if (shownAuto) Mc.Accent else Mc.ButtonDark)
                 .clickable(enabled = target == null) { toggle(!shownAuto) }
                 .padding(horizontal = 10.dp, vertical = 4.dp),

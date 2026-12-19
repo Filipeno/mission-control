@@ -82,4 +82,15 @@ class DesignS0LogicTest {
         assertNull(decodeDeskSummary(encodeDeskSummary(null)))
         assertNull(decodeDeskSummary("not json"))
     }
+
+    @Test fun cockpitWeekPctAndWorking() {
+        val usage = org.json.JSONObject("""{"claude":{"windows":[
+            {"seconds":18000,"used_pct":10},
+            {"seconds":604800,"used_pct":99.6,"name":"opus"},
+            {"seconds":604800,"used_pct":42.4,"name":"all"}]}}""")
+        assertEquals(42, weekPct(usage))
+        assertNull(weekPct(null))
+        assertNull(weekPct(org.json.JSONObject("{}")))
+        assertEquals(2, workingCount(listOf("working", "idle", "Busy", "sleeping")))
+    }
 }

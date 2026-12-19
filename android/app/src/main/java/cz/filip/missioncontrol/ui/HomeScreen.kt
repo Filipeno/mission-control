@@ -155,8 +155,8 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         modifier = modifier.fillMaxSize(),
     ) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f)) { Header(if (section == HomeSection.Overview) "Overview" else "Devices") }
@@ -235,7 +235,7 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
     McCard {
         Label("Gaming PC")
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (pending == "wake" && !online) "Waking…" else if (pending == "sleep" && online) "Sleeping…" else if (online) "Awake" else "Asleep", color = Mc.Text, fontSize = 40.sp, fontWeight = FontWeight.Bold,
+            Text(if (pending == "wake" && !online) "Waking…" else if (pending == "sleep" && online) "Sleeping…" else if (online) "Awake" else "Asleep", color = Mc.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f))
             Box(Modifier.size(14.dp).clip(CircleShape).background(if (online) Mc.Good else Mc.Idle))
         }
@@ -249,7 +249,7 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
                 onClick = onWake, enabled = !busy && !online,
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                     disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
-                shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp),
             ) {
                 Icon(PowerIcon, contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
@@ -259,7 +259,7 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
                 onClick = onSleep, enabled = !busy && online && pc.optBoolean("helper"),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
-                shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 52.dp),
+                shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 44.dp),
             ) { Text("Sleep", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
         }
         if (online && !pc.optBoolean("helper")) {
@@ -274,7 +274,7 @@ private fun Tile(label: String, value: String, sub: String, modifier: Modifier, 
                  onClick: (() -> Unit)? = null) {
     McCard(modifier = modifier, onClick = onClick) {
         Label(label)
-        Text(value, color = valueColor, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+        Text(value, color = valueColor, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
         Text(sub, color = Mc.Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

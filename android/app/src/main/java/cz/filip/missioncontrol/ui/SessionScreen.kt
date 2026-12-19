@@ -476,7 +476,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     if (state.isNotBlank()) {
                         val (chip, color) = stateChip(state)
                         Text(chip, color = if (color == Mc.Idle) Mc.Muted else color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
-                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).padding(horizontal = 10.dp, vertical = 3.dp))
+                            modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg).padding(horizontal = 8.dp, vertical = 3.dp))
                         Spacer(Modifier.width(8.dp))
                     }
                     val meta = listOf(model, contextPct?.let { "$it% context" } ?: "")
@@ -497,7 +497,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             Box(Modifier.padding(start = 8.dp)) { autoToggle() }   // AUTO pill (DeskChats.kt); nothing for non-desk sessions
         }
         HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 4.dp))
-        Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.weight(1f).widthIn(max = 860.dp).align(Alignment.CenterHorizontally).verticalScroll(scroll).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }
             val d = data ?: run { if (error == null) Text("Loading…", color = Mc.Muted); null }
             if (d != null) {
@@ -746,7 +746,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     if (isDeskChat) {
                         var menu by remember { mutableStateOf(false) }
                         Box(Modifier.padding(bottom = 3.dp)) {
-                            IconButton(onClick = { menu = true }, modifier = Modifier.size(44.dp).clip(CircleShape).background(Mc.ButtonDark)) {
+                            IconButton(onClick = { menu = true }, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)) {
                                 Text("⋮", color = Mc.Text, fontSize = 20.sp,
                                     modifier = Modifier.semantics { contentDescription = "Chat actions" })
                             }
@@ -761,13 +761,13 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         }
                     }
                     OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Message…", maxLines = 1) },
-                        maxLines = if (imeOpen) 3 else 5, shape = RoundedCornerShape(24.dp),
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
+                        maxLines = if (imeOpen) 3 else 5, shape = RoundedCornerShape(12.dp),
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.sp),
                         modifier = Modifier.weight(1f))
                     // Stop merged into the composer row (D02): no separate row eating transcript
                     // height. Sends "/stop" through the message route; the daemon interrupts.
                     if (working && isDeskChat) Row(
-                        Modifier.padding(bottom = 3.dp).heightIn(min = 50.dp).clip(RoundedCornerShape(25.dp))
+                        Modifier.padding(bottom = 3.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
                             .background(Mc.ButtonDark)
                             .clickable(enabled = !stopBusy) {
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
@@ -798,7 +798,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         runCatching { speech.launch(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)) }
                             .onFailure { Toast.makeText(ctx, "No speech recognition on this phone", Toast.LENGTH_LONG).show() }
-                    }, modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(CircleShape).background(Mc.ButtonDark)) {
+                    }, modifier = Modifier.padding(bottom = 3.dp).size(44.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)) {
                         Icon(MicIconS, contentDescription = "Speak", tint = Mc.Text)
                     }
                     if (working && isDeskChat) {
@@ -806,7 +806,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         // a Queueing… label while the queue add is in flight.
                         val queueEnabled = !sendBusy && !queueAddBusy && text.isNotBlank()
                         Row(
-                            Modifier.padding(bottom = 3.dp).heightIn(min = 50.dp).clip(RoundedCornerShape(25.dp))
+                            Modifier.padding(bottom = 3.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
                                 .background(if (queueEnabled || queueAddBusy) Mc.Accent else Mc.ButtonDark)
                                 .clickable(enabled = queueEnabled) { sendComposer() }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -827,10 +827,10 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         }
                     } else {
                         IconButton(enabled = !sendBusy && text.isNotBlank(), onClick = { sendComposer() },
-                            modifier = Modifier.padding(bottom = 3.dp).size(50.dp).clip(CircleShape)
-                                .background(if (!sendBusy && text.isNotBlank()) Mc.Accent else Mc.ButtonDark)) {
+                            modifier = Modifier.padding(bottom = 3.dp).size(44.dp).clip(RoundedCornerShape(10.dp))
+                                .background(if (!sendBusy && text.isNotBlank()) Mc.Text else Mc.ButtonDark)) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
-                                tint = if (!sendBusy && text.isNotBlank()) Mc.OnAccent else Mc.Muted)
+                                tint = if (!sendBusy && text.isNotBlank()) Mc.Bg else Mc.Muted)
                         }
                     }
                 }
@@ -1159,11 +1159,12 @@ private fun CollapsedRow(r: JSONObject, nowMs: Long, rowKey: String) {
         }
     }
     val failed = r.optBoolean("error") && !running
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { open = !open }
-        .padding(horizontal = 4.dp, vertical = 2.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Mc.Card)
+        .border(1.dp, Mc.Border, RoundedCornerShape(10.dp)).clickable { open = !open }
+        .padding(horizontal = 10.dp, vertical = 7.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (open) "▾" else "▸", color = Mc.Idle, fontSize = 13.sp, modifier = Modifier.width(16.dp))
-            Text(name, color = if (failed) Mc.Bad else Mc.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            Text(name, color = if (failed) Mc.Bad else Mc.Text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, softWrap = false)
             if (summary.isNotBlank() && !open) Text(" $summary", color = Mc.Idle, fontSize = 13.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -1195,8 +1196,8 @@ private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String) {
     val t = r.optString("text")
     when (role) {
         "user" -> Box(Modifier.fillMaxWidth().padding(start = 48.dp)) {
-            Text(t, color = Mc.Text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.align(Alignment.CenterEnd)
-                .clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(Mc.Chip).padding(horizontal = 12.dp, vertical = 9.dp))
+            Text(t, color = Mc.Text, fontSize = 13.5.sp, lineHeight = 20.sp, modifier = Modifier.align(Alignment.CenterEnd)
+                .clip(RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)).background(Mc.Chip).padding(horizontal = 14.dp, vertical = 11.dp))
         }
         "thinking", "tool", "permission" -> CollapsedRow(r, nowMs, rowKey)
         "claude" -> {
@@ -1205,7 +1206,7 @@ private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String) {
             val long = t.length > 1200
             Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                 Text(md(if (open || !long) t else t.take(1200).substringBeforeLast(' ') + " …"),
-                    color = Mc.Text, fontSize = 15.sp, lineHeight = 22.sp)
+                    color = Mc.Text, fontSize = 13.5.sp, lineHeight = 20.sp)
                 if (long) Text(if (open) "Show less" else "Show more", color = Mc.Accent, fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { open = !open }.padding(vertical = 4.dp, horizontal = 2.dp))

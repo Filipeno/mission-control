@@ -120,3 +120,23 @@ fun decodeDeskChats(raw: String): List<DeskChatSummary>? {
         (0 until a.length()).mapNotNull { decodeDeskSummary(a.optJSONObject(it)?.toString() ?: "") }
     }.getOrNull()?.takeIf { it.isNotEmpty() }
 }
+
+/** B Cockpit stats: Claude week % from /api/claude usage windows; null = unknown (show —, never invent). */
+fun weekPct(usage: JSONObject?): Int? {
+    val wins = usage?.optJSONObject("claude")?.optJSONArray("windows") ?: return null
+    var fallback: Int? = null
+    for (i in 0 until wins.length()) {
+        val w = wins.optJSONObject(i) ?: continue
+        if (w.optLong("seconds") != 604800L) continue
+        val pct = (w.opt("used_pct") as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: continue
+        val v = kotlin.math.round(pct).toInt().coerceIn(0, 100)
+        val name = w.optString("name").lowercase()
+        if (name.isBlank() || name == "all" || name == "claude") return v
+        if (fallback == null) fallback = v
+    }
+    return fallback
+}
+
+/** Working desk chats for the stats strip (same state set as the session header chip). */
+fun workingCount(states: List<String>): Int =
+    states.count { it.lowercase() in setOf("working", "running", "busy") }

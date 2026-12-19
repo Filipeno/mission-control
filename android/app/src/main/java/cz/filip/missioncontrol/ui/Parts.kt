@@ -14,6 +14,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,15 +51,15 @@ import java.util.Locale
 
 @Composable
 fun McCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(10.dp)
     val border = BorderStroke(1.dp, Mc.Border)
     if (onClick != null) {
         Surface(onClick = onClick, color = Mc.Card, shape = shape, border = border, modifier = modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), content = content)
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), content = content)
         }
     } else {
         Surface(color = Mc.Card, shape = shape, border = border, modifier = modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), content = content)
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), content = content)
         }
     }
 }
@@ -84,7 +90,7 @@ fun SkeletonCards(count: Int = 3) {
     LaunchedEffect(Unit) { delay(1000); show = true }
     if (!show) return
     val a by rememberInfiniteTransition(label = "sk").animateFloat(0.4f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "sk")
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.alpha(a)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.alpha(a)) {
         repeat(count) { i ->
             McCard {
                 for (w in if (i % 2 == 0) listOf(0.4f, 0.7f, 0.5f) else listOf(0.5f, 0.6f)) {
@@ -98,8 +104,8 @@ fun SkeletonCards(count: Int = 3) {
 @Composable
 fun Header(title: String) {
     Column {
-        CapFontScale { Text("MISSION CONTROL", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.12.em, maxLines = 1, softWrap = false) }
-        Text(title, color = Mc.Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CapFontScale { Text("MISSION CONTROL", color = Mc.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.22.em, maxLines = 1, softWrap = false) }
+        Text(title, color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -127,3 +133,50 @@ val PowerIcon: ImageVector = ImageVector.Builder("power", 24.dp, 24.dp, 24f, 24f
     ),
     fill = SolidColor(Color.Black),
 ).build()
+
+/** B Cockpit stats strip: 4 cells, wraps to 2x2 under 360dp so nothing clips at any aspect/DPI. */
+@Composable
+fun StatStrip(cells: List<Pair<String, String>>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val perRow = if (maxWidth < 360.dp) 2 else 4
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            cells.chunked(perRow).forEach { rowCells ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    rowCells.forEach { (value, label) ->
+                        Surface(color = Mc.Card, shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Mc.Border), modifier = Modifier.weight(1f)) {
+                            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Text(value, color = Mc.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(label.uppercase(), color = Mc.Muted, fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    repeat(perRow - rowCells.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Responsive content width by width+aspect: phone tall = full width, fold/tablet/laptop/PC
+ * capped and centred so rows never stretch; half-screen snapped windows behave like phone.
+ */
+@Composable
+fun CockpitColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val cap = when {
+            maxWidth < 600.dp -> maxWidth
+            maxWidth < 1000.dp -> 720.dp
+            maxWidth < 1600.dp -> 1100.dp
+            else -> 1280.dp
+        }
+        Column(
+            Modifier.widthIn(max = cap).fillMaxWidth().align(Alignment.TopCenter),
+            verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
+        )
+    }
+}

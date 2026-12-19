@@ -242,29 +242,25 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
             modifier = Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(
                 rememberSaveable(section, saver = ScrollState.Saver) { ScrollState(0) }
-            ).padding(horizontal = 16.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ).padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val d = data
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.weight(1f)) { Header(when (section) { ClaudeSection.Needs -> "Needs"; ClaudeSection.Chats -> "Chats"; ClaudeSection.Usage -> "Usage" }) }
-                    if (section == ClaudeSection.Chats) {
-                        val working = live?.optJSONArray("sessions").objects().count { it.optString("state") == "working" }
-                        Chip("$working working", Mc.Accent, Mc.NavSelected, Modifier.padding(bottom = 8.dp))
-                    }
                     IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
                     }
                 }
                 if (section == ClaudeSection.Chats) {
                     // Two different starts, labelled as such: a chat on the PC (any engine) vs a Claude Code session.
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { newChatSheet = true }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = Mc.OnAccent)
-                            Text("New chat", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = { newChatSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Mc.Text, contentColor = Mc.Bg)) {
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = Mc.Bg)
+                            Text("New chat", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
-                        OutlinedButton(onClick = { newSheet = true }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
-                            Text("New session", fontSize = 15.sp, maxLines = 1)
+                        OutlinedButton(onClick = { newSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) {
+                            Text("New session", fontSize = 13.5.sp, maxLines = 1)
                         }
                     }
                 }
@@ -272,7 +268,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 if (section == ClaudeSection.Chats) {
                     // Single source, mounted before the /api/claude gate: cached cards
                     // show instantly even while that fetch is pending or failing.
-                    DeskChatsSection(onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id })
+                    DeskChatsSection(onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, weekPct = weekPct(data?.optJSONObject("usage")))
                     return@Column
                 }
                 error?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }

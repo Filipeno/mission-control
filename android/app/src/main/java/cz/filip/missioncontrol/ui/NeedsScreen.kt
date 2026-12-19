@@ -52,7 +52,7 @@ fun NeedsStrip(onOpen: () -> Unit) {
                 Text(if (n == 0) "Nothing is waiting." else "$n waiting: tap to review", color = if (n == 0) Mc.Muted else Mc.Text, fontSize = 15.sp,
                     modifier = Modifier.padding(top = 4.dp))
             }
-            Text("$n", color = if (n > 0) Mc.Warn else Mc.Muted, fontSize = 34.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            Text("$n", color = if (n > 0) Mc.Warn else Mc.Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
         }
     }
 }

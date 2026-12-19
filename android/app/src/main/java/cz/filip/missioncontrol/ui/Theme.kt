@@ -21,8 +21,8 @@ import androidx.core.view.WindowCompat
 import cz.filip.missioncontrol.data.Store
 
 /**
- * Twin monochrome look (same tokens as the mc-desk web app, app.css): ink on paper in light, paper on ink in dark.
- * Colour is only used for state: green good, amber warn, red bad.
+ * B Cockpit look (Filip pick 2026-12-19, same tokens as mc-desk web app.css): blue-grey dense.
+ * Accent blue = working/AUTO/stats; green/amber/red only for state.
  */
 class McPalette(
     val dark: Boolean,
@@ -32,29 +32,29 @@ class McPalette(
     val accent: Color, val onAccent: Color,
     val good: Color, val warn: Color, val bad: Color, val onBad: Color,
     val goodBg: Color, val badBg: Color, val warnBg: Color, val warnBorder: Color,
-    val idle: Color,
+    val idle: Color, val accentBg: Color,
 )
 
 val LightPalette = McPalette(
     dark = false,
-    bg = Color(0xFFF5F5F4), card = Color(0xFFFFFFFF), field2 = Color(0xFFF0F0EE), chip = Color(0xFFE6E6E3),
-    border = Color(0xFFDCDCD8), border2 = Color(0xFFC9C9C4),
-    text = Color(0xFF121212), muted = Color(0xFF5F5F66),
-    accent = Color(0xFF121212), onAccent = Color(0xFFFFFFFF),
-    good = Color(0xFF17744A), warn = Color(0xFF8A5A00), bad = Color(0xFFB3261E), onBad = Color(0xFFFFFFFF),
-    goodBg = Color(0xFFE6E6E3), badBg = Color(0xFFE6E6E3), warnBg = Color(0xFFFDF0CC), warnBorder = Color(0xFFE0B64A),
-    idle = Color(0xFF6E6E76),
+    bg = Color(0xFFEEF1F4), card = Color(0xFFFFFFFF), field2 = Color(0xFFE3E8EE), chip = Color(0xFFE3E8EE),
+    border = Color(0xFFD3DAE2), border2 = Color(0xFFB9C6D4),
+    text = Color(0xFF111827), muted = Color(0xFF5B6B7D),
+    accent = Color(0xFF2563EB), onAccent = Color(0xFFFFFFFF),
+    good = Color(0xFF2E7D4F), warn = Color(0xFFB7791F), bad = Color(0xFFB3402E), onBad = Color(0xFFFFFFFF),
+    goodBg = Color(0xFFE3E8EE), badBg = Color(0xFFE3E8EE), warnBg = Color(0xFFFDF0CC), warnBorder = Color(0xFFE0B64A),
+    idle = Color(0xFF5B6B7D), accentBg = Color(0xFFDBEAFE),
 )
 
 val DarkPalette = McPalette(
     dark = true,
-    bg = Color(0xFF0B0B0C), card = Color(0xFF141416), field2 = Color(0xFF1B1B1E), chip = Color(0xFF252529),
-    border = Color(0xFF2C2C31), border2 = Color(0xFF3A3A40),
-    text = Color(0xFFECECEC), muted = Color(0xFF9B9BA4),
-    accent = Color(0xFFF2F2F2), onAccent = Color(0xFF111111),
-    good = Color(0xFF5FD39A), warn = Color(0xFFF2B441), bad = Color(0xFFFF8A80), onBad = Color(0xFF1A0707),
-    goodBg = Color(0xFF252529), badBg = Color(0xFF252529), warnBg = Color(0xFF2A2211), warnBorder = Color(0xFF7A5A1A),
-    idle = Color(0xFF7D7D86),
+    bg = Color(0xFF0B1017), card = Color(0xFF121A26), field2 = Color(0xFF1A2536), chip = Color(0xFF1A2536),
+    border = Color(0xFF223248), border2 = Color(0xFF2E4258),
+    text = Color(0xFFE6EEF8), muted = Color(0xFF8BA3BD),
+    accent = Color(0xFF5EA2FF), onAccent = Color(0xFF0B1017),
+    good = Color(0xFF5CB885), warn = Color(0xFFE0AA4E), bad = Color(0xFFE07A63), onBad = Color(0xFF1A0707),
+    goodBg = Color(0xFF1A2536), badBg = Color(0xFF1A2536), warnBg = Color(0xFF2A2211), warnBorder = Color(0xFF7A5A1A),
+    idle = Color(0xFF8BA3BD), accentBg = Color(0xFF17293F),
 )
 
 val LocalMcPalette = staticCompositionLocalOf { DarkPalette }
@@ -70,6 +70,7 @@ object Mc {
     val Text get() = active.text
     val Muted get() = active.muted
     val Accent get() = active.accent
+    val AccentBg get() = active.accentBg
     val OnAccent get() = active.onAccent
     val Warn get() = active.warn
     val Good get() = active.good
@@ -82,7 +83,7 @@ object Mc {
     val Idle get() = active.idle
     val ButtonDark get() = active.field2
     val Nav get() = active.card
-    val NavSelected get() = active.chip
+    val NavSelected get() = active.card // B cockpit: active nav = text+weight, no pill bg
     val NavIdle get() = active.muted
     val Field get() = active.border2
     /** Selected row / user bubble / skip chip: one step above the card. */
