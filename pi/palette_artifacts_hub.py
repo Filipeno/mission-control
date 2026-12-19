@@ -66,7 +66,7 @@ KINDS = ("chat", "engine", "command", "needs", "plan", "graphify", "artifact", "
 NAV_ACTIONS = ("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify",
                "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify",
                "open_brainstorm", "open_devicelab", "open_advisor", "open_extensions",
-               "open_agentbrowser", "open_habits")
+               "open_agentbrowser", "open_habits", "open_ideas", "open_stage18")
 RUN_ACTIONS = ("toggle_auto", "load_model", "run_command", "queue_message")
 H_ACTIONS = ("register_key", "key_registration", "gate_config", "set_gate_config",
              "auto_approve_config", "gate-config", "register-key")
@@ -809,6 +809,132 @@ class PaletteArtifactsHub(DeskHub):
 
     def habits_use(self, d) -> dict:
         return self._habit_id_action(d, "use")
+
+
+    # Stage12 ideas + Stage18 hardening relay (sanitised whitelist;
+    # git commit/push and routing edits are NOT relayed to phone).
+    def _clean_idea(self, raw):
+        if not isinstance(raw, dict):
+            return None
+        iid = self._clean(raw.get("id"), 128)
+        if not _ITEM_ID_RE.match(iid) or ".." in iid:
+            return None
+        return {"id": iid, "kind": self._clean(raw.get("kind"), 40),
+                "state": self._clean(raw.get("state"), 40),
+                "url": self._clean_text(raw.get("url"), 2048),
+                "title": self._clean_text(raw.get("title"), 300),
+                "description": self._clean_text(raw.get("description"), 1000),
+                "text": self._clean_text(raw.get("text"), 1000),
+                "tool_status": self._clean(raw.get("tool_status"), 40),
+                "tool_reason": self._clean_text(raw.get("tool_reason"), 300),
+                "route_kind": self._clean(raw.get("route_kind"), 40),
+                "route_target": self._clean_text(raw.get("route_target"), 300)}
+
+    def _clean_ideas(self, out) -> dict:
+        stats = out.get("stats") if isinstance(out.get("stats"), dict) else {}
+        return {"ok": True,
+                "ideas": [c for c in (self._clean_idea(x)
+                          for x in (out.get("ideas") or [])[:100]
+                          if isinstance(out.get("ideas"), list)) if c],
+                "stats": {"total": stats.get("total") if isinstance(stats.get("total"), int) else 0,
+                          "needs_tool": stats.get("needs_tool") if isinstance(stats.get("needs_tool"), int) else 0,
+                          "tokens_used": 0}}
+
+    def ideas(self) -> dict:
+        _, out = self._call("GET", "/api/ideas", None, READ_TIMEOUT)
+        return self._clean_ideas(out)
+
+    def ideas_add(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"url", "text", "source"}):
+            raise NeedsError(400, "bad_args", "ideas add takes url/text/source only")
+        body = {k: d[k][:4096] for k in ("url", "text", "source")
+                if isinstance(d.get(k), str) and d[k]}
+        if not body.get("url") and not body.get("text"):
+            raise NeedsError(400, "bad_args", "ideas add needs url or text")
+        _, out = self._call("POST", "/api/ideas/add", body, RUN_TIMEOUT)
+        return {"ok": True, "idea": self._clean_idea(out.get("idea")),
+                "created": out.get("created") is True}
+
+    def _idea_id_action(self, d, verb, extra=None) -> dict:
+        allowed = {"id"} | set(extra or {})
+        if not isinstance(d, dict) or sorted(set(d) - allowed) \
+                or not _ITEM_ID_RE.match(str(d.get("id") or "")) or ".." in str(d.get("id")):
+            raise NeedsError(400, "bad_args", f"{verb} takes id only")
+        body = {"id": d["id"]}
+        for k, v in (extra or {}).items():
+            if isinstance(d.get(k), str) and d[k] and len(d[k]) <= 300:
+                body[k] = d[k]
+        _, out = self._call("POST", f"/api/ideas/{verb}", body, RUN_TIMEOUT)
+        return {"ok": True, "idea": self._clean_idea(out.get("idea"))}
+
+    def ideas_keep(self, d) -> dict:
+        return self._idea_id_action(d, "keep")
+
+    def ideas_skip(self, d) -> dict:
+        return self._idea_id_action(d, "skip")
+
+    def ideas_needs_filip(self, d) -> dict:
+        return self._idea_id_action(d, "needs-filip")
+
+    def ideas_process(self, d) -> dict:
+        return self._idea_id_action(d, "process")
+
+    def ideas_route(self, d) -> dict:
+        return self._idea_id_action(d, "route", {"target_kind": 1, "target": 1})
+
+    def stage18(self) -> dict:
+        _, out = self._call("GET", "/api/stage18", None, READ_TIMEOUT)
+        doc = out.get("doctor") if isinstance(out.get("doctor"), dict) else {}
+        checks = []
+        for c in (doc.get("checks") or [])[:30] if isinstance(doc.get("checks"), list) else []:
+            if isinstance(c, dict):
+                checks.append({"name": self._clean(c.get("name"), 60),
+                               "status": self._clean(c.get("status"), 20),
+                               "detail": self._clean_text(c.get("detail"), 300)})
+        ledger = []
+        for e in (out.get("ledger_summary") or [])[:30] if isinstance(out.get("ledger_summary"), list) else []:
+            if isinstance(e, dict):
+                ledger.append({"provider": self._clean(e.get("provider"), 60),
+                               "entries": e.get("entries") if isinstance(e.get("entries"), int) else 0,
+                               "total_tokens": e.get("total_tokens") if isinstance(e.get("total_tokens"), int) else 0,
+                               "cost_known_total": e.get("cost_known_total") if isinstance(e.get("cost_known_total"), (int, float)) else None,
+                               "cost_complete": e.get("cost_complete") is True})
+        inbox = []
+        for j in (out.get("inbox") or [])[:50] if isinstance(out.get("inbox"), list) else []:
+            if isinstance(j, dict) and _ITEM_ID_RE.match(str(j.get("id") or "")):
+                inbox.append({"id": j["id"], "title": self._clean_text(j.get("title"), 300),
+                              "result": self._clean_text(j.get("result"), 1000),
+                              "acked": j.get("acked") is True})
+        return {"ok": True, "ledger_summary": ledger, "inbox": inbox,
+                "doctor": {"ok": doc.get("ok") is True, "checks": checks,
+                           "runtime_ram_mb": doc.get("runtime_ram_mb") if isinstance(doc.get("runtime_ram_mb"), int) else 0},
+                "needs_count": out.get("needs_count") if isinstance(out.get("needs_count"), int) else 0}
+
+    def _stage18_id_action(self, d, verb) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"id", "note"}) \
+                or not _ITEM_ID_RE.match(str(d.get("id") or "")) or ".." in str(d.get("id")):
+            raise NeedsError(400, "bad_args", f"{verb} takes id only")
+        body = {"id": d["id"]}
+        if isinstance(d.get("note"), str):
+            body["note"] = d["note"][:1000]
+        _, out = self._call("POST", f"/api/stage18/inbox/{verb}", body, RUN_TIMEOUT)
+        return {"ok": True}
+
+    def stage18_inbox_ack(self, d) -> dict:
+        return self._stage18_id_action(d, "ack")
+
+    def stage18_inbox_reask(self, d) -> dict:
+        return self._stage18_id_action(d, "reask")
+
+    def stage18_test_ping(self, d) -> dict:
+        task = d.get("task") if isinstance(d, dict) else None
+        if not isinstance(task, str) or not task or len(task) > 120:
+            raise NeedsError(400, "bad_args", "test-ping takes task only")
+        _, out = self._call("POST", "/api/stage18/test-ping", {"task": task}, RUN_TIMEOUT)
+        ping = out.get("ping") if isinstance(out.get("ping"), dict) else {}
+        return {"ok": True, "ping": {"task": self._clean(ping.get("task"), 120),
+                "provider": self._clean(ping.get("provider"), 60),
+                "status": self._clean(ping.get("status"), 40) or "unconfigured"}}
 
     # ------------------------------------------------------------ artifacts
 

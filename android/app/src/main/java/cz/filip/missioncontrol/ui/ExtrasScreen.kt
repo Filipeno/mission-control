@@ -41,6 +41,9 @@ import cz.filip.missioncontrol.data.BrowserData
 import cz.filip.missioncontrol.data.HabitsData
 import cz.filip.missioncontrol.data.Signer
 import cz.filip.missioncontrol.data.Stage1617
+import cz.filip.missioncontrol.data.IdeasData
+import cz.filip.missioncontrol.data.Stage18Data
+import cz.filip.missioncontrol.data.Stage12184
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -73,6 +76,9 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     var browser by remember { mutableStateOf<BrowserData?>(null) }
     var habits by remember { mutableStateOf<HabitsData?>(null) }
     var siteText by remember { mutableStateOf("") }
+    var ideas by remember { mutableStateOf<IdeasData?>(null) }
+    var stage18 by remember { mutableStateOf<Stage18Data?>(null) }
+    var ideaUrl by remember { mutableStateOf("") }
 
     fun load() {
         scope.launch {
@@ -117,7 +123,17 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
-    LaunchedEffect(Unit) { load(); load89(); load1115(); load1617() }
+    fun load12184() {
+        scope.launch {
+            try {
+                ideas = withContext(Dispatchers.IO) { Stage12184.ideas(ctx) }
+                stage18 = withContext(Dispatchers.IO) { Stage12184.stage18(ctx) }
+            } catch (e: Exception) {
+                notice = "Stage 12/18 unavailable: ${e.message ?: "error"}"
+            }
+        }
+    }
+    LaunchedEffect(Unit) { load(); load89(); load1115(); load1617(); load12184() }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -628,6 +644,110 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             if (hb.report.isNotBlank())
                 Text(hb.report, color = Mc.Muted, fontSize = 12.sp)
         }
+
+        Text("IDEAS INBOX (STAGE 12)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        val idata = ideas
+        if (idata == null) Text("Loading ideas…", color = Mc.Muted, fontSize = 13.sp)
+        if (idata != null) {
+            Text("${idata.total} ideas · 0-token fetch · needs_tool ${idata.needsTool}",
+                color = Mc.Muted, fontSize = 12.sp)
+            OutlinedTextField(value = ideaUrl, onValueChange = { ideaUrl = it },
+                label = { Text("TikTok / shared link") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Button(enabled = busy.isEmpty() && ideaUrl.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                onClick = {
+                    busy = "idea-add"; val url = ideaUrl.trim()
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { Stage12184.add(ctx, url) }
+                            notice = "Idea added."; ideaUrl = ""; load12184()
+                        } catch (e: Exception) {
+                            notice = "Add failed: ${e.message ?: "error"}"
+                        }
+                        busy = ""
+                    }
+                }) { Text(if (busy == "idea-add") "Adding…" else "Add idea") }
+            idata.ideas.forEach { idea ->
+                Text("${idea.title.ifBlank { idea.url }} · ${idea.kind}/${idea.state}" +
+                    if (idea.toolStatus == "needs_tool") " · needs_tool: ${idea.toolReason}" else "",
+                    color = Mc.Text, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Keep" to "keep", "Skip" to "skip",
+                        "Needs Filip" to "needs", "Process" to "process",
+                        "Route" to "route").forEach { (label, verb) ->
+                        TextButton(enabled = busy.isEmpty(), onClick = {
+                            busy = "idea-$verb:${idea.id}"
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        when (verb) {
+                                            "keep" -> Stage12184.keep(ctx, idea.id)
+                                            "skip" -> Stage12184.skip(ctx, idea.id)
+                                            "needs" -> Stage12184.needsFilip(ctx, idea.id)
+                                            "route" -> Stage12184.route(ctx, idea.id)
+                                            else -> Stage12184.process(ctx, idea.id)
+                                        }
+                                    }
+                                    load12184()
+                                } catch (e: Exception) {
+                                    notice = "$label failed: ${e.message ?: "error"}"
+                                }
+                                busy = ""
+                            }
+                        }) { Text(if (busy == "idea-$verb:${idea.id}") "…" else label) }
+                    }
+                }
+            }
+        }
+        Text("HARDENING + LEDGER (STAGE 18)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        val s18 = stage18
+        if (s18 == null) Text("Loading hardening…", color = Mc.Muted, fontSize = 13.sp)
+        if (s18 != null) {
+            Text("Needs badge (all): ${s18.needsCount} · doctor ${if (s18.doctorOk) "ok" else "check"} · daemon RAM ${s18.ramMb} MB",
+                color = Mc.Muted, fontSize = 12.sp)
+            s18.ledger.forEach { row ->
+                Text("${row.provider}: ${row.entries} entries · ${row.totalTokens} tokens · cost " +
+                    (row.costKnown?.toString() ?: "unknown") +
+                    if (row.costComplete) "" else " (partial)",
+                    color = Mc.Text, fontSize = 12.sp)
+            }
+            s18.inbox.filter { !it.acked }.forEach { job ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(job.title, color = Mc.Text, fontSize = 12.sp,
+                        modifier = Modifier.weight(1f))
+                    TextButton(enabled = busy.isEmpty(), onClick = {
+                        busy = "inbox-ack:${job.id}"
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { Stage12184.ack(ctx, job.id) }
+                                load12184()
+                            } catch (e: Exception) {
+                                notice = "Ack failed: ${e.message ?: "error"}"
+                            }
+                            busy = ""
+                        }
+                    }) { Text(if (busy == "inbox-ack:${job.id}") "…" else "Ack") }
+                    TextButton(enabled = busy.isEmpty(), onClick = {
+                        busy = "inbox-reask:${job.id}"
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { Stage12184.reask(ctx, job.id) }
+                                notice = "Re-asked."; load12184()
+                            } catch (e: Exception) {
+                                notice = "Re-ask failed: ${e.message ?: "error"}"
+                            }
+                            busy = ""
+                        }
+                    }) { Text(if (busy == "inbox-reask:${job.id}") "…" else "Re-ask") }
+                }
+            }
+            s18.checks.forEach { check ->
+                Text("${check.status} · ${check.name} · ${check.detail}",
+                    color = Mc.Muted, fontSize = 12.sp)
+            }
+        }
+
 
     }
 }

@@ -46,7 +46,7 @@ HABITS = {
 class Stage1617HubTest(unittest.TestCase):
     def test_caps_and_nav(self):
         src = (Path(__file__).resolve().parent / "mcpi.py").read_text(encoding="utf-8")
-        self.assertIn('"advisor", "extensions", "agentbrowser", "habits"', src)
+        self.assertIn('"advisor", "extensions", "agentbrowser", "habits", "ideas", "stage18"', src)
         for route in ('"/api/agentbrowser"', '"/api/agentbrowser/login"',
                       '"/api/agentbrowser/approve"', '"/api/habits"',
                       '"/api/habits/build"'):

@@ -636,7 +636,7 @@ def make_app(state: AppState):
     def health():
         caps = (["needs", "plan"] if state.needs.configured else []) + \
             (["notes"] if state.notes.configured else []) + \
-            (["palette", "artifacts", "extras", "brainstorm", "devicelab", "advisor", "extensions", "agentbrowser", "habits"] if state.palette.configured else [])
+            (["palette", "artifacts", "extras", "brainstorm", "devicelab", "advisor", "extensions", "agentbrowser", "habits", "ideas", "stage18"] if state.palette.configured else [])
         return {"ok": True, "service": "mc-pi", "caps": caps}
 
     @app.post("/api/login")
@@ -1456,6 +1456,51 @@ def make_app(state: AppState):
     @app.post("/api/habits/use")
     def habits_use(req: Request, d: dict = Body(default={})):
         return palette_call(req, lambda: state.palette.habits_use(d))
+
+
+    @app.get("/api/ideas")
+    def ideas_list(req: Request):
+        return palette_call(req, lambda: state.palette.ideas())
+
+    @app.post("/api/ideas/add")
+    def ideas_add(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.ideas_add(d))
+
+    @app.post("/api/ideas/keep")
+    def ideas_keep(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.ideas_keep(d))
+
+    @app.post("/api/ideas/skip")
+    def ideas_skip(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.ideas_skip(d))
+
+    @app.post("/api/ideas/needs-filip")
+    def ideas_needs_filip(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.ideas_needs_filip(d))
+
+    @app.post("/api/ideas/process")
+    def ideas_process(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.ideas_process(d))
+
+    @app.post("/api/ideas/route")
+    def ideas_route(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.ideas_route(d))
+
+    @app.get("/api/stage18")
+    def stage18_list(req: Request):
+        return palette_call(req, lambda: state.palette.stage18())
+
+    @app.post("/api/stage18/inbox/ack")
+    def stage18_ack(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.stage18_inbox_ack(d))
+
+    @app.post("/api/stage18/inbox/reask")
+    def stage18_reask(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.stage18_inbox_reask(d))
+
+    @app.post("/api/stage18/test-ping")
+    def stage18_ping(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.stage18_test_ping(d))
 
     # Routines relay (desk_hub.py): reads app-bearer only, every mutation tier 0 (never H).
     # templates/from-template come before {rid} so they are not read as routine ids.
