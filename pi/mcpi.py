@@ -636,7 +636,7 @@ def make_app(state: AppState):
     def health():
         caps = (["needs", "plan"] if state.needs.configured else []) + \
             (["notes"] if state.notes.configured else []) + \
-            (["palette", "artifacts", "extras", "brainstorm", "devicelab"] if state.palette.configured else [])
+            (["palette", "artifacts", "extras", "brainstorm", "devicelab", "advisor", "extensions"] if state.palette.configured else [])
         return {"ok": True, "service": "mc-pi", "caps": caps}
 
     @app.post("/api/login")
@@ -1384,6 +1384,36 @@ def make_app(state: AppState):
     @app.post("/api/devicelab/act")
     def devicelab_act(req: Request, d: dict = Body(default={})):
         return palette_call(req, lambda: state.palette.devicelab_act(d))
+
+    # Stage11/15 relay: advisor + extensions (tier 0, app bearer).
+    @app.get("/api/advisor")
+    def advisor_list(req: Request):
+        return palette_call(req, lambda: state.palette.advisor())
+
+    @app.post("/api/advisor/scan")
+    def advisor_scan(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.advisor_scan(d))
+
+    @app.post("/api/advisor/apply")
+    def advisor_apply(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.advisor_apply(d))
+
+    @app.post("/api/advisor/undo")
+    def advisor_undo(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.advisor_undo(d))
+
+    @app.post("/api/advisor/dismiss")
+    def advisor_dismiss(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.advisor_dismiss(d))
+
+    @app.get("/api/extensions")
+    def extensions_list(req: Request):
+        return palette_call(req, lambda: state.palette.extensions(
+            req.query_params.get("project", "")))
+
+    @app.post("/api/extensions/run")
+    def extensions_run(req: Request, d: dict = Body(default={})):
+        return palette_call(req, lambda: state.palette.extensions_run(d))
 
     # Routines relay (desk_hub.py): reads app-bearer only, every mutation tier 0 (never H).
     # templates/from-template come before {rid} so they are not read as routine ids.

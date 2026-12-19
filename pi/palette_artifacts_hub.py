@@ -65,7 +65,7 @@ MAX_TEXT = 64 * 1024                 # queue_message text, as the daemon counts 
 KINDS = ("chat", "engine", "command", "needs", "plan", "graphify", "artifact", "action")
 NAV_ACTIONS = ("open_chat", "new_chat", "open_needs", "open_plan", "open_artifacts", "open_graphify",
                "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify",
-               "open_brainstorm", "open_devicelab")
+               "open_brainstorm", "open_devicelab", "open_advisor", "open_extensions")
 RUN_ACTIONS = ("toggle_auto", "load_model", "run_command", "queue_message")
 H_ACTIONS = ("register_key", "key_registration", "gate_config", "set_gate_config",
              "auto_approve_config", "gate-config", "register-key")
@@ -460,6 +460,210 @@ class PaletteArtifactsHub(DeskHub):
         return {"ok": True, "verb": d["verb"],
                 "path": self._clean(out.get("path"), 300),
                 "bytes": out.get("bytes") if isinstance(out.get("bytes"), int) else None}
+
+    # ------------------------------------------------------------ Stage11/15
+    # Advisor (Stage11) + extensions (Stage15) relay (tier 0, app
+    # bearer). Only validated fields are forwarded and only capped,
+    # redacted fields come back; unknown daemon fields are dropped,
+    # never passed through. Project is a name, never a path: path
+    # separators / traversal are refused before any relay.
+    _PROJECT_RE = re.compile(r"^[^\x00-\x1f/\\]{1,128}$")
+    _TOOL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+    _ROW_KEY_RE = re.compile(r"^[a-z_][a-z0-9_]{0,40}$")
+    _SECRET_KEYS = ("token", "secret", "password", "passwd", "auth", "api_key", "private")
+
+    @classmethod
+    def _project_ok(cls, v) -> bool:
+        return isinstance(v, str) and v == v.strip() and bool(v) \
+            and bool(cls._PROJECT_RE.match(v)) and ".." not in v
+
+    def _clean_scalar(self, v, cap=500):
+        if isinstance(v, bool) or v is None:
+            return v
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return v if -1_000_000_000 <= v <= 1_000_000_000 else None
+        if isinstance(v, str):
+            return self._clean_text(v, cap)
+        return None
+
+    def _clean_row(self, raw):
+        """A capped generic row (panels/connectors/checks/promotions/
+        whatsnew items/applied): a string, or a dict of scalar fields
+        under safe keys. Secret-looking keys are dropped outright."""
+        if isinstance(raw, str):
+            text = self._clean(raw, 300)
+            return text or None
+        if not isinstance(raw, dict):
+            return None
+        row = {}
+        for k in list(raw)[:16]:
+            if not isinstance(k, str) or not self._ROW_KEY_RE.match(k) \
+                    or any(s in k for s in self._SECRET_KEYS):
+                continue
+            v = raw[k]
+            if isinstance(v, list):
+                vals = [self._clean_scalar(x, 200) for x in v[:20]]
+                row[k] = [x for x in vals if x is not None]
+            else:
+                cleaned = self._clean_scalar(v, 500)
+                if cleaned is not None and cleaned != "":
+                    row[k] = cleaned
+        return row or None
+
+    def _clean_rows(self, raw, cap=50):
+        if not isinstance(raw, list):
+            return []
+        return [r for r in (self._clean_row(x) for x in raw[:cap]) if r is not None]
+
+    def _clean_project(self, raw):
+        if not isinstance(raw, dict):
+            return None
+        name = self._clean(raw.get("name"), 128)
+        if not name or not self._project_ok(name):
+            return None
+        return {"name": name, "path": self._clean(raw.get("path"), 512),
+                "has_extension": raw.get("has_extension") is True}
+
+    def _clean_suggestion(self, raw):
+        if not isinstance(raw, dict):
+            return None
+        sid = self._clean(raw.get("id"), 128)
+        title = self._clean(raw.get("title"), 300)
+        kind = self._clean(raw.get("kind"), 60)
+        if not _ITEM_ID_RE.match(sid) or ".." in sid or not (title or kind):
+            return None
+        saving = self._clean_scalar(raw.get("expected_saving"), 200)
+        return {"id": sid, "project": self._clean(raw.get("project"), 128),
+                "kind": kind, "title": title,
+                "reason": self._clean_text(raw.get("reason"), 2000),
+                "expected_saving": saving if saving is not None else "",
+                "status": self._clean(raw.get("status"), 40) or "proposed",
+                "source": self._clean(raw.get("source"), 60)}
+
+    def _clean_advisor(self, out) -> dict:
+        whats = out.get("whatsnew") if isinstance(out.get("whatsnew"), dict) else {}
+        due = whats.get("due")
+        applied = []
+        for x in (out.get("applied") or [])[:100] if isinstance(out.get("applied"), list) else []:
+            row = self._clean_suggestion(x) or self._clean_row(x)
+            if row is not None:
+                applied.append(row)
+        return {"ok": True,
+                "projects": [p for p in (self._clean_project(x)
+                             for x in (out.get("projects") or [])[:100]
+                             if isinstance(out.get("projects"), list)) if p],
+                "suggestions": [s for s in (self._clean_suggestion(x)
+                                for x in (out.get("suggestions") or [])[:100]
+                                if isinstance(out.get("suggestions"), list)) if s],
+                "whatsnew": {"due": due if isinstance(due, bool) else self._clean(due, 40),
+                             "last_scan": self._clean(whats.get("last_scan"), 40),
+                             "items": self._clean_rows(whats.get("items"))},
+                "applied": applied}
+
+    def advisor(self) -> dict:
+        _, out = self._call("GET", "/api/advisor", None, READ_TIMEOUT)
+        return self._clean_advisor(out)
+
+    def advisor_scan(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"project"}) \
+                or not self._project_ok(d.get("project")):
+            raise NeedsError(400, "bad_args", "scan takes project (a project name) only")
+        _, out = self._call("POST", "/api/advisor/scan",
+                            {"project": d["project"]}, RUN_TIMEOUT)
+        result = self._clean_advisor(out)
+        result["project"] = d["project"]
+        return result
+
+    def _advisor_id_action(self, d, verb: str) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"id"}) \
+                or not _ITEM_ID_RE.match(str(d.get("id") or "")) or ".." in str(d.get("id")):
+            raise NeedsError(400, "bad_args", f"{verb} takes id only")
+        _, out = self._call("POST", f"/api/advisor/{verb}", {"id": d["id"]}, RUN_TIMEOUT)
+        result = {"ok": True, "id": d["id"],
+                  "status": self._clean(out.get("status"), 40)}
+        sugg = self._clean_suggestion(out.get("suggestion"))
+        if sugg is not None:
+            result["suggestion"] = sugg
+            result["status"] = result["status"] or sugg["status"]
+        if self._clean(out.get("detail"), 300):
+            result["detail"] = self._clean(out.get("detail"), 300)
+        return result
+
+    def advisor_apply(self, d) -> dict:
+        return self._advisor_id_action(d, "apply")
+
+    def advisor_undo(self, d) -> dict:
+        return self._advisor_id_action(d, "undo")
+
+    def advisor_dismiss(self, d) -> dict:
+        return self._advisor_id_action(d, "dismiss")
+
+    def _clean_extension(self, raw):
+        if not isinstance(raw, dict):
+            return None
+        name = self._clean(raw.get("name"), 128)
+        if not name or not self._TOOL_RE.match(name):
+            return None
+        tools = []
+        for t in (raw.get("tools") or [])[:100] if isinstance(raw.get("tools"), list) else []:
+            if not isinstance(t, dict):
+                continue
+            tname = self._clean(t.get("name"), 128)
+            if self._TOOL_RE.match(tname):
+                tools.append({"name": tname,
+                              "description": self._clean_text(t.get("description"), 500)})
+        return {"project": self._clean(raw.get("project"), 128), "name": name,
+                "version": self._clean(raw.get("version"), 40), "tools": tools,
+                "panels": self._clean_rows(raw.get("panels"), 50),
+                "connectors": self._clean_rows(raw.get("connectors"), 50),
+                "checks": self._clean_rows(raw.get("checks"), 50),
+                "error": self._clean_text(raw.get("error"), 500)}
+
+    def extensions(self, project: str = "") -> dict:
+        if project in (None, ""):
+            path = "/api/extensions"
+        elif self._project_ok(project):
+            path = "/api/extensions?" + urllib.parse.urlencode({"project": project})
+        else:
+            raise NeedsError(400, "bad_args", "bad project name")
+        _, out = self._call("GET", path, None, READ_TIMEOUT)
+        return {"ok": True,
+                "extensions": [e for e in (self._clean_extension(x)
+                               for x in (out.get("extensions") or [])[:100]
+                               if isinstance(out.get("extensions"), list)) if e],
+                "promotions": self._clean_rows(out.get("promotions"), 50)}
+
+    def extensions_run(self, d) -> dict:
+        if not isinstance(d, dict) or sorted(set(d) - {"project", "tool", "args"}) \
+                or not self._project_ok(d.get("project")) \
+                or not isinstance(d.get("tool"), str) \
+                or not self._TOOL_RE.match(d["tool"]):
+            raise NeedsError(400, "bad_args", "run takes project/tool/args only")
+        args = d.get("args", [])
+        if not isinstance(args, list) or len(args) > 20:
+            raise NeedsError(400, "bad_args", "args must be a list of at most 20 scalars")
+        clean_args = []
+        for a in args:
+            if isinstance(a, str):
+                if len(a.encode("utf-8")) > 500 or _control(a, allowed="\t"):
+                    raise NeedsError(400, "bad_args", "each arg must be at most 500 bytes")
+                clean_args.append(a)
+            elif isinstance(a, bool) or isinstance(a, int) \
+                    or (isinstance(a, float) and -1_000_000_000 <= a <= 1_000_000_000):
+                clean_args.append(a)
+            else:
+                raise NeedsError(400, "bad_args", "args must be scalars")
+        _, out = self._call("POST", "/api/extensions/run",
+                            {"project": d["project"], "tool": d["tool"],
+                             "args": clean_args}, RUN_TIMEOUT)
+        result = {"ok": out.get("ok") is not False, "project": d["project"],
+                  "tool": d["tool"],
+                  "output": self._clean_text(out.get("output") or out.get("result"), 8000)}
+        if isinstance(out.get("exit_code"), int) and not isinstance(out.get("exit_code"), bool):
+            result["exit_code"] = out["exit_code"]
+        if self._clean(out.get("detail"), 300):
+            result["detail"] = self._clean(out.get("detail"), 300)
+        return result
 
     # ------------------------------------------------------------ artifacts
 

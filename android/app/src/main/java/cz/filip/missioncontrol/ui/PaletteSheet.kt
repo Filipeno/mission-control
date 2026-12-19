@@ -211,7 +211,8 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                 notice = listOf(item.title, item.param("path"), item.subtitle)
                     .filter { it.isNotBlank() }.distinct().joinToString(" · ")
             }
-            "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify", "open_brainstorm", "open_devicelab" -> {
+            "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify", "open_brainstorm", "open_devicelab",
+            "open_advisor", "open_extensions" -> {
                 rememberRecent(ctx, item.id)
                 nav.onOpenExtras(); onClose()
             }

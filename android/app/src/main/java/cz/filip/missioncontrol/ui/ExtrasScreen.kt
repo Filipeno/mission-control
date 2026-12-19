@@ -34,6 +34,9 @@ import cz.filip.missioncontrol.data.BrainstormSession
 import cz.filip.missioncontrol.data.LabStatus
 import cz.filip.missioncontrol.data.Stage89
 import cz.filip.missioncontrol.data.Stage89Parse
+import cz.filip.missioncontrol.data.AdvisorData
+import cz.filip.missioncontrol.data.ExtensionsData
+import cz.filip.missioncontrol.data.Stage1115
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +62,9 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     var sessions by remember { mutableStateOf<List<BrainstormSession>>(emptyList()) }
     var lab by remember { mutableStateOf<LabStatus?>(null) }
     var ideaText by remember { mutableStateOf("") }
+    var advisor by remember { mutableStateOf<AdvisorData?>(null) }
+    var extensions by remember { mutableStateOf<ExtensionsData?>(null) }
+    var projectText by remember { mutableStateOf("") }
 
     fun load() {
         scope.launch {
@@ -82,7 +88,18 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
-    LaunchedEffect(Unit) { load(); load89() }
+    fun load1115() {
+        val project = projectText.trim()
+        scope.launch {
+            try {
+                advisor = withContext(Dispatchers.IO) { Stage1115.advisor(ctx) }
+                extensions = withContext(Dispatchers.IO) { Stage1115.extensions(ctx, project) }
+            } catch (e: Exception) {
+                notice = "Stage 11/15 unavailable: ${e.message ?: "error"}"
+            }
+        }
+    }
+    LaunchedEffect(Unit) { load(); load89(); load1115() }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -273,6 +290,152 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     }) { Text(if (busy == "shot") "Shooting…" else "Screenshot") }
                 }
             }
+        }
+        Text("ADVISOR (STAGE 11)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(value = projectText, onValueChange = { projectText = it },
+            label = { Text("Project name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(enabled = busy.isEmpty() && projectText.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+            onClick = {
+                busy = "scan"; val project = projectText.trim()
+                scope.launch {
+                    try {
+                        advisor = withContext(Dispatchers.IO) { Stage1115.scan(ctx, project) }
+                        extensions = withContext(Dispatchers.IO) {
+                            Stage1115.extensions(ctx, project)
+                        }
+                        notice = "Advisor scan done for $project."
+                    } catch (e: Exception) {
+                        notice = "Scan failed: ${e.message ?: "error"}"
+                    }
+                    busy = ""
+                }
+            }) { Text(if (busy == "scan") "Scanning…" else "Scan project") }
+        val adv = advisor
+        if (adv == null) Text("Loading advisor…", color = Mc.Muted, fontSize = 13.sp)
+        if (adv != null) {
+            if (adv.whatsnew.due || adv.whatsnew.items.isNotEmpty())
+                Text("What's new${if (adv.whatsnew.due) " (due)" else ""}" +
+                    (if (adv.whatsnew.lastScan.isNotBlank())
+                        " · last scan ${adv.whatsnew.lastScan}" else "") +
+                    adv.whatsnew.items.joinToString("") { "\n· $it" },
+                    color = Mc.Muted, fontSize = 12.sp)
+            adv.projects.forEach { p ->
+                TextButton(enabled = busy.isEmpty(), onClick = { projectText = p.name }) {
+                    Text("${p.name}${if (p.hasExtension) " · extension" else ""}" +
+                        (if (p.path.isNotBlank()) " · ${p.path}" else ""))
+                }
+            }
+            if (adv.suggestions.isEmpty())
+                Text("No advisor suggestions yet — scan a project.", color = Mc.Muted, fontSize = 13.sp)
+            adv.suggestions.forEach { s ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(Mc.Card).padding(horizontal = 12.dp, vertical = 11.dp)) {
+                    Text(s.title.ifBlank { s.kind }, color = Mc.Text, fontSize = 13.sp)
+                    Text(listOf(s.project, s.kind, s.status, s.source)
+                        .filter { it.isNotBlank() }.joinToString(" · ") +
+                        (if (s.expectedSaving.isNotBlank()) " · saves ${s.expectedSaving}" else ""),
+                        color = Mc.Muted, fontSize = 11.sp)
+                    if (s.reason.isNotBlank()) Text(s.reason, color = Mc.Text, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (s.status == "applied") {
+                            TextButton(enabled = busy.isEmpty(), onClick = {
+                                busy = "undo:${s.id}"
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { Stage1115.undo(ctx, s.id) }
+                                        notice = "Undone: ${s.title}"; load1115()
+                                    } catch (e: Exception) {
+                                        notice = "Undo failed: ${e.message ?: "error"}"
+                                    }
+                                    busy = ""
+                                }
+                            }) { Text(if (busy == "undo:${s.id}") "Undoing…" else "Undo") }
+                        } else {
+                            TextButton(enabled = busy.isEmpty(), onClick = {
+                                busy = "apply:${s.id}"
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { Stage1115.apply(ctx, s.id) }
+                                        notice = "Applied: ${s.title}"; load1115()
+                                    } catch (e: Exception) {
+                                        notice = "Apply failed: ${e.message ?: "error"}"
+                                    }
+                                    busy = ""
+                                }
+                            }) { Text(if (busy == "apply:${s.id}") "Applying…" else "Apply") }
+                            TextButton(enabled = busy.isEmpty(), onClick = {
+                                busy = "dismiss:${s.id}"
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { Stage1115.dismiss(ctx, s.id) }
+                                        notice = "Dismissed: ${s.title}"; load1115()
+                                    } catch (e: Exception) {
+                                        notice = "Dismiss failed: ${e.message ?: "error"}"
+                                    }
+                                    busy = ""
+                                }
+                            }) { Text(if (busy == "dismiss:${s.id}") "Dismissing…" else "Dismiss") }
+                        }
+                    }
+                }
+            }
+            if (adv.applied.isNotEmpty())
+                Text("Applied: " + adv.applied.joinToString(", "),
+                    color = Mc.Muted, fontSize = 12.sp)
+        }
+        Text("EXTENSIONS (STAGE 15)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        val exts = extensions
+        if (exts == null) Text("Loading extensions…", color = Mc.Muted, fontSize = 13.sp)
+        if (exts != null) {
+            if (exts.extensions.isEmpty())
+                Text("No extensions for this project yet.", color = Mc.Muted, fontSize = 13.sp)
+            exts.extensions.forEach { e ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(Mc.Card).padding(horizontal = 12.dp, vertical = 11.dp)) {
+                    Text("${e.name}${if (e.version.isNotBlank()) " ${e.version}" else ""}",
+                        color = Mc.Text, fontSize = 13.sp)
+                    val meta = listOf(
+                        e.project.takeIf { it.isNotBlank() },
+                        e.panels.takeIf { it.isNotEmpty() }?.joinToString(", ", "panels: "),
+                        e.connectors.takeIf { it.isNotEmpty() }?.joinToString(", ", "connectors: "),
+                        e.checks.takeIf { it.isNotEmpty() }?.joinToString(", ", "checks: "),
+                    ).filterNotNull().joinToString(" · ")
+                    if (meta.isNotBlank()) Text(meta, color = Mc.Muted, fontSize = 11.sp)
+                    if (e.error.isNotBlank()) Text(e.error, color = Mc.Muted, fontSize = 12.sp)
+                    e.tools.forEach { tool ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${tool.name}" +
+                                (if (tool.description.isNotBlank()) " — ${tool.description}" else ""),
+                                color = Mc.Text, fontSize = 12.sp,
+                                modifier = Modifier.weight(1f))
+                            val runProject = e.project.ifBlank { projectText.trim() }
+                            TextButton(enabled = busy.isEmpty() && runProject.isNotBlank(),
+                                onClick = {
+                                    busy = "run:${e.name}/${tool.name}"
+                                    scope.launch {
+                                        try {
+                                            val r = withContext(Dispatchers.IO) {
+                                                Stage1115.run(ctx, runProject, tool.name)
+                                            }
+                                            notice = r.optString("output")
+                                                .ifBlank { r.optString("detail") }
+                                                .ifBlank { "Ran ${tool.name}." }
+                                        } catch (ex: Exception) {
+                                            notice = "Run failed: ${ex.message ?: "error"}"
+                                        }
+                                        busy = ""
+                                    }
+                                }) {
+                                Text(if (busy == "run:${e.name}/${tool.name}") "Running…" else "Run")
+                            }
+                        }
+                    }
+                }
+            }
+            if (exts.promotions.isNotEmpty())
+                Text("Promotions: " + exts.promotions.joinToString(", "),
+                    color = Mc.Muted, fontSize = 12.sp)
         }
     }
 }
