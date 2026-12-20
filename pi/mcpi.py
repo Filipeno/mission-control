@@ -1282,6 +1282,13 @@ def make_app(state: AppState):
     def desk_local_load_status(req: Request):
         return desk_call(req, state.desk.load_status)
 
+    @app.delete("/api/desk/local/load")
+    def desk_local_load_cancel(req: Request, d: dict = Body(default={})):
+        def cancel():
+            status, result = state.desk.cancel_load(_hash_token(bearer(req)), d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, cancel)
+
     @app.get("/api/desk/commands")
     def desk_commands(req: Request):
         return desk_call(req, lambda: state.desk.commands(req.query_params.get("engine", "")))

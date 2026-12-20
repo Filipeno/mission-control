@@ -172,6 +172,14 @@ class Base(unittest.TestCase):
         return {"model": model, "mutation_id": mid, "ts": ts,
                 "sig": (key or self.key).sign(f"desk-local-load|{mid}|{ts}|{h}")}
 
+    def signed_cancel_load(self, key=None, mid=None, sig=True):
+        mid = mid or secrets.token_hex(8)
+        ts = int(time.time())
+        h = hashlib.sha256(json.dumps({"cancel": True}, sort_keys=True, separators=(",", ":"),
+                                      ensure_ascii=False).encode("utf-8")).hexdigest()
+        return {"mutation_id": mid, "ts": ts,
+                "sig": (key or self.key).sign(f"desk-local-load-cancel|{mid}|{ts}|{h}") if sig else ""}
+
     def signed_queue_add(self, chat_id="c-1", text="next please", key=None, mid=None, sig=True):
         mid = mid or secrets.token_hex(8)
         ts = int(time.time())
@@ -1056,6 +1064,54 @@ class Load(Base):
         e = self.err(self.hub(FakeOpener((200, {"state": "exploded"}))).load_status)
         self.assertEqual((e.status, e.code), (502, "relay_bad_response"))
         self.assertNotIn(TOKEN, json.dumps(out))
+        # a web-cancelled load polls as cancelled, never a 502 (daemon state since 4b828c9)
+        out = self.hub(FakeOpener((200, {"state": "cancelled", "model": "qwen36", "loaded_id": "qwen"}))).load_status()
+        self.assertEqual(out, {"state": "cancelled", "model": "qwen36", "loaded_id": "qwen"})
+
+    def test_cancel_load_forwards_delete_and_dedupes(self):
+        op = FakeOpener((200, {"ok": True, "state": "cancelled", "model": "qwen36",
+                               "loaded_id": "qwen", "token": TOKEN}))
+        hub = self.hub(op)
+        d = self.signed_cancel_load()
+        status, result = hub.cancel_load(TH, d)
+        self.assertEqual((status, result), (200, {"state": "cancelled", "model": "qwen36", "loaded_id": "qwen"}))
+        self.assertEqual([(c["method"], c["url"]) for c in op.calls],
+                         [("DELETE", "http://127.0.0.1:17871/api/local/load")])
+        args, kwargs = self.verifies[0]
+        h = hashlib.sha256(b'{"cancel":true}').hexdigest()
+        self.assertEqual(args[1], f"desk-local-load-cancel|{d['mutation_id']}|{d['ts']}|{h}")
+        self.assertEqual(kwargs.get("tier"), "0")
+        again = hub.cancel_load(TH, d)                                   # lost response: same body replays
+        self.assertEqual((again[0], again[1].get("deduped")), (200, True))
+        self.assertEqual(len(op.calls), 1)
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_cancel_load_idle_noop_and_bad_shape(self):
+        op = FakeOpener((200, {"state": "idle", "model": "", "loaded_id": ""}))
+        self.assertEqual(self.hub(op).cancel_load(TH, self.signed_cancel_load(sig=False))[1]["state"], "idle")
+        for d in (dict(self.signed_cancel_load(), model="qwen36"), dict(self.signed_cancel_load(), mutation_id="short"),
+                  dict(self.signed_cancel_load(), ts="now"), "not-a-dict"):
+            op = FakeOpener((200, LOAD_OK))
+            e = self.err(self.hub(op).cancel_load, TH, d)
+            self.assertEqual((e.status, e.code), (400, "bad_args"), d)
+            self.assertEqual(op.calls, [], d)
+
+    def test_cancel_mutation_id_never_replays_across_load(self):
+        op = FakeOpener((200, LOCAL_ENGINES), (202, LOAD_OK))
+        hub = self.hub(op)
+        d = self.signed_load()
+        self.assertEqual(hub.load_local(TH, d)[0], 202)
+        e = self.err(hub.cancel_load, TH, self.signed_cancel_load(mid=d["mutation_id"]))
+        self.assertEqual((e.status, e.code), (409, "mutation_id_reused"))
+        self.assertEqual(len(op.calls), 2)                               # cancel never forwarded
+
+    def test_cancel_offline_releases_signature_for_retry(self):
+        op = FakeOpener((0, urllib.error.URLError("refused")),
+                        (200, {"state": "cancelled", "model": "qwen36", "loaded_id": ""}))
+        hub = self.hub(op)
+        d = self.signed_cancel_load()
+        self.assertEqual(self.err(hub.cancel_load, TH, d).status, 503)
+        self.assertEqual(hub.cancel_load(TH, d)[1]["state"], "cancelled")
 
 
 class QueueCommands(Base):

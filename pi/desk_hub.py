@@ -104,7 +104,10 @@ sanitised, loaded_id on the engine). Loading a not-loaded local model from the s
 (tiers.local_load_tier() == "0": no fingerprint, Filip 2026-12-18, like a PC mode change).
 Before forwarding, the Pi fetches the daemon's engines and validates the model against the local engine ids
 it received; it then forwards exactly {model}. The load is async on the daemon (202 loading|loaded); the app
-polls GET /api/desk/local/load. The same 10-minute mutation replay cache as chats applies (separate cache).
+polls GET /api/desk/local/load. Cancelling is DELETE /api/desk/local/load, {mutation_id, ts, sig} over
+"desk-local-load-cancel|<mutation_id>|<ts>|<content_hash({cancel: true})>" (same tier 0), forwarded as
+DELETE /api/local/load; idle is a no-op answer, never an error. The same 10-minute mutation replay cache
+as chats applies (separate cache, shared by load and cancel so a mutation_id never replays across both).
 
 Queued messages and the slash-command registry ride the same relay. The two reads are app-bearer only,
 sanitised like engines/chats (queue items keep only qid/text/origin/created_at, text capped and redacted
@@ -153,6 +156,7 @@ CONTENT_FIELDS = ("engine", "model", "folder", "title", "first_message", "effort
 # `auto` is optional in the body (old app): when present it joins the signed content and is forwarded.
 BODY_FIELDS = frozenset(CONTENT_FIELDS + ("auto", "mutation_id", "ts", "sig"))
 LOAD_FIELDS = frozenset(("model", "mutation_id", "ts", "sig"))
+CANCEL_LOAD_FIELDS = frozenset(("mutation_id", "ts", "sig"))
 AUTO_FIELDS = frozenset(("auto", "mutation_id", "ts", "sig"))
 ORG_FIELDS = frozenset(("pinned", "archived", "title", "mutation_id", "ts", "sig"))
 KILL_SWITCH_FIELDS = frozenset(("on", "mutation_id", "ts", "sig"))
@@ -210,7 +214,7 @@ MAX_CHATS = 100                     # chat summaries per list answer; the daemon
 # A chat id the phone may toggle: the needs_hub id shape. ".." is refused separately (path games).
 CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 _STAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
-LOAD_STATES = ("idle", "loading", "loaded", "failed")   # daemon load status; a POST answers loading|loaded
+LOAD_STATES = ("idle", "loading", "loaded", "failed", "cancelled")   # daemon load status; POST answers loading|loaded, cancel answers cancelled|idle|loaded
 MAX_TITLE = 120
 MAX_FIRST_MESSAGE = 64 * 1024       # bytes of UTF-8, as the daemon counts it
 MAX_MODEL = 128
@@ -1056,6 +1060,51 @@ class DeskHub:
         """GET /api/desk/local/load -> sanitized {state, model, loaded_id, error?} (read, app bearer only)."""
         _, out = self._call("GET", "/api/local/load", None, ENGINES_TIMEOUT)
         return self._clean_load(out, LOAD_STATES)
+
+    def cancel_load(self, token_hash: str, d) -> tuple:
+        """DELETE /api/desk/local/load -> (status, sanitized load status). Tier 0, like the load itself.
+
+        Signed {mutation_id, ts, sig} over "desk-local-load-cancel|<mid>|<ts>|<content_hash({cancel: true})>".
+        Shares the load mutation cache/lock: a replayed cancel dedupes, and a mutation_id spent on a load
+        can never replay as a cancel (409). Signature released when nothing was decided (daemon unreachable
+        or malformed answer: cancelling again is idempotent), kept on a daemon 400/409/429 answer."""
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - CANCEL_LOAD_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        mid = str(d.get("mutation_id") or "")
+        if not MUT_RE.match(mid):
+            raise NeedsError(400, "bad_args", "mutation_id (8-128 letters, digits, - _) is required")
+        phash = content_hash({"cancel": True})
+        with self._load_lock:
+            now = time.time()
+            self._load_muts = {k: e for k, e in self._load_muts.items() if now - e["at"] <= MUTATION_TTL}
+            prev = self._load_muts.get((token_hash, mid))
+            if prev is not None:
+                if prev["hash"] != phash:
+                    raise NeedsError(409, "mutation_id_reused", "this mutation_id was used for a different request")
+                status, result = prev["result"]
+                return status, dict(result, deduped=True)
+            ts = d.get("ts")
+            if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
+                raise NeedsError(400, "bad_args", "bad ts")
+            sig = self._sig(d)
+            tier = tiers.local_load_tier()
+            try:
+                self.claude.verify(token_hash, f"desk-local-load-cancel|{mid}|{ts}|{phash}", sig, ts, tier=tier)
+            except PermissionError as e:
+                raise NeedsError(403, "fingerprint", str(e), tier=tier) from None
+            try:
+                status, out = self._call("DELETE", "/api/local/load", None, CREATE_TIMEOUT)
+                result = self._clean_load(out, LOAD_STATES)
+            except NeedsError as e:
+                if sig and e.status not in (400, 409, 429):
+                    self.claude.release_sig(sig)
+                raise
+            self._load_muts[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
+            self.log("claude", "Local model load cancel requested from the phone")
+            return status, result
 
     # ------------------------------------------------------------ GET /api/desk/usage (quota dashboard)
 
