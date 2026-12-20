@@ -302,6 +302,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     var queueAddBusy by remember { mutableStateOf(false) }
     var stopBusy by remember { mutableStateOf(false) }
     var stopRequested by remember { mutableStateOf(false) }   // latch: Stop sent, turn not yet ended
+    var stoppedNotice by remember { mutableStateOf(false) }   // stop-truth: turn really ended after Stop
     var micBusy by remember { mutableStateOf(false) }
     // Queue edit survives rotation/kill (D03): the qid + text are saveable, the row is
     // re-derived from the polled queue (or rebuilt from the saved text if the row is gone).
@@ -420,7 +421,12 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
         ?: s?.optString("engine")?.takeIf { it.isNotBlank() }
         ?: s?.optString("agent")?.takeIf { it.lowercase() in setOf("claude", "codex", "gemini", "local") }
         ?: ""
-    LaunchedEffect(working) { if (!working) stopRequested = false }
+    // Stop-truth (web parity): only claim Stopped once the polled state says nothing runs;
+    // a fresh turn clears the notice. Never claim stopped on the tap itself.
+    LaunchedEffect(working) {
+        if (working) stoppedNotice = false
+        else if (stopRequested) { stopRequested = false; stoppedNotice = true }
+    }
     // Exact arg-less command typed in full: menu closes, Send is the next tap.
     val slashExactDone = commands.any { it.args.isBlank() && text.equals("/${it.name}", ignoreCase = true) }
     val slashOpen = isDeskChat && DeskCommands.shouldShow(text) && !slashExactDone
@@ -826,6 +832,35 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         scope.launch { load(); loadQueue() }
                     }
                 }
+                if (stoppedNotice && !working && isDeskChat) Row(
+                    Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Stopped \u2014 nothing is running in this chat.", color = Mc.Text, fontSize = 14.sp,
+                        modifier = Modifier.weight(1f))
+                    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)
+                        .clickable(enabled = !sendBusy) {
+                            if (text.isNotBlank()) {
+                                Toast.makeText(ctx, "Composer has a draft \u2014 send or clear it first.",
+                                    Toast.LENGTH_LONG).show()
+                            } else {
+                                stoppedNotice = false; setComposer("Continue"); sendComposer()
+                            }
+                        }
+                        .semantics { role = Role.Button; contentDescription = "Continue after stop" }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (sendBusy) "Sending\u2026" else "Continue", color = Mc.Text, fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
+                    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)
+                        .clickable { stoppedNotice = false }
+                        .semantics { role = Role.Button; contentDescription = "Dismiss stopped notice" }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("\u00d7", color = Mc.Text, fontSize = 15.sp, maxLines = 1, softWrap = false)
+                    }
+                }
                 Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (isDeskChat) {
@@ -855,7 +890,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     // Stop merged into the composer row (D02): no separate row eating transcript
                     // height. Sends "/stop" through the message route; the daemon interrupts.
                     if (working && isDeskChat) Row(
-                        Modifier.padding(bottom = 3.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+                        Modifier.padding(bottom = 3.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                             .background(Mc.ButtonDark)
                             .clickable(enabled = !stopBusy && !stopRequested) {
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
