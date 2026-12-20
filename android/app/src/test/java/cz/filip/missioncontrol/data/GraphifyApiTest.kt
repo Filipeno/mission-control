@@ -82,6 +82,21 @@ class GraphifyApiTest {
         }
     }
 
+    @Test fun projectionNeverExplodesAtCameraPlane() {
+        // 0.27.27 crash: a node at z=-2.6 made scale infinite/negative.
+        for (z in listOf(-100.0, -2.6, -1.5, 0.0, 1.5, 100.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            val (x, y, scale) = GraphifyLayout.project(GraphifyLayout.P("n", 5.0, -5.0, z), 0.6, 0.35)
+            assertTrue("z=$z x=$x y=$y scale=$scale", x.isFinite() && y.isFinite() && scale.isFinite() && scale in 0.45..1.9)
+        }
+        val nodes = (0 until 300).map { GraphifyNode("file:p:f$it.kt", "file", "f$it.kt", "p", "d${it % 40}/f$it.kt", it) }
+        val edges = (0 until 800).map { GraphifyEdge(nodes[it % 300].id, nodes[(it * 7 + 3) % 300].id, "refs") }
+        val big = GraphifyGraph("", nodes, edges, emptyList(), true, 300, 800, 0.0)
+        for ((_, p) in GraphifyLayout.layout(big)) {
+            assertTrue(p.x.isFinite() && p.y.isFinite() && p.z.isFinite())
+            assertTrue(p.x in -1.5..1.5 && p.y in -1.5..1.5 && p.z in -1.5..1.5)
+        }
+    }
+
     @Test fun clientRoutesAndErrors() {
         val t = FakeGraphifyTransport()
         val c = GraphifyClient(t)

@@ -85,7 +85,7 @@ object GraphifyParse {
 
     fun graph(j: JSONObject): GraphifyGraph? {
         val rawNodes = j.optJSONArray("nodes") ?: return null
-        val nodes = (0 until minOf(rawNodes.length(), 300)).mapNotNull { rawNodes.optJSONObject(it) }
+        val nodes = (0 until minOf(rawNodes.length(), GraphifyRequest.PHONE_NODES)).mapNotNull { rawNodes.optJSONObject(it) }
             .map {
                 GraphifyNode(
                     it.gStr("id"), it.gStr("kind", 40), it.gStr("label", 160).ifBlank { it.gStr("id") },
@@ -96,7 +96,7 @@ object GraphifyParse {
             .distinctBy { it.id }
         val ids = nodes.map { it.id }.toSet()
         val rawEdges = j.optJSONArray("edges") ?: JSONArray()
-        val edges = (0 until minOf(rawEdges.length(), 800)).mapNotNull { rawEdges.optJSONObject(it) }
+        val edges = (0 until minOf(rawEdges.length(), GraphifyRequest.PHONE_EDGES)).mapNotNull { rawEdges.optJSONObject(it) }
             .map { GraphifyEdge(it.gStr("from"), it.gStr("to"), it.gStr("type", 40)) }
             .filter { it.from in ids && it.to in ids && it.type in EDGE_TYPES }
             .distinctBy { Triple(it.from, it.to, it.type) }
@@ -148,7 +148,7 @@ object GraphifyRequest {
 object GraphifyLayout {
     class P(val id: String, var x: Double, var y: Double, var z: Double)
 
-    fun layout(graph: GraphifyGraph, iterations: Int = 90): Map<String, P> {
+    fun layout(graph: GraphifyGraph, iterations: Int = 60): Map<String, P> {
         val nodes = graph.ranked()
         if (nodes.isEmpty()) return emptyMap()
         // Folder cluster centres on a ring, so files from one folder start together.
@@ -192,7 +192,9 @@ object GraphifyLayout {
             for (p in pts) {
                 val v = vel.getValue(p.id)
                 v[0] += -p.x * 0.004; v[1] += -p.y * 0.004; v[2] += -p.z * 0.004
-                p.x += v[0].coerceIn(-0.08, 0.08); p.y += v[1].coerceIn(-0.08, 0.08); p.z += v[2].coerceIn(-0.08, 0.08)
+                p.x = (p.x + v[0].coerceIn(-0.08, 0.08)).let { if (it.isFinite()) it.coerceIn(-1.5, 1.5) else 0.0 }
+                p.y = (p.y + v[1].coerceIn(-0.08, 0.08)).let { if (it.isFinite()) it.coerceIn(-1.5, 1.5) else 0.0 }
+                p.z = (p.z + v[2].coerceIn(-0.08, 0.08)).let { if (it.isFinite()) it.coerceIn(-1.5, 1.5) else 0.0 }
                 v[0] *= 0.72; v[1] *= 0.72; v[2] *= 0.72
             }
         }
@@ -201,14 +203,21 @@ object GraphifyLayout {
 
     /** Orbit projection: yaw around Y, pitch around X, perspective divide. Returns (x, y, scale). */
     fun project(p: P, yaw: Double, pitch: Double): Triple<Double, Double, Double> {
-        val cy = cos(yaw); val sy = sin(yaw)
-        val x1 = p.x * cy + p.z * sy
-        val z1 = -p.x * sy + p.z * cy
-        val cp = cos(pitch); val sp = sin(pitch)
-        val y2 = p.y * cp - z1 * sp
-        val z2 = p.y * sp + z1 * cp
-        val scale = 2.6 / (2.6 + z2)
-        return Triple(x1 * scale, y2 * scale, scale)
+        fun sane(v: Double) = if (v.isFinite()) v.coerceIn(-1.5, 1.5) else 0.0
+        val px = sane(p.x); val py = sane(p.y); val pz = sane(p.z)
+        val yw = if (yaw.isFinite()) yaw else 0.0
+        val pt = if (pitch.isFinite()) pitch.coerceIn(-1.4, 1.4) else 0.0
+        val cy = cos(yw); val sy = sin(yw)
+        val x1 = px * cy + pz * sy
+        val z1 = -px * sy + pz * cy
+        val cp = cos(pt); val sp = sin(pt)
+        val y2 = py * cp - z1 * sp
+        val z2 = py * sp + z1 * cp
+        // Denominator clamped away from 0: scale stays finite and positive even
+        // for a node at/behind the camera plane (the 0.27.27 crash).
+        val scale = (2.6 / (2.6 + z2).coerceAtLeast(1.1)).coerceIn(0.45, 1.9)
+        fun out(v: Double) = if (v.isFinite()) v.coerceIn(-2.4, 2.4) else 0.0
+        return Triple(out(x1 * scale), out(y2 * scale), scale)
     }
 }
 

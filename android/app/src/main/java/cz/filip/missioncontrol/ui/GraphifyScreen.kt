@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +58,10 @@ import cz.filip.missioncontrol.data.GraphifyGraph
 import cz.filip.missioncontrol.data.GraphifyLayout
 import cz.filip.missioncontrol.data.GraphifyNode
 import cz.filip.missioncontrol.data.GraphifyStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.sqrt
@@ -99,10 +103,13 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         busy = if (nodeId.isBlank()) "explore" else "expand"
         msg = null
         scope.launch {
+          try {
             when (val r = Graphify.fetchGraph(ctx, proj, if (nodeId.isBlank()) q else "", nodeId, depth)) {
                 is DeskResult.Ok -> {
                     graph = r.value
-                    layout = GraphifyLayout.layout(r.value)
+                    layout = withContext(Dispatchers.Default) {
+                        runCatching { GraphifyLayout.layout(r.value) }.getOrDefault(emptyMap())
+                    }
                     selected = r.value.node(r.value.center) ?: r.value.ranked().firstOrNull()
                     msg = "${r.value.nodes.size} nodes · ${r.value.edges.size} edges" +
                         if (r.value.tookMs > 0) " · ${r.value.tookMs.toInt()} ms" else ""
@@ -118,7 +125,13 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 }
                 is DeskResult.Cancelled -> msg = r.reason
             }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            msg = "Graphify could not draw this graph; the list below still works. (${e.javaClass.simpleName})"
+          } finally {
             busy = ""
+          }
         }
     }
 
@@ -153,8 +166,8 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     // Slow auto-rotate until Filip drags or turns it off.
     LaunchedEffect(spin, graph) {
         while (spin && graph != null) {
-            delay(50)
-            yaw += 0.006
+            delay(80)
+            yaw += 0.01
         }
     }
 
@@ -205,6 +218,9 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
 
         // 3D orbit canvas: drag rotates, tap selects the nearest projected node.
         val measurer = rememberTextMeasurer()
+        val yawState = rememberUpdatedState(yaw)
+        val pitchState = rememberUpdatedState(pitch)
+        val zoomState = rememberUpdatedState(zoom)
         val g = graph
         Box(Modifier.fillMaxWidth().height(430.dp).clip(RoundedCornerShape(14.dp))
             .background(Mc.Card).border(1.dp, Mc.Border, RoundedCornerShape(14.dp))) {
@@ -222,14 +238,14 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                             pitch = (pitch + drag.y * 0.008).coerceIn(-1.4, 1.4)
                         }
                     }
-                    .pointerInput(g, yaw, pitch, zoom) {
+                    .pointerInput(g) {
                         detectTapGestures { tap ->
                             val cx = size.width / 2f; val cy = size.height / 2f
-                            val unit = minOf(size.width, size.height) * 0.34f * zoom.toFloat()
+                            val unit = minOf(size.width, size.height) * 0.34f * zoomState.value.toFloat()
                             var best: GraphifyNode? = null; var bd = 48f
                             for (n in g.nodes) {
                                 val p = layout[n.id] ?: continue
-                                val (px, py, _) = GraphifyLayout.project(p, yaw, pitch)
+                                val (px, py, _) = GraphifyLayout.project(p, yawState.value, pitchState.value)
                                 val d = hypot(cx + px.toFloat() * unit - tap.x, cy + py.toFloat() * unit - tap.y)
                                 if (d < bd) { bd = d; best = n }
                             }
@@ -247,24 +263,31 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     for (e in g.edges) {
                         val a = pos[e.from] ?: continue
                         val b = pos[e.to] ?: continue
-                        val hot = selected != null && (e.from == selected!!.id || e.to == selected!!.id)
+                        val selId = selected?.id
+                        val hot = selId != null && (e.from == selId || e.to == selId)
                         drawLine(
                             color = Mc.Border.copy(alpha = if (hot) 0.95f else 0.45f),
                             start = a.second, end = b.second,
                             strokeWidth = if (hot) 2.2f else 1f,
                         )
                     }
-                    // Far nodes first so near ones draw on top.
+                    // Far nodes first so near ones draw on top. Labels capped:
+                    // text measuring is the expensive part on a phone GPU/CPU.
+                    var labelsDrawn = 0
                     for ((n, off, scale) in projected.sortedBy { it.third }) {
+                        if (!off.x.isFinite() || !off.y.isFinite()) continue
                         val r = ((5 + sqrt(n.degree.toDouble()) * 1.5) * scale).toFloat().coerceIn(3f, 22f)
                         drawCircle(kindColor(n.kind).copy(alpha = (0.45 + 0.55 * scale).toFloat().coerceIn(0f, 1f)), r, off)
                         if (selected?.id == n.id) {
                             drawCircle(Mc.Text, r + 4f, off, style = androidx.compose.ui.graphics.drawscope.Stroke(2.5f))
                         }
-                        if (r >= 10f || selected?.id == n.id) {
-                            drawText(measurer, n.label,
-                                topLeft = Offset(off.x + r + 4f, off.y - 8f),
-                                style = TextStyle(color = Mc.Text, fontSize = 11.sp))
+                        if ((r >= 10f || selected?.id == n.id) && labelsDrawn < 24) {
+                            labelsDrawn++
+                            runCatching {
+                                drawText(measurer, n.label.take(40),
+                                    topLeft = Offset(off.x + r + 4f, off.y - 8f),
+                                    style = TextStyle(color = Mc.Text, fontSize = 11.sp))
+                            }
                         }
                     }
                 }
