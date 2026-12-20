@@ -759,6 +759,29 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 Text("${check.status} · ${check.name} · ${check.detail}",
                     color = Mc.Muted, fontSize = 12.sp)
             }
+            Text("SUBAGENTS (FI-9)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text("running ${s18.subRunning} · done ${s18.subDone} · failed ${s18.subFailed} · stale ${s18.subStale}",
+                color = Mc.Muted, fontSize = 12.sp)
+            if (s18.subagents.isEmpty())
+                Text("No subagents registered yet.", color = Mc.Muted, fontSize = 12.sp)
+            s18.subagents.take(20).forEach { n ->
+                Text("${"— ".repeat(n.depth)}${n.label} · ${n.status}" +
+                    (if (n.orphan) " · orphan" else "") +
+                    (if (n.note.isNotBlank()) " · ${n.note}" else ""),
+                    color = Mc.Text, fontSize = 12.sp)
+            }
+            Text("LAYERED MEMORY (FI-6)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text("${s18.memoryTotal} entries · ${s18.memoryPinned} pinned",
+                color = Mc.Muted, fontSize = 12.sp)
+            if (s18.memory.isEmpty())
+                Text("No layered-memory entries yet.", color = Mc.Muted, fontSize = 12.sp)
+            s18.memory.take(15).forEach { m ->
+                Text("${m.title} · ${m.scope}" +
+                    (if (m.project.isNotBlank()) "/${m.project}" else "") +
+                    (if (m.pinned) " · pinned" else "") +
+                    (if (m.body.isNotBlank()) " — ${m.body}" else ""),
+                    color = Mc.Text, fontSize = 12.sp)
+            }
         }
 
 

@@ -905,7 +905,45 @@ class PaletteArtifactsHub(DeskHub):
                 inbox.append({"id": j["id"], "title": self._clean_text(j.get("title"), 300),
                               "result": self._clean_text(j.get("result"), 1000),
                               "acked": j.get("acked") is True})
+        subs_in = out.get("subagents") if isinstance(out.get("subagents"), dict) else {}
+        counts_in = subs_in.get("counts") if isinstance(subs_in.get("counts"), dict) else {}
+        counts = {k: counts_in.get(k) if isinstance(counts_in.get(k), int) else 0
+                  for k in ("total", "running", "done", "failed", "stopped", "stale_running")}
+        budget = [50]
+        def clean_node(n, depth):
+            if not isinstance(n, dict) or budget[0] <= 0 or depth > 8:
+                return None
+            budget[0] -= 1
+            kids = []
+            for c in (n.get("children") or []) if isinstance(n.get("children"), list) else []:
+                k = clean_node(c, depth + 1)
+                if k:
+                    kids.append(k)
+            return {"label": self._clean_text(n.get("label"), 200),
+                    "kind": self._clean(n.get("kind"), 30),
+                    "status": self._clean(n.get("status"), 20),
+                    "note": self._clean_text(n.get("note"), 200),
+                    "orphan": n.get("orphan") is True, "children": kids}
+        tree = []
+        for n in (subs_in.get("tree") or []) if isinstance(subs_in.get("tree"), list) else []:
+            c = clean_node(n, 0)
+            if c:
+                tree.append(c)
+        mem_in = out.get("memory") if isinstance(out.get("memory"), dict) else {}
+        stats_in = mem_in.get("stats") if isinstance(mem_in.get("stats"), dict) else {}
+        entries = []
+        for e in (mem_in.get("entries") or [])[:50] if isinstance(mem_in.get("entries"), list) else []:
+            if isinstance(e, dict):
+                entries.append({"title": self._clean_text(e.get("title"), 200),
+                                "scope": self._clean(e.get("scope"), 20),
+                                "project": self._clean_text(e.get("project"), 100),
+                                "body": self._clean_text(e.get("body"), 500),
+                                "pinned": e.get("pinned") is True})
+        memory = {"stats": {"total": stats_in.get("total") if isinstance(stats_in.get("total"), int) else len(entries),
+                            "pinned": stats_in.get("pinned") if isinstance(stats_in.get("pinned"), int) else 0},
+                  "entries": entries}
         return {"ok": True, "ledger_summary": ledger, "inbox": inbox,
+                "subagents": {"counts": counts, "tree": tree}, "memory": memory,
                 "doctor": {"ok": doc.get("ok") is True, "checks": checks,
                            "runtime_ram_mb": doc.get("runtime_ram_mb") if isinstance(doc.get("runtime_ram_mb"), int) else 0},
                 "needs_count": out.get("needs_count") if isinstance(out.get("needs_count"), int) else 0}

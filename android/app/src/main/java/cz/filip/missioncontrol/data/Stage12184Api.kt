@@ -17,9 +17,18 @@ class LedgerRow(val provider: String, val entries: Int, val totalTokens: Int,
                 val costKnown: Double?, val costComplete: Boolean)
 class InboxRow(val id: String, val title: String, val result: String, val acked: Boolean)
 class DoctorCheckRow(val name: String, val status: String, val detail: String)
+class SubagentRow(val label: String, val kind: String, val status: String,
+                  val note: String, val orphan: Boolean, val depth: Int)
+class MemoryRow(val title: String, val scope: String, val project: String,
+                val body: String, val pinned: Boolean)
 class Stage18Data(val ledger: List<LedgerRow>, val inbox: List<InboxRow>,
                   val checks: List<DoctorCheckRow>, val doctorOk: Boolean,
-                  val ramMb: Int, val needsCount: Int)
+                  val ramMb: Int, val needsCount: Int,
+                  val subagents: List<SubagentRow> = emptyList(),
+                  val subRunning: Int = 0, val subDone: Int = 0,
+                  val subFailed: Int = 0, val subStale: Int = 0,
+                  val memory: List<MemoryRow> = emptyList(),
+                  val memoryTotal: Int = 0, val memoryPinned: Int = 0)
 
 object Stage12184Parse {
     fun ideas(o: JSONObject): IdeasData {
@@ -69,8 +78,38 @@ object Stage12184Parse {
                     r.optString("detail").take(300))
             }
         }
+        val subs = mutableListOf<SubagentRow>()
+        val subObj = o.optJSONObject("subagents") ?: JSONObject()
+        fun walk(a: org.json.JSONArray?, depth: Int) {
+            if (a == null || depth > 8) return
+            for (i in 0 until a.length()) {
+                if (subs.size >= 50) return
+                val r = a.optJSONObject(i) ?: continue
+                subs += SubagentRow(
+                    r.optString("label").ifBlank { r.optString("kind") }.take(200),
+                    r.optString("kind"), r.optString("status", "unknown"),
+                    r.optString("note").take(200), r.optBoolean("orphan"), depth)
+                walk(r.optJSONArray("children"), depth + 1)
+            }
+        }
+        walk(subObj.optJSONArray("tree"), 0)
+        val sc = subObj.optJSONObject("counts") ?: JSONObject()
+        val mem = mutableListOf<MemoryRow>()
+        val memObj = o.optJSONObject("memory") ?: JSONObject()
+        memObj.optJSONArray("entries")?.let { a ->
+            for (i in 0 until minOf(a.length(), 50)) {
+                val r = a.optJSONObject(i) ?: continue
+                mem += MemoryRow(r.optString("title").take(200),
+                    r.optString("scope"), r.optString("project").take(100),
+                    r.optString("body").take(300), r.optBoolean("pinned"))
+            }
+        }
+        val ms = memObj.optJSONObject("stats") ?: JSONObject()
         return Stage18Data(ledger, inbox, checks, doc.optBoolean("ok"),
-            doc.optInt("runtime_ram_mb"), o.optInt("needs_count"))
+            doc.optInt("runtime_ram_mb"), o.optInt("needs_count"),
+            subs, sc.optInt("running"), sc.optInt("done"),
+            sc.optInt("failed"), sc.optInt("stale_running"),
+            mem, ms.optInt("total", mem.size), ms.optInt("pinned"))
     }
 }
 
