@@ -133,6 +133,22 @@ class Base(unittest.TestCase):
         return {"auto": auto, "mutation_id": mid, "ts": ts,
                 "sig": (key or self.key).sign(f"desk-chat-auto|{mid}|{ts}|{h}") if sig else ""}
 
+    def signed_org(self, chat_id="c-1", key=None, mid=None, sig=True, **fields):
+        mid = mid or secrets.token_hex(8)
+        ts = int(time.time())
+        h = hashlib.sha256(json.dumps(dict({"chat_id": chat_id}, **fields), sort_keys=True,
+                                      separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        return dict(fields, mutation_id=mid, ts=ts,
+                    sig=(key or self.key).sign(f"desk-chat-org|{mid}|{ts}|{h}") if sig else "")
+
+    def signed_kill_switch(self, on=True, key=None, mid=None, sig=True):
+        mid = mid or secrets.token_hex(8)
+        ts = int(time.time())
+        h = hashlib.sha256(json.dumps({"on": on}, sort_keys=True,
+                                      separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        return {"on": on, "mutation_id": mid, "ts": ts,
+                "sig": (key or self.key).sign(f"desk-kill-switch|{mid}|{ts}|{h}") if sig else ""}
+
     def signed_load(self, model="qwen36", key=None, mid=None):
         mid = mid or secrets.token_hex(8)
         ts = int(time.time())
@@ -458,6 +474,16 @@ class Chats(Base):
         for raw in ({}, {"chats": {"x": 1}}, {"chats": None}):
             self.assertEqual(self.hub(FakeOpener((200, raw))).chats(), {"chats": []})
 
+    def test_list_pinned_archived_strict_bools(self):
+        # Like auto: only a real bool is true; absent (old daemon) or junk reads as False.
+        raw = {"chats": [dict(CHAT, id="c-1", pinned=True, archived=False, title="Override"),
+                         dict(CHAT, id="c-2", pinned="true", archived=1),
+                         dict(CHAT, id="c-3")]}
+        out = self.hub(FakeOpener((200, raw))).chats()["chats"]
+        self.assertEqual([(c["pinned"], c["archived"]) for c in out],
+                         [(True, False), (False, False), (False, False)])
+        self.assertEqual(out[0]["title"], "Override")             # title carries the override
+
 
 class Auto(Base):
     def test_turn_on_is_tier_0_and_forwards_only_auto_and_mutation(self):
@@ -549,6 +575,208 @@ class Auto(Base):
         d = self.signed_auto(auto=True)
         self.assertEqual(self.err(hub.set_chat_auto, TH, "c-1", d).status, 503)
         self.assertEqual(hub.set_chat_auto(TH, "c-1", d)[0], 200)       # offline released the signature
+
+
+AGENTS = {"queue": [
+              {"id": "msg_2", "agent": "muse@cloud", "type": "job.run", "chat": "c-1", "state": "queued",
+               "position": 1, "ahead": 0, "position_at_accept": 2, "enqueued_at": "2026-12-20T05:00:00Z",
+               "waited_ms": 42000, "reason": "per_agent_cap",
+               "reason_detail": "per-agent cap 1/1 — muse@cloud already running " + TOKEN,
+               "blocked_by": "muse@cloud", "secret": "drop me", "body": {"text": "drop me too"}},
+              {"id": "", "agent": "drop"}, "junk",
+              {"id": "msg_3", "agent": "gemini", "type": "chat.send", "chat": "", "state": "queued",
+               "position": "2", "ahead": True, "waited_ms": -5, "enqueued_at": "yesterday",
+               "reason": "kill_switch", "reason_detail": "kill switch is on", "blocked_by": "kill_switch"}],
+          "running": [
+              {"id": "msg_1", "agent": "muse@cloud", "type": "job.run", "chat": "c-1", "state": "running",
+               "position": 0, "ahead": 0, "position_at_accept": 1, "enqueued_at": "2026-12-20T04:59:00Z",
+               "started_at": "2026-12-20T05:00:00Z", "waited_ms": 60000, "running_ms": 30000,
+               "reason": "drop me", "secret": "drop me"}],
+          "sessions": [
+              {"agent": "muse@cloud", "chat": "c-1", "state": "idle",
+               "started_at": "2026-12-20T04:00:00Z", "last_activity": "2026-12-20T05:01:00Z",
+               "turns": 7, "secret": "drop me"},
+              {"agent": "", "chat": "", "state": "drop"}, "junk"],
+          "counts": {"queued": 2, "running": 1, "sessions": 1,
+                     "queued_by_agent": {"muse@cloud": 1, "gemini": 1, "bad": "x", "": 3},
+                     "running_by_agent": {"muse@cloud": 1}, "extra": "drop me"},
+          "caps": {"max_concurrent": 3, "per_agent": 1, "queue_cap": 100, "daily_cap": 500,
+                   "usage_today_by_agent": {"muse@cloud": 12}, "extra": "drop me"},
+          "kill_switch": False, "state_corrupt": False, "generated_at": "2026-12-20T05:01:30Z",
+          "token": TOKEN, "extra": "drop me"}
+
+
+class Org(Base):
+    def test_pin_and_rename_tier_0_forwards_only_present_fields(self):
+        op = FakeOpener((200, {"id": "c-1", "pinned": True, "archived": False,
+                               "title": "Night run", "token": TOKEN}))
+        d = self.signed_org(pinned=True, title="  Night run  ")   # daemon trims the title
+        status, result = self.hub(op).set_chat_org(TH, "c-1", d)
+        self.assertEqual((status, result),
+                         (200, {"id": "c-1", "pinned": True, "archived": False, "title": "Night run"}))
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"]),
+                         ("POST", "http://127.0.0.1:17871/api/chats/c-1/org"))
+        self.assertEqual(call["body"], {"pinned": True, "title": "  Night run  ",
+                                        "mutation_id": d["mutation_id"]})   # no archived invented
+        args, kwargs = self.verifies[0]
+        h = hashlib.sha256(b'{"chat_id":"c-1","pinned":true,"title":"  Night run  "}').hexdigest()
+        self.assertEqual(args[1], f"desk-chat-org|{d['mutation_id']}|{d['ts']}|{h}")
+        self.assertEqual(kwargs.get("tier"), "0")
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_archive_and_clear_title_need_no_fingerprint(self):
+        op = FakeOpener((200, {"id": "c-1", "pinned": False, "archived": True, "title": ""}))
+        status, result = self.hub(op).set_chat_org(
+            TH, "c-1", self.signed_org(archived=True, title="", sig=False))
+        self.assertEqual((status, result),
+                         (200, {"id": "c-1", "pinned": False, "archived": True, "title": ""}))
+        self.assertEqual(self.verifies[0][1].get("tier"), "0")
+        # A signature sent anyway must still be valid (tier 0 rule): a bogus one is refused.
+        d = dict(self.signed_org(pinned=True, sig=False), sig="AAAA")
+        self.assertEqual(self.err(self.hub(FakeOpener()).set_chat_org, TH, "c-1", d).status, 403)
+
+    def test_validation_table_and_unknown_field(self):
+        for chat_id, d in (("bad id!", self.signed_org(pinned=True)),
+                           ("..", self.signed_org(pinned=True)),
+                           ("c-1", dict(self.signed_org(pinned=True), extra=True)),
+                           ("c-1", self.signed_org(pinned="true")),
+                           ("c-1", self.signed_org(archived=1)),
+                           ("c-1", self.signed_org(title=42)),
+                           ("c-1", self.signed_org(title="x" * 121)),
+                           ("c-1", self.signed_org(title="a\nb")),
+                           ("c-1", self.signed_org()),                    # no org field at all
+                           ("c-1", dict(self.signed_org(pinned=True), mutation_id="short")),
+                           ("c-1", "not-a-dict")):
+            op = FakeOpener((200, {"id": "c-1", "pinned": True, "archived": False, "title": ""}))
+            e = self.err(self.hub(op).set_chat_org, TH, chat_id, d)
+            self.assertEqual((e.status, e.code), (400, "bad_args"), (chat_id, d))
+            self.assertEqual(op.calls, [], (chat_id, d))
+
+    def test_replay_dedupe_and_mutation_reuse(self):
+        op = FakeOpener((200, {"id": "c-1", "pinned": True, "archived": False, "title": ""}))
+        hub = self.hub(op)
+        d = self.signed_org(pinned=True)
+        self.assertEqual(hub.set_chat_org(TH, "c-1", d)[1]["pinned"], True)
+        again = hub.set_chat_org(TH, "c-1", d)                    # lost response: same body replays
+        self.assertEqual((again[0], again[1].get("deduped")), (200, True))
+        self.assertEqual(len(op.calls), 1)
+        other = self.signed_org(pinned=False, mid=d["mutation_id"], sig=False)
+        e = self.err(hub.set_chat_org, TH, "c-1", other)
+        self.assertEqual((e.status, e.code), (409, "mutation_id_reused"))
+        self.assertEqual(len(op.calls), 1)
+
+    def test_daemon_echo_validated_and_signature_released(self):
+        for echo in ({"id": "c-2", "pinned": True, "archived": False, "title": ""},
+                     {"id": "c-1", "pinned": False, "archived": False, "title": ""},
+                     {"id": "c-1", "pinned": "true", "archived": False, "title": ""},
+                     {"id": "c-1", "pinned": True, "archived": False},          # no title string
+                     {"id": "c-1", "pinned": True, "archived": False, "title": "other"},
+                     {}):
+            op = FakeOpener((200, echo),
+                            (200, {"id": "c-1", "pinned": True, "archived": False, "title": "Fix it"}))
+            hub = self.hub(op)
+            d = self.signed_org(pinned=True, title="Fix it")
+            self.assertEqual(self.err(hub.set_chat_org, TH, "c-1", d).status, 502, echo)
+            self.assertEqual(hub.set_chat_org(TH, "c-1", d)[1]["pinned"], True, echo)  # retry, same sig
+
+
+class Agents(Base):
+    def test_snapshot_sanitised_reason_kept_junk_dropped(self):
+        op = FakeOpener((200, AGENTS))
+        out = self.hub(op).agents()
+        self.assertEqual(op.calls[0]["url"], "http://127.0.0.1:17871/api/bots/queue")
+        self.assertEqual([q["id"] for q in out["queue"]], ["msg_2", "msg_3"])
+        q = out["queue"][0]
+        self.assertEqual((q["agent"], q["position"], q["ahead"], q["waited_ms"]),
+                         ("muse@cloud", 1, 0, 42000))
+        self.assertEqual(q["reason"], "per_agent_cap")
+        self.assertIn("per-agent cap 1/1", q["reason_detail"])
+        self.assertEqual(q["blocked_by"], "muse@cloud")
+        self.assertNotIn("secret", q)
+        self.assertNotIn("body", q)
+        bad = out["queue"][1]                                     # malformed ints/stamp read as 0/""
+        self.assertEqual((bad["position"], bad["ahead"], bad["waited_ms"], bad["enqueued_at"]),
+                         (0, 0, 0, ""))
+        self.assertEqual(bad["reason"], "kill_switch")
+        run = out["running"][0]
+        self.assertEqual((run["started_at"], run["running_ms"]), ("2026-12-20T05:00:00Z", 30000))
+        self.assertNotIn("reason", run)
+        self.assertNotIn("secret", run)
+        self.assertEqual(out["sessions"], [{"agent": "muse@cloud", "chat": "c-1", "state": "idle",
+                                            "started_at": "2026-12-20T04:00:00Z",
+                                            "last_activity": "2026-12-20T05:01:00Z", "turns": 7}])
+        self.assertEqual(out["counts"], {"queued": 2, "running": 1, "sessions": 1,
+                                         "queued_by_agent": {"muse@cloud": 1, "gemini": 1},
+                                         "running_by_agent": {"muse@cloud": 1}})
+        self.assertEqual(out["caps"], {"max_concurrent": 3, "per_agent": 1, "queue_cap": 100,
+                                       "daily_cap": 500, "usage_today_by_agent": {"muse@cloud": 12}})
+        self.assertIs(out["kill_switch"], False)
+        self.assertIs(out["state_corrupt"], False)
+        self.assertEqual(out["generated_at"], "2026-12-20T05:01:30Z")
+        self.assertNotIn(TOKEN, json.dumps(out))
+        self.assertNotIn("extra", out)
+
+    def test_structurally_wrong_answer_is_502(self):
+        for raw in ({}, dict(AGENTS, queue={}), dict(AGENTS, running=None),
+                    dict(AGENTS, sessions="x"), dict(AGENTS, counts=[]), dict(AGENTS, caps=None),
+                    dict(AGENTS, kill_switch="false"), dict(AGENTS, kill_switch=0)):
+            e = self.err(self.hub(FakeOpener((200, raw))).agents)
+            self.assertEqual((e.status, e.code), (502, "relay_bad_response"), raw)
+
+
+class KillSwitch(Base):
+    def test_on_is_tier_h_and_forwards_only_on_and_mutation(self):
+        op = FakeOpener((200, {"kill_switch": True, "token": TOKEN}))
+        d = self.signed_kill_switch(on=True)                      # every-time key: the fingerprint
+        status, result = self.hub(op).set_kill_switch(TH, d)
+        self.assertEqual((status, result), (200, {"kill_switch": True}))
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"]),
+                         ("POST", "http://127.0.0.1:17871/api/bots/kill-switch"))
+        self.assertEqual(call["body"], {"on": True, "mutation_id": d["mutation_id"]})
+        args, kwargs = self.verifies[0]
+        h = hashlib.sha256(b'{"on":true}').hexdigest()
+        self.assertEqual(args[1], f"desk-kill-switch|{d['mutation_id']}|{d['ts']}|{h}")
+        self.assertEqual(kwargs.get("tier"), "H")                 # fingerprint, on and off
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_unsigned_and_window_key_refused_at_tier_h(self):
+        op = FakeOpener((200, {"kill_switch": True}))
+        hub = self.hub(op)
+        e = self.err(hub.set_kill_switch, TH, self.signed_kill_switch(on=True, sig=False))
+        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "H"))
+        m = Key()                                                 # the 5-minute window key is not enough
+        ts = int(time.time())
+        self.claude.register_key(TH, m.spki, "m", {"ts": ts, "sig": self.key.sign(f"keyreg|m|{m.spki}|{ts}")})
+        e = self.err(hub.set_kill_switch, TH, self.signed_kill_switch(on=False, key=m))
+        self.assertEqual((e.status, e.code, e.fields.get("tier")), (403, "fingerprint", "H"))
+        self.assertEqual(op.calls, [])                            # refused at the Pi, daemon never called
+        self.assertTrue(all(k.get("tier") == "H" for _, k in self.verifies))
+
+    def test_validation_table_and_unknown_field(self):
+        for d in (dict(self.signed_kill_switch(), extra=True),
+                  self.signed_kill_switch(on="true"), self.signed_kill_switch(on=1),
+                  {k: v for k, v in self.signed_kill_switch().items() if k != "on"},
+                  dict(self.signed_kill_switch(), mutation_id="short"), "not-a-dict"):
+            op = FakeOpener((200, {"kill_switch": True}))
+            e = self.err(self.hub(op).set_kill_switch, TH, d)
+            self.assertEqual((e.status, e.code), (400, "bad_args"), d)
+            self.assertEqual(op.calls, [], d)
+
+    def test_replay_dedupe_echo_validated_and_signature_released(self):
+        op = FakeOpener((200, {"kill_switch": False}),            # wrong echo: 502, sig released
+                        (200, {"kill_switch": True}))
+        hub = self.hub(op)
+        d = self.signed_kill_switch(on=True)
+        self.assertEqual(self.err(hub.set_kill_switch, TH, d).status, 502)
+        self.assertEqual(hub.set_kill_switch(TH, d)[1], {"kill_switch": True})   # retry, same sig
+        again = hub.set_kill_switch(TH, d)                        # lost response: same body replays
+        self.assertEqual((again[0], again[1].get("deduped")), (200, True))
+        self.assertEqual(len(op.calls), 2)
+        other = self.signed_kill_switch(on=False, mid=d["mutation_id"])
+        e = self.err(hub.set_kill_switch, TH, other)
+        self.assertEqual((e.status, e.code), (409, "mutation_id_reused"))
 
 
 class Load(Base):
@@ -1032,6 +1260,13 @@ class Tiers(unittest.TestCase):
         for bad in ("true", 1, None, 0):
             self.assertEqual(tiers.chat_auto_tier(bad), "H", bad)        # malformed never slips in at tier 0
 
+    def test_chat_org_is_0_and_kill_switch_is_h(self):
+        self.assertEqual(tiers.chat_org_tier(), "0")                     # pin/archive/rename: everyday
+        self.assertEqual(tiers.kill_switch_tier(True), "H")              # pauses every bot: fingerprint
+        self.assertEqual(tiers.kill_switch_tier(False), "H")             # resuming them too
+        for bad in ("true", 1, None, 0):
+            self.assertEqual(tiers.kill_switch_tier(bad), "H", bad)      # malformed stays H fail-closed
+
 
 @unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class Http(Base):
@@ -1085,6 +1320,34 @@ class Http(Base):
         client = TestClient(mcpi.make_app(off))
         for r in (client.get("/api/desk/chats", headers=h2),
                   client.post("/api/desk/chats/c-1/auto", headers=h2, json={})):
+            self.assertEqual((r.status_code, r.json()["error"]), (404, "not_configured"))
+
+    def test_org_and_agents_routes_auth_and_not_configured(self):
+        self.state.desk.opener = FakeOpener(
+            (200, {"id": "c-1", "pinned": True, "archived": False, "title": ""}),
+            (200, AGENTS), (200, {"kill_switch": True}))
+        self.assertEqual(self.c.post("/api/desk/chats/c-1/org", json={}).status_code, 401)
+        self.assertEqual(self.c.get("/api/desk/agents").status_code, 401)
+        self.assertEqual(self.c.post("/api/desk/agents/kill-switch", json={}).status_code, 401)
+        r = self.c.post("/api/desk/chats/c-1/org", headers=self.h,
+                        json=self.signed_org(pinned=True, sig=False))    # tier 0: no fingerprint
+        self.assertEqual((r.status_code, r.json()["pinned"]), (200, True))
+        r = self.c.get("/api/desk/agents", headers=self.h)
+        self.assertEqual((r.status_code, r.json()["queue"][0]["reason"]), (200, "per_agent_cap"))
+        # The kill switch without a fingerprint is refused at the Pi; the daemon is not called.
+        r = self.c.post("/api/desk/agents/kill-switch", headers=self.h,
+                        json=self.signed_kill_switch(on=True, sig=False))
+        self.assertEqual((r.status_code, r.json()["error"], r.json()["tier"]), (403, "fingerprint", "H"))
+        r = self.c.post("/api/desk/agents/kill-switch", headers=self.h, json=self.signed_kill_switch(on=True))
+        self.assertEqual((r.status_code, r.json()), (200, {"kill_switch": True}))
+        self.assertNotIn(TOKEN, r.text)
+        off = mcpi.AppState(dict(mcpi.DEFAULTS, PC_TOKEN="pc-test"))
+        t2 = off.add_token("x")
+        h2 = {"Authorization": "Bearer " + t2}
+        client = TestClient(mcpi.make_app(off))
+        for r in (client.post("/api/desk/chats/c-1/org", headers=h2, json={}),
+                  client.get("/api/desk/agents", headers=h2),
+                  client.post("/api/desk/agents/kill-switch", headers=h2, json={})):
             self.assertEqual((r.status_code, r.json()["error"]), (404, "not_configured"))
 
     def test_local_load_routes_auth_and_not_configured(self):

@@ -12,8 +12,9 @@ proposal/doc/skola session, usage-guard actions, and laptop host actions
 signature, if sent, must still be valid.
 
 Tier "H" (a fingerprint every time) is kept ONLY for the really important:
-key/device registration (claude_hub.register_key replacing/vouching a key)
-and gate-config (sessions_hub.set_config: changing what auto-approves).
+key/device registration (claude_hub.register_key replacing/vouching a key),
+gate-config (sessions_hub.set_config: changing what auto-approves) and the
+bots kill switch (desk_hub.set_kill_switch: pausing/resuming every bot).
 Unknown or malformed actions stay "H" fail-closed.
 
 Tiers:
@@ -193,6 +194,20 @@ def chat_queue_tier(action) -> str:
     (Filip 2026-12-18), slash commands in the text included. Anything unknown is H fail-closed;
     desk_hub refuses unknown actions before this anyway."""
     return "0" if action in ("add", "edit", "send_now", "move", "remove") else "H"
+
+
+def chat_org_tier() -> str:
+    """Pinning/archiving/renaming one mc-desk chat from the phone (desk_hub.py): no fingerprint
+    (everyday, Filip 2026-12-18). desk_hub refuses a malformed body (non-bool pinned/archived,
+    a bad title, no field at all) with 400 before this is ever asked to verify."""
+    return "0"
+
+
+def kill_switch_tier(on) -> str:
+    """Flipping the bots kill switch from the phone (desk_hub.py): really important - it pauses
+    or resumes every bot - so a fingerprint every time, on AND off. A non-boolean stays "H"
+    fail-closed; desk_hub refuses it with 400 before this anyway."""
+    return "H" if isinstance(on, bool) else "H"
 
 
 def chat_checkpoint_tier(mode) -> str:

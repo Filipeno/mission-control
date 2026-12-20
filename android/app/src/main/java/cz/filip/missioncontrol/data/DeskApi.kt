@@ -26,6 +26,9 @@ import kotlin.coroutines.resume
  *   POST /api/desk/chats   {engine,model,folder,title,first_message,effort,auto,mutation_id,ts,sig}
  *                              -> 201 {id,engine,model,effort,folder,title,state,auto}; errors {error,detail}.
  *   POST /api/desk/chats/{id}/auto {auto,mutation_id,ts,sig} -> {id,auto}
+ *   POST /api/desk/chats/{id}/org  {pinned?,archived?,title?,mutation_id,ts,sig} (tier 0, see DeskOrg)
+ *   GET  /api/desk/agents -> {queue,running,sessions,counts,caps,kill_switch,generated_at}
+ *   POST /api/desk/agents/kill-switch {on,mutation_id,ts,sig} (tier H fingerprint, see DeskAgents)
  *   POST /api/desk/local/load {model,mutation_id,ts,sig} -> {state,model,loaded_id,error?}
  *   GET  /api/desk/local/load -> {state,model,loaded_id,error?}   (state: idle|loading|loaded|failed)
  *   GET  /api/desk/commands?engine=<id> -> {commands:[{name,args,description,engines}]}
@@ -45,6 +48,9 @@ import kotlin.coroutines.resume
  *   desk-chat|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
  *     {engine,model,folder,title,first_message,effort,auto}>
  *   desk-chat-auto|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {chat_id,auto}>
+ *   desk-chat-org|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
+ *     {chat_id} plus only the present pinned/archived/title fields>
+ *   desk-kill-switch|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {on}> (tier H)
  *   desk-local-load|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {model}>
  * Queue mutations follow the same prepared/signed envelope as sendAuto (mutation_id/ts/sig in the
  * body, unknown fields refused by mc-pi; tiers.chat_queue_tier in pi/tiers.py): add/edit/send_now
@@ -130,10 +136,21 @@ class DeskChatSummary(
     val contextPct: Int? = null, val agent: String = "",
     /** Round 6i queued-message count; null when the daemon/Pi does not send it (never invented). */
     val queueCount: Int? = null,
+    /** Round 2 organisation: absent on an old Pi/daemon parses as false (never invented as on). */
+    val pinned: Boolean = false, val archived: Boolean = false,
 ) {
     /** Same row with a new AUTO state (the toggle's confirmed answer, before the next list refresh). */
-    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a, lastActivity, contextPct, agent, queueCount)
+    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a, lastActivity, contextPct, agent, queueCount, pinned, archived)
+
+    /** Same row with org fields replaced; a null argument keeps the current value (optimistic row). */
+    fun withOrg(pinned: Boolean? = null, archived: Boolean? = null, title: String? = null) = DeskChatSummary(
+        id, engine, model, effort, folder, title ?: this.title, state, auto, lastActivity,
+        contextPct, agent, queueCount, pinned ?: this.pinned, archived ?: this.archived,
+    )
 }
+
+/** The echoed fields of POST /api/desk/chats/{id}/org; a null field was not echoed by mc-pi. */
+class DeskOrgState(val id: String, val pinned: Boolean?, val archived: Boolean?, val title: String?)
 
 /** The answer of POST /api/desk/chats/{id}/auto. */
 class DeskAutoState(val id: String, val auto: Boolean)
@@ -263,6 +280,9 @@ object DeskParse {
                     // A real whole number within the daemon's 20/chat cap; "2"/2.5/true/absent stay null.
                     queueCount = (c.opt("queue_count") as? Number)?.toDouble()
                         ?.takeIf { it.isFinite() && it % 1.0 == 0.0 && it in 0.0..20.0 }?.toInt(),
+                    // Absent/wrong-typed ("true"/1) reads as false, like auto: never a phantom pin.
+                    pinned = c.boolStrict("pinned") == true,
+                    archived = c.boolStrict("archived") == true,
                 )
             }
             .distinctBy { it.id }
@@ -276,6 +296,12 @@ object DeskParse {
     /** Null unless id is a string and auto a real bool: a missing/"false" auto must never read as a confirmed OFF. */
     fun autoState(j: JSONObject): DeskAutoState? =
         j.boolStrict("auto")?.let { DeskAutoState(j.strStrict("id"), it) }
+
+    /** Org echo: only real bools / a real string count; absent fields stay null (not echoed). */
+    fun orgState(j: JSONObject): DeskOrgState = DeskOrgState(
+        id = j.strStrict("id"), pinned = j.boolStrict("pinned"),
+        archived = j.boolStrict("archived"), title = j.opt("title") as? String,
+    )
 
     /**
      * A queue answer, or null when it is malformed (no queue array): a missing queue must never
@@ -500,6 +526,76 @@ object DeskAuto {
 }
 
 /**
+ * Organising one chat (round 2): pin / archive / rename. Tier 0 (no fingerprint, sig ""),
+ * like AUTO. Only the fields being changed are present: the signed content is {chat_id}
+ * plus exactly those fields, and the body carries exactly those fields, so mc-pi hashing
+ * the posted fields gets the same content. THE one place this signed text is built.
+ */
+object DeskOrg {
+    fun tier(): String = "0"   // pin/archive/rename: no fingerprint, like AUTO
+
+    /** Why this org change must not be sent, or null. A rename must say something. */
+    fun problem(pinned: Boolean?, archived: Boolean?, title: String?): String? = when {
+        pinned == null && archived == null && title == null -> "Nothing to change."
+        title != null && title.isBlank() -> "The name cannot be empty."
+        title != null && title.trim().length > 200 -> "The name is too long (200 characters at most)."
+        else -> null
+    }
+
+    fun content(chatId: String, pinned: Boolean?, archived: Boolean?, title: String?): Map<String, Any?> {
+        val m = mutableMapOf<String, Any?>("chat_id" to chatId)
+        if (pinned != null) m["pinned"] = pinned
+        if (archived != null) m["archived"] = archived
+        if (title != null) m["title"] = title
+        return m
+    }
+
+    /** `desk-chat-org|<mutation_id>|<ts>|<content hash of {chat_id,pinned?,archived?,title?}>`. */
+    fun signedText(mutationId: String, ts: Long, chatId: String, pinned: Boolean?, archived: Boolean?, title: String?): String =
+        "desk-chat-org|$mutationId|$ts|${NeedsSigning.contentHash(content(chatId, pinned, archived, title))}"
+
+    fun body(pinned: Boolean?, archived: Boolean?, title: String?, mutationId: String, ts: Long, sig: String): JSONObject {
+        val b = JSONObject()
+        if (pinned != null) b.put("pinned", pinned)
+        if (archived != null) b.put("archived", archived)
+        if (title != null) b.put("title", title)
+        return b.put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
+    }
+
+    /** The org route for [chatId], percent-encoded like [DeskAuto.path]. */
+    fun path(chatId: String): String = DeskAuto.path(chatId).removeSuffix("/auto") + "/org"
+}
+
+/**
+ * Pure list logic for the Chats tab (round 2): Pinned / Recent / Archived sections and the
+ * search filter. Archived wins over pinned (an archived chat never sits in Pinned), order
+ * inside a section is the incoming last-used-first order, and search covers archived too
+ * (the UI labels them). No Android, unit-tested.
+ */
+object DeskChatSections {
+    class Sections(val pinned: List<DeskChatSummary>, val recent: List<DeskChatSummary>, val archived: List<DeskChatSummary>) {
+        val total: Int get() = pinned.size + recent.size + archived.size
+    }
+
+    /** Every whitespace-separated word must appear in title, folder or engine (case-insensitive). */
+    fun matches(chat: DeskChatSummary, query: String): Boolean {
+        val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return true
+        val hay = listOf(chat.title, chat.folder, chat.engine, chat.agent).joinToString(" ").lowercase()
+        return words.all { it in hay }
+    }
+
+    fun sections(chats: List<DeskChatSummary>, query: String): Sections {
+        val shown = chats.filter { matches(it, query) }
+        return Sections(
+            pinned = shown.filter { it.pinned && !it.archived },
+            recent = shown.filter { !it.pinned && !it.archived },
+            archived = shown.filter { it.archived },
+        )
+    }
+}
+
+/**
  * Queue mutations of one chat (round 6i): add (send-or-queue) and edit/remove/move/send_now on a
  * queued row. Same prepared/signed envelope as [DeskAuto] — {fields, mutation_id, ts, sig}.
  * Tiers mirror pi/tiers.py chat_queue_tier exactly: every known op is tier 0 (sig "",
@@ -616,6 +712,14 @@ class DeskPreparedAuto(
     fun body(sig: String): String = DeskAuto.body(auto, mutationId, ts, sig).toString()
 }
 
+/** An org attempt (pin/archive/rename): posts [body] with sig "" (tier 0). */
+class DeskPreparedOrg(
+    val chatId: String, val pinned: Boolean?, val archived: Boolean?, val title: String?,
+    val mutationId: String, val ts: Long, val signedText: String,
+) {
+    fun body(sig: String): String = DeskOrg.body(pinned, archived, title, mutationId, ts, sig).toString()
+}
+
 /** A queue-add attempt: [body] with sig "" (tier 0) is what is posted. */
 class DeskPreparedQueueAdd(
     val chatId: String, val text: String, val mutationId: String, val ts: Long, val signedText: String,
@@ -711,6 +815,32 @@ class DeskClient(
                 else DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the requested AUTO state for this chat")
             }
             else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskAutoState>)
+        }
+
+    /** One fresh mutation_id per org attempt, exactly like [prepare]: a retry is a new attempt. Title trimmed once, here. */
+    fun prepareOrg(chatId: String, pinned: Boolean? = null, archived: Boolean? = null, title: String? = null): DeskPreparedOrg {
+        val id = chatId.trim(); val t = title?.trim()
+        val mid = newId(); val ts = nowSec()
+        return DeskPreparedOrg(id, pinned, archived, t, mid, ts, DeskOrg.signedText(mid, ts, id, pinned, archived, t))
+    }
+
+    /**
+     * Post one org change. A 2xx whose echo contradicts the request (another chat, the opposite
+     * pin/archive, a different title) is an error, never a shown state; fields mc-pi does not
+     * echo are reconciled by the next list refresh.
+     */
+    fun sendOrg(p: DeskPreparedOrg, sig: String): DeskResult<DeskOrgState> =
+        when (val r = exchange("POST", DeskOrg.path(p.chatId), p.body(sig))) {
+            is DeskResult.Ok -> {
+                val st = DeskParse.orgState(r.value)
+                val clash = (st.id.isNotBlank() && st.id != p.chatId) ||
+                    (p.pinned != null && st.pinned != null && st.pinned != p.pinned) ||
+                    (p.archived != null && st.archived != null && st.archived != p.archived) ||
+                    (p.title != null && st.title != null && st.title != p.title)
+                if (clash) DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the requested change for this chat")
+                else DeskResult.Ok(st)
+            }
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskOrgState>)
         }
 
     /** The slash commands for [engine] ("" = all engines). A malformed answer is an error, never an empty menu. */
@@ -843,6 +973,35 @@ class DeskClient(
                 if (((r.value.opt("id") as? String) ?: "") == id.trim() && r.value.opt("deleted") == true)
                     DeskResult.Ok(true)
                 else DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the delete")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<Boolean>)
+        }
+
+    /** The agents overview. A malformed answer is an error, never "no agents". */
+    fun fetchAgents(): DeskResult<DeskAgentsState> =
+        when (val r = exchange("GET", "/api/desk/agents", null)) {
+            is DeskResult.Ok -> DeskAgentsParse.agents(r.value)?.let { DeskResult.Ok(it) }
+                ?: DeskResult.Error(502, "relay_bad_response", "mc-pi sent no agents overview")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskAgentsState>)
+        }
+
+    /** One fresh mutation_id per kill-switch attempt, exactly like [prepare]. */
+    fun prepareKillSwitch(on: Boolean): DeskPreparedKillSwitch {
+        val mid = newId(); val ts = nowSec()
+        return DeskPreparedKillSwitch(on, mid, ts, DeskAgents.signedText(mid, ts, on))
+    }
+
+    /**
+     * Post one kill-switch flip (tier H: [sig] is the fingerprint signature). The answer must
+     * confirm the requested state (kill_switch/on echo, or ok=true); the opposite state, or
+     * silence, is an error, never a shown switch position.
+     */
+    fun sendKillSwitch(p: DeskPreparedKillSwitch, sig: String): DeskResult<Boolean> =
+        when (val r = exchange("POST", "/api/desk/agents/kill-switch", p.body(sig))) {
+            is DeskResult.Ok -> {
+                val echoed = DeskAgentsParse.killSwitch(r.value)
+                if (echoed == p.on || (echoed == null && r.value.opt("ok") == true)) DeskResult.Ok(p.on)
+                else DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the kill switch state")
+            }
             else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<Boolean>)
         }
 
@@ -1077,6 +1236,230 @@ class DeskPreparedRoutine(
     fun body(sig: String): String = DeskRoutines.body(bodyContent, mutationId, ts, sig).toString()
 }
 
+// ------------------------------------------------------------------------------------------------ agents (round 2)
+
+/** One queued agent job. [reasonDetail] is mc-pi's own why-line; [blockedBy] names what it waits on. */
+class DeskAgentQueueItem(
+    val id: String, val agent: String, val title: String, val chatId: String, val state: String,
+    val reason: String, val reasonDetail: String, val blockedBy: String, val createdAt: String,
+)
+
+/** One running agent job/session. */
+class DeskAgentRunning(
+    val id: String, val agent: String, val title: String, val chatId: String,
+    val state: String, val startedAt: String,
+)
+
+/**
+ * One agent card: running/queued counts and today's usage against its daily cap.
+ * A null count/usage/cap means mc-pi did not report it (shown as not reported, never 0).
+ */
+class DeskAgentCard(
+    val name: String, val running: Int?, val queued: Int?,
+    val usedToday: Int?, val dailyCap: Int?,
+)
+
+/**
+ * GET /api/desk/agents as the Agents screen shows it. [killSwitch] null = mc-pi did not say
+ * (never read as off). [usedToday]/[dailyCap] are the fleet totals when reported.
+ */
+class DeskAgentsState(
+    val queue: List<DeskAgentQueueItem>, val running: List<DeskAgentRunning>,
+    val cards: List<DeskAgentCard>, val sessionsCount: Int,
+    val killSwitch: Boolean?, val generatedAt: String,
+    val usedToday: Int?, val dailyCap: Int?,
+    val queueTotal: Int?, val runningTotal: Int?,
+)
+
+private fun JSONObject.firstStr(vararg keys: String): String {
+    for (k in keys) {
+        val v = strStrict(k)
+        if (v.isNotBlank()) return v
+    }
+    return ""
+}
+
+/** First whole, non-negative number among [keys]; "3"/3.5/true/absent stay null (never invented). */
+private fun JSONObject.agentInt(vararg keys: String): Int? {
+    for (k in keys) {
+        val n = (opt(k) as? Number)?.toDouble() ?: continue
+        if (n.isFinite() && n % 1.0 == 0.0 && n in 0.0..1_000_000.0) return n.toInt()
+    }
+    return null
+}
+
+/** blocked_by as text: a string, a list of names/objects, or one object; anything else is "". */
+private fun JSONObject.blockedByText(): String = when (val v = opt("blocked_by")) {
+    is String -> v.take(300)
+    is JSONArray -> (0 until minOf(v.length(), 8)).mapNotNull { i ->
+        when (val e = v.opt(i)) {
+            is String -> e
+            is JSONObject -> e.firstStr("name", "agent", "id", "title")
+            else -> null
+        }?.takeIf { it.isNotBlank() }
+    }.joinToString(", ")
+    is JSONObject -> v.firstStr("name", "agent", "id", "title")
+    else -> ""
+}
+
+/**
+ * Agents over the mc-pi relay (round 2). Reads are app-bearer only; the kill switch is
+ * tier H (fingerprint, like key registration): stopping every agent is exactly the kind
+ * of switch Filip kept the fingerprint for. Signed text:
+ *   desk-kill-switch|<mutation_id>|<ts>|<content hash of {on}>
+ * THE one place this text is built.
+ */
+object DeskAgents {
+    fun tier(): String = "H"
+
+    fun content(on: Boolean): Map<String, Any?> = mapOf("on" to on)
+
+    fun signedText(mutationId: String, ts: Long, on: Boolean): String =
+        "desk-kill-switch|$mutationId|$ts|${NeedsSigning.contentHash(content(on))}"
+
+    fun body(on: Boolean, mutationId: String, ts: Long, sig: String): JSONObject = JSONObject()
+        .put("on", on).put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
+
+    /** "12 / 100 today", or honest not-reported wording; never a made-up 0 or cap. */
+    fun usageText(usedToday: Int?, dailyCap: Int?): String = when {
+        usedToday != null && dailyCap != null -> "$usedToday / $dailyCap today"
+        usedToday != null -> "$usedToday today · daily cap not reported"
+        dailyCap != null -> "usage not reported · daily cap $dailyCap"
+        else -> "usage not reported"
+    }
+
+    /** The queue row's why-line: mc-pi's detail first, else its reason code in words, plus the blocker. */
+    fun whyText(item: DeskAgentQueueItem): String {
+        val why = item.reasonDetail.ifBlank { item.reason.replace('_', ' ').trim() }
+        return listOf(why, if (item.blockedBy.isBlank()) "" else "blocked by ${item.blockedBy}")
+            .filter { it.isNotBlank() }.joinToString(" · ")
+            .ifBlank { "waiting — mc-pi gave no reason" }
+    }
+}
+
+object DeskAgentsParse {
+    /** kill_switch as a bool or {on:bool}, or a bare on:bool; anything else is null (unknown). */
+    fun killSwitch(j: JSONObject): Boolean? = when (val v = j.opt("kill_switch")) {
+        is Boolean -> v
+        is JSONObject -> v.opt("on") as? Boolean
+        else -> j.opt("on") as? Boolean
+    }
+
+    /**
+     * The agents answer, or null when it is not one (no queue/running/sessions array and no
+     * counts/caps/kill_switch): an old Pi's 404 body or a malformed answer must never read
+     * as "no agents, kill switch off". Present-but-wrong-typed arrays are malformed too.
+     * Field aliases are read strictly (real strings/whole numbers only), lists capped.
+     */
+    fun agents(j: JSONObject): DeskAgentsState? {
+        for (k in listOf("queue", "running", "sessions")) {
+            if (j.has(k) && !j.isNull(k) && j.opt(k) !is JSONArray) return null
+        }
+        val hasShape = listOf("queue", "running", "sessions").any { j.opt(it) is JSONArray } ||
+            j.opt("counts") is JSONObject || j.opt("caps") is JSONObject || killSwitch(j) != null
+        if (!hasShape) return null
+
+        val queue = rows(j.optJSONArray("queue")).map { q ->
+            DeskAgentQueueItem(
+                id = q.firstStr("id", "job_id", "qid", "mutation_id"),
+                agent = q.firstStr("agent", "bot", "engine", "name", "target"),
+                title = q.firstStr("title", "task", "label", "summary", "prompt", "kind", "type"),
+                chatId = q.firstStr("chat_id", "session_id"),
+                state = q.firstStr("state", "status"),
+                reason = q.firstStr("reason"),
+                reasonDetail = q.firstStr("reason_detail", "detail", "why"),
+                blockedBy = q.blockedByText(),
+                createdAt = q.firstStr("created_at", "queued_at", "enqueued_at", "since"),
+            )
+        }
+        val running = rows(j.optJSONArray("running")).map { r ->
+            DeskAgentRunning(
+                id = r.firstStr("id", "job_id", "session_id", "chat_id"),
+                agent = r.firstStr("agent", "bot", "engine", "name", "target"),
+                title = r.firstStr("title", "task", "label", "summary", "prompt", "kind", "type"),
+                chatId = r.firstStr("chat_id", "session_id"),
+                state = r.firstStr("state", "status"),
+                startedAt = r.firstStr("started_at", "started", "since", "created_at"),
+            )
+        }
+        val sessions = rows(j.optJSONArray("sessions"))
+        val counts = j.opt("counts") as? JSONObject
+        val caps = j.opt("caps") as? JSONObject
+        // Per-agent usage/cap maps: numeric entries whose key is not a fleet-total word.
+        val totalKeys = setOf("running", "queued", "waiting", "queue", "used_today", "daily_used",
+            "usage_today", "used", "usage", "daily_cap", "daily", "daily_limit", "cap", "limit", "sessions", "total")
+        fun perAgent(o: JSONObject?): Map<String, Int> {
+            if (o == null) return emptyMap()
+            val out = mutableMapOf<String, Int>()
+            val keys = o.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                if (k.lowercase() in totalKeys) continue
+                o.agentInt(k)?.let { out[k] = it }
+            }
+            return out
+        }
+        val usedByAgent = perAgent(counts)
+        val capByAgent = perAgent(caps)
+
+        // Cards: one per agent named by sessions, the queue, the running list, or usage/cap maps.
+        val names = LinkedHashSet<String>()
+        sessions.forEach { it.firstStr("agent", "bot", "engine", "name").takeIf { n -> n.isNotBlank() }?.let(names::add) }
+        queue.forEach { it.agent.takeIf { n -> n.isNotBlank() }?.let(names::add) }
+        running.forEach { it.agent.takeIf { n -> n.isNotBlank() }?.let(names::add) }
+        names.addAll(usedByAgent.keys); names.addAll(capByAgent.keys)
+
+        val cards = names.map { name ->
+            val mine = sessions.filter { it.firstStr("agent", "bot", "engine", "name") == name }
+            // A summary row carries counts; a plain session row counts as one running/queued.
+            val sessRunning = mine.mapNotNull { it.agentInt("running", "running_count") }.maxOrNull()
+                ?: mine.count { it.firstStr("state", "status").lowercase() in setOf("working", "running", "busy") }
+                    .takeIf { mine.isNotEmpty() }
+            val sessQueued = mine.mapNotNull { it.agentInt("queued", "queued_count", "waiting") }.maxOrNull()
+                ?: mine.count { it.firstStr("state", "status").lowercase() in setOf("queued", "waiting") }
+                    .takeIf { mine.isNotEmpty() }
+            val listRunning = running.count { it.agent == name }.takeIf { running.isNotEmpty() }
+            val listQueued = queue.count { it.agent == name }.takeIf { queue.isNotEmpty() }
+            DeskAgentCard(
+                name = name,
+                running = listOfNotNull(sessRunning, listRunning).maxOrNull(),
+                queued = listOfNotNull(sessQueued, listQueued).maxOrNull(),
+                usedToday = mine.mapNotNull { it.agentInt("used_today", "usage_today", "daily_used", "used", "usage") }.maxOrNull()
+                    ?: usedByAgent[name],
+                dailyCap = mine.mapNotNull { it.agentInt("daily_cap", "cap", "limit", "daily_limit") }.maxOrNull()
+                    ?: capByAgent[name],
+            )
+        }.sortedWith(
+            compareByDescending<DeskAgentCard> { it.running ?: -1 }
+                .thenByDescending { it.queued ?: -1 }
+                .thenBy { it.name.lowercase() },
+        )
+
+        val generated = when (val g = j.opt("generated_at")) {
+            is String -> g.take(64)
+            is Number -> g.toString()
+            else -> ""
+        }
+        return DeskAgentsState(
+            queue = queue, running = running, cards = cards, sessionsCount = sessions.size,
+            killSwitch = killSwitch(j), generatedAt = generated,
+            usedToday = counts?.agentInt("used_today", "daily_used", "usage_today", "used", "usage"),
+            dailyCap = caps?.agentInt("daily_cap", "daily", "daily_limit", "cap", "limit"),
+            queueTotal = counts?.agentInt("queued", "queue", "waiting"),
+            runningTotal = counts?.agentInt("running"),
+        )
+    }
+
+    private fun rows(a: JSONArray?): List<JSONObject> =
+        if (a == null) emptyList()
+        else (0 until minOf(a.length(), 100)).mapNotNull { a.optJSONObject(it) }
+}
+
+/** A kill-switch attempt: [body] is posted after the tier-H fingerprint signs [signedText]. */
+class DeskPreparedKillSwitch(val on: Boolean, val mutationId: String, val ts: Long, val signedText: String) {
+    fun body(sig: String): String = DeskAgents.body(on, mutationId, ts, sig).toString()
+}
+
 // ------------------------------------------------------------------------------------------------ Android glue
 
 /** The new-chat calls as the UI sees them. Suspend functions are main-safe; no fingerprint (tier 0). */
@@ -1139,6 +1522,17 @@ object Desk {
         val p = cl.prepareAuto(chatId, auto)
         if (DeskAuto.tier(auto) == "0") return withContext(Dispatchers.IO) { cl.sendAuto(p, "") }
         return signed(act, p.signedText, promptTitle) { sig -> cl.sendAuto(p, sig) }
+    }
+
+    /** Pin / archive / rename one chat: posts straight away with no signature (tier 0). */
+    suspend fun setChatOrg(
+        act: FragmentActivity, chatId: String, pinned: Boolean? = null,
+        archived: Boolean? = null, title: String? = null, promptTitle: String,
+    ): DeskResult<DeskOrgState> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareOrg(chatId, pinned, archived, title)
+        if (DeskOrg.tier() == "0") return withContext(Dispatchers.IO) { cl.sendOrg(p, "") }
+        return signed(act, p.signedText, promptTitle) { sig -> cl.sendOrg(p, sig) }
     }
 
     /** Start the chat (tier 0, no fingerprint). [promptTitle] is kept for call-site symmetry. */
@@ -1206,6 +1600,20 @@ object Desk {
         val cl = client(act.applicationContext)
         val p = cl.prepareRoutineAction(id, "delete")
         return withContext(Dispatchers.IO) { cl.sendRoutineDelete(p, id, "") }
+    }
+
+    /** The agents overview (read; no fingerprint). */
+    suspend fun fetchAgents(c: Context): DeskResult<DeskAgentsState> =
+        withContext(Dispatchers.IO) { client(c).fetchAgents() }
+
+    /**
+     * Flip the agents kill switch: tier H, so [signed] registers if needed and asks for the
+     * fingerprint over the prepared text before anything is posted.
+     */
+    suspend fun setKillSwitch(act: FragmentActivity, on: Boolean, promptTitle: String): DeskResult<Boolean> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareKillSwitch(on)
+        return signed(act, p.signedText, promptTitle, tier = DeskAgents.tier()) { sig -> cl.sendKillSwitch(p, sig) }
     }
 
     /**

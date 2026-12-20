@@ -40,7 +40,7 @@ fun SegmentBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mo
                     contentAlignment = Alignment.Center,
                 ) {
                     CapFontScale {
-                        Text(t, color = if (i == selected) Mc.Text else Mc.Muted, fontSize = 14.sp,
+                        Text(t, color = if (i == selected) Mc.Text else Mc.Muted, fontSize = if (options.size > 5) 12.sp else 14.sp,
                             fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1,
                             softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }

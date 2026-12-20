@@ -4,18 +4,25 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -33,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import cz.filip.missioncontrol.data.Desk
+import cz.filip.missioncontrol.data.DeskChatSections
 import cz.filip.missioncontrol.data.DeskChatSummary
+import cz.filip.missioncontrol.data.DeskOrg
 import cz.filip.missioncontrol.data.DeskResult
 import cz.filip.missioncontrol.data.Store
 import kotlinx.coroutines.CancellationException
@@ -41,11 +50,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The mc-desk chats in the Chats tab (Variant C, Filip 2026-12-18): compact cards, tap opens the
- * chat, AUTO shows as a badge only — the toggle lives inside the open chat ([DeskAutoToggle]).
- * Rows arrive most recently used first (DeskParse.chats). The list refreshes itself while the tab
- * is open. Hidden entirely when the Pi has no mc-desk relay configured (the New chat sheet
- * explains that case).
+ * The mc-desk chats in the Chats tab (Variant C, Filip 2026-12-18; round 2 organisation):
+ * compact cards in Pinned / Recent / Archived sections (archived collapsed, labelled),
+ * search over title/folder/engine (archived included, labelled), tap opens the chat,
+ * AUTO shows as a badge only — the toggle lives inside the open chat ([DeskAutoToggle]).
+ * The row ⋮ menu pins/unpins, renames and archives/unarchives (tier 0): the row moves at
+ * once with a pending label, and a refusal rolls it back with a toast. Rows arrive most
+ * recently used first (DeskParse.chats). The list refreshes itself while the tab is open;
+ * a refresh never clobbers a row whose org change is still pending. Hidden entirely when
+ * the Pi has no mc-desk relay configured (the New chat sheet explains that case).
  */
 /** Last fetched chat list, kept across chat open/back so returning never flashes a loading/old list. */
 object DeskChatsCache { var chats: List<DeskChatSummary>? = null; var hidden: Boolean = false }
@@ -53,13 +66,29 @@ object DeskChatsCache { var chats: List<DeskChatSummary>? = null; var hidden: Bo
 @Composable
 fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var chats by remember { mutableStateOf(DeskChatsCache.chats ?: decodeDeskChats(Store.deskChats(ctx)).also { DeskChatsCache.chats = it }) }
     var hidden by remember { mutableStateOf(DeskChatsCache.hidden) }
     var error by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    var archivedOpen by remember { mutableStateOf(false) }
+    // chatId -> pending verb ("Pinning…"); pendingRows is the optimistic row a refresh must keep.
+    var pending by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var pendingRows by remember { mutableStateOf<Map<String, DeskChatSummary>>(emptyMap()) }
+    var renameFor by remember { mutableStateOf<DeskChatSummary?>(null) }
+    var renameText by remember { mutableStateOf("") }
+
+    fun publish(rows: List<DeskChatSummary>) {
+        chats = rows; DeskChatsCache.chats = rows; Store.setDeskChats(ctx, encodeDeskChats(rows))
+    }
 
     suspend fun refresh() {
         when (val r = Desk.fetchChats(ctx)) {
-            is DeskResult.Ok -> { chats = r.value; DeskChatsCache.chats = r.value; DeskChatsCache.hidden = false; Store.setDeskChats(ctx, encodeDeskChats(r.value)); hidden = false; error = null }
+            is DeskResult.Ok -> {
+                // Keep optimistic rows for changes mc-pi has not answered yet.
+                val merged = r.value.map { pendingRows[it.id] ?: it }
+                publish(merged); DeskChatsCache.hidden = false; hidden = false; error = null
+            }
             is DeskResult.NotConfigured -> { hidden = true; DeskChatsCache.hidden = true; DeskChatsCache.chats = null; Store.setDeskChats(ctx, "") }
             is DeskResult.Unauthorized -> error = "The login has expired. Log in again in Settings."
             is DeskResult.Offline -> if (chats != null) error = r.message
@@ -75,6 +104,49 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
         }
     }
 
+    fun rollback(original: DeskChatSummary, message: String) {
+        pendingRows = pendingRows - original.id   // a refresh must not resurrect the optimistic row
+        publish(chats.orEmpty().map { if (it.id == original.id) original else it })
+        Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+    }
+
+    fun applyOrg(chat: DeskChatSummary, pinned: Boolean? = null, archived: Boolean? = null,
+                 title: String? = null, verb: String, doneText: String) {
+        if (chat.id in pending) return   // one org change per row at a time (double-tap guard)
+        val problem = DeskOrg.problem(pinned, archived, title)
+        if (problem != null) { Toast.makeText(ctx, problem, Toast.LENGTH_SHORT).show(); return }
+        val act = ctx as? FragmentActivity
+        if (act == null) { Toast.makeText(ctx, "Reopen the app and try again.", Toast.LENGTH_SHORT).show(); return }
+        val optimistic = chat.withOrg(pinned, archived, title?.trim())
+        pending = pending + (chat.id to verb)
+        pendingRows = pendingRows + (chat.id to optimistic)
+        publish(chats.orEmpty().map { if (it.id == chat.id) optimistic else it })   // instant feedback
+        scope.launch {
+            try {
+                val name = chat.title.ifBlank { chat.engine.ifBlank { chat.id } }
+                when (val r = Desk.setChatOrg(act, chat.id, pinned, archived, title, "$verb $name".take(60))) {
+                    is DeskResult.Ok -> {
+                        Toast.makeText(ctx, doneText, Toast.LENGTH_SHORT).show()
+                        refresh()   // reconcile with the server's row (title echo, ordering)
+                    }
+                    is DeskResult.Cancelled -> rollback(chat, r.reason)
+                    is DeskResult.NotConfigured -> { rollback(chat, "mc-desk relay is not set up on the Pi."); hidden = true; DeskChatsCache.hidden = true }
+                    is DeskResult.Unauthorized -> rollback(chat, "The login has expired. Log in again in Settings.")
+                    // A lost answer may still have landed: roll back, say so, and refresh to the real state.
+                    is DeskResult.Offline -> { rollback(chat, "${r.message} The change may still have landed."); refresh() }
+                    is DeskResult.Error -> rollback(chat, r.detail.ifBlank { "Not changed: ${r.code} (${r.status})" })
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                rollback(chat, "Not changed: ${e.message}")
+            } finally {
+                pending = pending - chat.id
+                pendingRows = pendingRows - chat.id
+            }
+        }
+    }
+
     if (hidden) return
     val all = chats.orEmpty()
     StatStrip(listOf(
@@ -83,7 +155,19 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
         all.size.toString() to "sessions",
         (weekPct?.let { "$it%" } ?: "—") to "week",
     ))
-    Label("Recent · last used first")
+    Spacer(Modifier.height(8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, singleLine = true,
+            placeholder = { Text("Search title, folder, engine…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f),
+        )
+        if (query.isNotEmpty()) {
+            TextButton(onClick = { query = "" }, modifier = Modifier.heightIn(min = 44.dp)) {
+                Text("Clear", maxLines = 1, softWrap = false)
+            }
+        }
+    }
     error?.let { Text(it, color = Mc.Bad, fontSize = 13.sp) }
     val rows = chats
     when {
@@ -95,45 +179,169 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
             } }
         }
         rows.isEmpty() -> Text("No mc-desk chats yet. Start one with New chat.", color = Mc.Muted, fontSize = 14.sp)
-        else -> rows.forEach { chat ->
-            McCard(onClick = { onOpen(chat) }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val dotColor = when (chat.state.lowercase()) {
-                        "working", "running", "busy" -> Mc.Good
-                        "waiting", "needs", "queued" -> Mc.Warn
-                        "error", "failed" -> Mc.Bad
-                        else -> Mc.Muted
+        else -> {
+            val sections = DeskChatSections.sections(rows, query)
+            if (sections.total == 0) {
+                Text("No chats match “${query.trim()}” (archived chats are searched too).",
+                    color = Mc.Muted, fontSize = 14.sp)
+            }
+            if (sections.pinned.isNotEmpty()) {
+                Label("Pinned")
+                sections.pinned.forEach { chat ->
+                    DeskChatRow(chat, pending[chat.id], onOpen,
+                        onPin = { applyOrg(chat, pinned = false, verb = "Unpinning…", doneText = "Unpinned") },
+                        onRename = { renameFor = chat; renameText = chat.title },
+                        onArchive = { applyOrg(chat, archived = true, verb = "Archiving…", doneText = "Archived") })
+                }
+            }
+            if (sections.recent.isNotEmpty()) {
+                Label(if (sections.pinned.isEmpty()) "Recent · last used first" else "Recent")
+                sections.recent.forEach { chat ->
+                    DeskChatRow(chat, pending[chat.id], onOpen,
+                        onPin = { applyOrg(chat, pinned = true, verb = "Pinning…", doneText = "Pinned") },
+                        onRename = { renameFor = chat; renameText = chat.title },
+                        onArchive = { applyOrg(chat, archived = true, verb = "Archiving…", doneText = "Archived") })
+                }
+            }
+            if (sections.archived.isNotEmpty()) {
+                val searching = query.isNotBlank()
+                val open = archivedOpen || searching
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !searching) { archivedOpen = !archivedOpen }
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Label("Archived · ${sections.archived.size}" + if (searching) " · search matches" else "")
+                    Spacer(Modifier.weight(1f))
+                    if (!searching) Text(if (open) "Hide" else "Show", color = Mc.Accent, fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                }
+                if (open) sections.archived.forEach { chat ->
+                    DeskChatRow(chat, pending[chat.id], onOpen,
+                        onPin = {
+                            if (chat.pinned) applyOrg(chat, pinned = false, verb = "Unpinning…", doneText = "Unpinned")
+                            else applyOrg(chat, pinned = true, verb = "Pinning…", doneText = "Pinned")
+                        },
+                        onRename = { renameFor = chat; renameText = chat.title },
+                        onArchive = { applyOrg(chat, archived = false, verb = "Unarchiving…", doneText = "Unarchived") })
+                }
+            }
+        }
+    }
+
+    renameFor?.let { chat ->
+        val problem = DeskOrg.problem(null, null, renameText)
+        AlertDialog(
+            onDismissRequest = { renameFor = null }, containerColor = Mc.Card,
+            title = { Text("Rename chat") },
+            text = {
+                Column {
+                    OutlinedTextField(value = renameText, onValueChange = { renameText = it },
+                        label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (problem != null && renameText.isNotEmpty()) {
+                        Text(problem, color = Mc.Bad, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                     }
-                    Spacer(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dotColor))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(chat.title.ifBlank { chat.engine.ifBlank { chat.id } }, color = Mc.Text, fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val sub = listOf(chat.model.ifBlank { chat.engine }, chat.state,
-                            NeedsLogic.relTime(chat.lastActivity),
-                            chat.queueCount?.takeIf { it > 0 }?.let { "queued $it" } ?: "")
-                            .filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                        if (sub.isNotBlank()) Text(sub, color = Mc.Muted, fontSize = 11.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    chat.contextPct?.let { pct ->
-                        Spacer(Modifier.width(8.dp))
-                        Text("ctx $pct%", color = if (pct >= 85) Mc.Bad else if (pct >= 65) Mc.Warn else Mc.Accent,
-                            fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-                            modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg)
-                                .padding(horizontal = 7.dp, vertical = 4.dp))
-                    }
-                    if (chat.auto) {
-                        Spacer(Modifier.width(8.dp))
-                        val working = chat.state.lowercase() in setOf("working", "running", "busy")
-                        Text("AUTO", color = if (working) Mc.OnAccent else Mc.Accent, fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-                            modifier = Modifier.clip(RoundedCornerShape(5.dp))
-                                .background(if (working) Mc.Accent else Mc.AccentBg)
-                                .padding(horizontal = 8.dp, vertical = 4.dp))
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Text("›", color = Mc.Muted, fontSize = 18.sp, maxLines = 1, softWrap = false)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = problem == null && chat.id !in pending,
+                    onClick = {
+                        val t = renameText.trim(); renameFor = null
+                        applyOrg(chat, title = t, verb = "Renaming…", doneText = "Renamed to $t")
+                    },
+                ) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { renameFor = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** One chat card: status dot, title/sub, ctx + AUTO chips, pending label, ⋮ org menu. */
+@Composable
+private fun DeskChatRow(
+    chat: DeskChatSummary, pendingVerb: String?, onOpen: (DeskChatSummary) -> Unit,
+    onPin: () -> Unit, onRename: () -> Unit, onArchive: () -> Unit,
+) {
+    var menuOpen by remember(chat.id) { mutableStateOf(false) }
+    McCard(onClick = { onOpen(chat) }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val dotColor = when (chat.state.lowercase()) {
+                "working", "running", "busy" -> Mc.Good
+                "waiting", "needs", "queued" -> Mc.Warn
+                "error", "failed" -> Mc.Bad
+                else -> Mc.Muted
+            }
+            Spacer(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dotColor))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(chat.title.ifBlank { chat.engine.ifBlank { chat.id } },
+                    color = if (chat.archived) Mc.Muted else Mc.Text, fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = listOf(
+                    chat.model.ifBlank { chat.engine }, chat.state,
+                    NeedsLogic.relTime(chat.lastActivity),
+                    chat.queueCount?.takeIf { it > 0 }?.let { "queued $it" } ?: "",
+                    if (chat.pinned) "pinned" else "",
+                    if (chat.archived) "archived" else "",
+                ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                if (sub.isNotBlank()) Text(sub, color = Mc.Muted, fontSize = 11.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (pendingVerb != null) {
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg)
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(11.dp), color = Mc.Accent, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(5.dp))
+                    Text(pendingVerb, color = Mc.Accent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, softWrap = false)
+                }
+            } else {
+                chat.contextPct?.let { pct ->
+                    Spacer(Modifier.width(8.dp))
+                    Text("ctx $pct%", color = if (pct >= 85) Mc.Bad else if (pct >= 65) Mc.Warn else Mc.Accent,
+                        fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg)
+                            .padding(horizontal = 7.dp, vertical = 4.dp))
+                }
+                if (chat.auto) {
+                    Spacer(Modifier.width(8.dp))
+                    val working = chat.state.lowercase() in setOf("working", "running", "busy")
+                    Text("AUTO", color = if (working) Mc.OnAccent else Mc.Accent, fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                        modifier = Modifier.clip(RoundedCornerShape(5.dp))
+                            .background(if (working) Mc.Accent else Mc.AccentBg)
+                            .padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+            }
+            Box {
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = pendingVerb == null) { menuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("⋮", color = if (pendingVerb == null) Mc.Muted else Mc.ButtonDark,
+                        fontSize = 20.sp, maxLines = 1, softWrap = false)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (chat.pinned) "Unpin" else "Pin") },
+                        onClick = { menuOpen = false; onPin() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = { menuOpen = false; onRename() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (chat.archived) "Unarchive" else "Archive") },
+                        onClick = { menuOpen = false; onArchive() },
+                    )
                 }
             }
         }

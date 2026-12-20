@@ -40,17 +40,18 @@ fun SystemsScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLogg
     }
 }
 
-/** More = Usage | Routines | Extras | Settings | Graphify (files and how they connect). */
+/** More = Usage | Routines | Extras | Settings | Graphify (files and how they connect) | Agents (queue, running, kill switch). */
 @Composable
 fun MoreScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
-        SegmentBar(listOf("Usage", "Routines", "Extras", "Settings", "Graphify"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
+        SegmentBar(listOf("Usage", "Routines", "Extras", "Settings", "Graphify", "Agents"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
         val m = Modifier.weight(1f)
         when (seg) {
             1 -> RoutinesScreen(onLoggedOut = onLoggedOut, modifier = m)
             2 -> ExtrasScreen(onLoggedOut = onLoggedOut, modifier = m)
             3 -> SettingsScreen(onBack = {}, onLoggedOut = onLoggedOut, modifier = m, showBack = false)
             4 -> GraphifyScreen(onLoggedOut = onLoggedOut, modifier = m)
+            5 -> AgentsScreen(onLoggedOut = onLoggedOut, modifier = m)
             else -> ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = m, section = ClaudeSection.Usage)
         }
     }

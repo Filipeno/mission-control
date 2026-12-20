@@ -1242,6 +1242,24 @@ def make_app(state: AppState):
             return JSONResponse(result, status_code=status)
         return desk_call(req, toggle)
 
+    @app.post("/api/desk/chats/{chat_id}/org")
+    def desk_chat_org(req: Request, chat_id: str, d: dict = Body(default={})):
+        def org():
+            status, result = state.desk.set_chat_org(_hash_token(bearer(req)), chat_id, d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, org)
+
+    @app.get("/api/desk/agents")
+    def desk_agents(req: Request):
+        return desk_call(req, state.desk.agents)
+
+    @app.post("/api/desk/agents/kill-switch")
+    def desk_agents_kill_switch(req: Request, d: dict = Body(default={})):
+        def flip():
+            status, result = state.desk.set_kill_switch(_hash_token(bearer(req)), d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, flip)
+
     @app.post("/api/desk/local/load")
     def desk_local_load(req: Request, d: dict = Body(default={})):
         def load():

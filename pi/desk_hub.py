@@ -5,9 +5,13 @@ The Android app never sees it: it talks to mc-pi with its own app bearer token, 
 these calls to the daemon, with only the validated fields and no app headers:
 
   GET  /api/desk/engines          -> daemon GET  /api/engines          (read; app bearer only, like GET /api/needs)
-  GET  /api/desk/chats            -> daemon GET  /api/chats            (read; chat summaries, sanitised, incl. auto)
+  GET  /api/desk/chats            -> daemon GET  /api/chats            (read; chat summaries, sanitised, incl. auto/pinned/archived)
   POST /api/desk/chats            -> daemon POST /api/chats            (tier 0: no fingerprint)
   POST /api/desk/chats/{id}/auto  -> daemon POST /api/chats/{id}/auto  (tier 0: arm and disarm)
+  POST /api/desk/chats/{id}/org   -> daemon POST /api/chats/{id}/org   (tier 0: pin/archive/rename)
+  GET  /api/desk/agents           -> daemon GET  /api/bots/queue       (read; bots queue/running/sessions, sanitised)
+  POST /api/desk/agents/kill-switch
+                                  -> daemon POST /api/bots/kill-switch (tier H: fingerprint, on and off)
   POST /api/desk/local/load       -> daemon POST /api/local/load       (tier 0: no fingerprint)
   GET  /api/desk/local/load       -> daemon GET  /api/local/load       (read; app bearer only)
   GET  /api/desk/commands         -> daemon GET  /api/commands         (read; slash-command registry, sanitised)
@@ -58,6 +62,24 @@ disarm are both "0", Filip 2026-12-18; sig may be "").
 The same 10-minute mutation replay cache as chats applies (separate cache). Forwarded to the daemon:
 exactly {auto, mutation_id}; the daemon's answer must echo the same chat id and the requested auto bool,
 anything else is a 502 relay_bad_response, never passed through for the app to guess at.
+
+Pin/archive/rename is the same shape again, {pinned?, archived?, title?, mutation_id, ts, sig} over
+"desk-chat-org|<mutation_id>|<ts>|<content_hash({chat_id, ...only the fields present})>"
+(tiers.chat_org_tier() == "0"; sig may be ""). At least one of pinned/archived/title must be present
+(title "" clears the override; the daemon trims it and caps the trimmed title at 120). Exactly the
+present fields plus mutation_id are forwarded; the daemon must echo the same chat id, real bools and a
+title string, with every requested field in force - anything else is a 502. Chat summaries carry
+pinned/archived the same way they carry auto: only a real bool is true, so an old daemon that sends
+neither reads as unpinned/unarchived, never an invented state.
+
+The Agents page rides the bots queue: GET /api/desk/agents is a read (app bearer only) of the daemon's
+GET /api/bots/queue, whitelisted to queue/running/session rows (bounded strings/ints, stamps only
+well-shaped), counts, caps, kill_switch and generated_at; a structurally wrong answer (a list/counts/
+caps of the wrong shape, a non-bool kill_switch) is a 502, malformed rows inside a list are dropped.
+Flipping the kill switch is a signed mutation, {on, mutation_id, ts, sig} over
+"desk-kill-switch|<mutation_id>|<ts>|<content_hash({on})>" at tier "H" (tiers.kill_switch_tier: a
+fingerprint every time, on and off - it pauses or resumes every bot). Exactly {on, mutation_id} is
+forwarded and the daemon must echo kill_switch as the requested bool, anything else is a 502.
 
 The local engine lists every registry model (note / tok_s / ctx / spec / tuned / bench passed through
 sanitised, loaded_id on the engine). Loading a not-loaded local model from the sheet is its own signed call,
@@ -114,6 +136,10 @@ CONTENT_FIELDS = ("engine", "model", "folder", "title", "first_message", "effort
 BODY_FIELDS = frozenset(CONTENT_FIELDS + ("auto", "mutation_id", "ts", "sig"))
 LOAD_FIELDS = frozenset(("model", "mutation_id", "ts", "sig"))
 AUTO_FIELDS = frozenset(("auto", "mutation_id", "ts", "sig"))
+ORG_FIELDS = frozenset(("pinned", "archived", "title", "mutation_id", "ts", "sig"))
+KILL_SWITCH_FIELDS = frozenset(("on", "mutation_id", "ts", "sig"))
+MAX_AGENT_ITEMS = 500               # queue/running/session rows per agents answer; daemon order kept
+MAX_AGENT_COUNTS = 64               # per-agent count/usage entries kept
 QUEUE_ADD_FIELDS = frozenset(("text", "mutation_id", "ts", "sig"))
 QUEUE_ACTION_FIELDS = frozenset(("action", "text", "to", "mutation_id", "ts", "sig"))
 QUEUE_ACTIONS = ("edit", "remove", "move", "send_now")
@@ -203,6 +229,10 @@ class DeskHub:
         self._load_muts = {}
         self._auto_lock = threading.Lock()     # AUTO toggles likewise, in their own cache
         self._auto_muts = {}
+        self._org_lock = threading.Lock()      # pin/archive/rename likewise, in their own cache
+        self._org_muts = {}
+        self._kill_lock = threading.Lock()     # bots kill switch likewise, in its own cache
+        self._kill_muts = {}
         self._queue_lock = threading.Lock()    # queue add/action likewise, sharing one cache (a mutation_id
         self._queue_muts = {}                  # used for an add can never replay as an action, or vice versa)
         self._routine_lock = threading.Lock()  # routine mutations likewise, in their own cache
@@ -367,9 +397,11 @@ class DeskHub:
     # ------------------------------------------------------------ GET /api/desk/chats
 
     def _clean_chat(self, raw):
-        """One daemon chat summary, or None: only the known fields, strings cleaned/capped, `auto` only
-        ever a real bool (anything else reads as off, never coerced from "true"/1). A row whose id the
-        phone could not toggle back is dropped."""
+        """One daemon chat summary, or None: only the known fields, strings cleaned/capped, `auto`,
+        `pinned` and `archived` only ever real bools (anything else reads as off/unpinned/unarchived,
+        never coerced from "true"/1; absent on an old daemon likewise reads as False, the `auto`
+        pattern). `title` already carries any rename override. A row whose id the phone could not
+        toggle back is dropped."""
         if not isinstance(raw, dict):
             return None
         cid = self._clean(raw.get("id"), 128)
@@ -378,7 +410,8 @@ class DeskHub:
         chat = {"id": cid, "engine": self._clean(raw.get("engine"), 40),
                 "model": self._clean(raw.get("model"), MAX_MODEL), "effort": self._clean(raw.get("effort"), 16),
                 "folder": self._clean(raw.get("folder"), MAX_FOLDER), "title": self._clean(raw.get("title"), 200),
-                "state": self._clean(raw.get("state"), 40), "auto": raw.get("auto") is True}
+                "state": self._clean(raw.get("state"), 40), "auto": raw.get("auto") is True,
+                "pinned": raw.get("pinned") is True, "archived": raw.get("archived") is True}
         # last_activity (RFC3339 UTC) drives the phone's most-recent-first
         # order; only a well-shaped stamp passes, anything else is absent
         # (the row keeps its daemon position either way: chats() never
@@ -565,6 +598,211 @@ class DeskHub:
             self._auto_muts[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
             self.log("claude", f"AUTO {'on' if auto else 'off'} for a chat from the phone")
             return status, result
+
+    def _signed_mutation(self, lock, cache: dict, token_hash: str, d, content: dict,
+                         signed_prefix: str, tier: str, forward) -> tuple:
+        """The signed-mutation shell for org/kill-switch, mirroring set_chat_auto/_queue_mutation:
+        mutation_id shape, the 10-minute (token hash, mutation_id) replay cache (checked before the
+        signature), ts/sig shape, verify at `tier`, then forward(mutation_id) -> (status, result).
+        A NeedsError from forward() releases the signature unless the daemon decided (400/409), so
+        the same signed body may retry; the result is cached for replay."""
+        mid = str(d.get("mutation_id") or "")
+        if not MUT_RE.match(mid):
+            raise NeedsError(400, "bad_args", "mutation_id (8-128 letters, digits, - _) is required")
+        phash = content_hash(content)
+        with lock:
+            now = time.time()
+            for k in [k for k, e in cache.items() if now - e["at"] > MUTATION_TTL]:
+                del cache[k]
+            prev = cache.get((token_hash, mid))
+            if prev is not None:
+                if prev["hash"] != phash:
+                    raise NeedsError(409, "mutation_id_reused", "this mutation_id was used for a different request")
+                status, result = prev["result"]
+                return status, dict(result, deduped=True)
+            ts = d.get("ts")
+            if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:
+                raise NeedsError(400, "bad_args", "bad ts")
+            sig = self._sig(d, tier)
+            try:
+                self.claude.verify(token_hash, f"{signed_prefix}|{mid}|{ts}|{phash}", sig, ts, tier=tier)
+            except PermissionError as e:
+                raise NeedsError(403, "fingerprint", str(e), tier=tier) from None
+            try:
+                status, result = forward(mid)
+            except NeedsError as e:
+                if sig and e.status not in (400, 409):
+                    self.claude.release_sig(sig)   # nothing was decided: the signed body may be tried again
+                raise
+            cache[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
+            return status, result
+
+    # ------------------------------------------------------------ POST /api/desk/chats/{id}/org
+
+    def set_chat_org(self, token_hash: str, chat_id: str, d) -> tuple:
+        """POST /api/desk/chats/{id}/org -> (status, {"id", "pinned", "archived", "title"}).
+        Pin/archive/rename, tier 0 (tiers.chat_org_tier); only the fields present are signed and
+        forwarded (plus mutation_id), title "" clears the override. The daemon must echo the same
+        chat id, real bools and a title string, with every requested field in force (the title
+        trimmed, as the daemon stores it) - anything else is a 502 and the signature is released."""
+        self._check_chat_id(chat_id)
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - ORG_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        fields = {}
+        for k in ("pinned", "archived"):
+            if k in d:
+                if not isinstance(d[k], bool):
+                    raise NeedsError(400, "bad_args", f"{k} (a boolean) is required")
+                fields[k] = d[k]
+        if "title" in d:
+            title = d["title"]
+            if not isinstance(title, str) or _control(title) or len(title.strip()) > MAX_TITLE:
+                raise NeedsError(400, "bad_args",
+                                 f"title must be at most {MAX_TITLE} characters, no control characters")
+            fields["title"] = title
+        if not fields:
+            raise NeedsError(400, "bad_args", "give at least one of pinned, archived, title")
+
+        def forward(mid):
+            status, out = self._call("POST", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/org",
+                                     dict(fields, mutation_id=mid), CREATE_TIMEOUT)
+            echoed = out.get("chat") if isinstance(out.get("chat"), dict) else out
+            if self._clean(echoed.get("id"), 128) != chat_id \
+                    or not isinstance(echoed.get("pinned"), bool) \
+                    or not isinstance(echoed.get("archived"), bool) \
+                    or not isinstance(echoed.get("title"), str) \
+                    or any(k in fields and echoed[k] is not fields[k] for k in ("pinned", "archived")) \
+                    or ("title" in fields and self._clean(echoed["title"], 200) != fields["title"].strip()):
+                raise NeedsError(502, "relay_bad_response",
+                                 "mc-desk did not confirm the requested pin/archive/title for this chat")
+            result = {"id": chat_id, "pinned": echoed["pinned"], "archived": echoed["archived"],
+                      "title": self._clean(echoed["title"], 200)}
+            self.log("claude", "Chat pin/archive/title updated from the phone")
+            return status, result
+
+        return self._signed_mutation(self._org_lock, self._org_muts, token_hash, d,
+                                     dict({"chat_id": chat_id}, **fields),
+                                     "desk-chat-org", tiers.chat_org_tier(), forward)
+
+    # ------------------------------------------------------------ GET /api/desk/agents + kill switch
+
+    @classmethod
+    def _bounded_count(cls, v, hi: int) -> int:
+        """A non-negative count within [0, hi] (bool is not one), else 0 - malformed reads as none."""
+        n = cls._count(v)
+        return n if n is not None and n <= hi else 0
+
+    def _agent_counts(self, raw) -> dict:
+        """A per-agent count/usage map, whitelisted: cleaned agent keys, real counts, capped size."""
+        out = {}
+        if isinstance(raw, dict):
+            for k, v in raw.items():
+                agent, n = self._clean(k, 80), self._count(v)
+                if agent and n is not None and agent not in out and len(out) < MAX_AGENT_COUNTS:
+                    out[agent] = n
+        return out
+
+    def _clean_agent_item(self, raw, queued: bool):
+        """One bots queue/running row, or None: only the daemon's known fields, strings cleaned/
+        capped, ints bounded, stamps only well-shaped. A queued row carries reason/reason_detail/
+        blocked_by; a running row carries started_at/running_ms instead."""
+        if not isinstance(raw, dict):
+            return None
+        iid = self._clean(raw.get("id"), 128)
+        if not iid:
+            return None
+        item = {"id": iid, "agent": self._clean(raw.get("agent"), 80),
+                "type": self._clean(raw.get("type"), 40), "chat": self._clean(raw.get("chat"), 128),
+                "state": self._clean(raw.get("state"), 40),
+                "position": self._bounded_count(raw.get("position"), 1_000_000),
+                "ahead": self._bounded_count(raw.get("ahead"), 1_000_000),
+                "position_at_accept": self._bounded_count(raw.get("position_at_accept"), 1_000_000),
+                "enqueued_at": raw["enqueued_at"] if isinstance(raw.get("enqueued_at"), str)
+                and _STAMP_RE.match(raw["enqueued_at"]) else "",
+                "waited_ms": self._bounded_count(raw.get("waited_ms"), 10 ** 15)}
+        if queued:
+            item["reason"] = self._clean(raw.get("reason"), 60)
+            item["reason_detail"] = self._clean(raw.get("reason_detail"), 300)
+            item["blocked_by"] = self._clean(raw.get("blocked_by"), 128)
+        else:
+            item["started_at"] = raw["started_at"] if isinstance(raw.get("started_at"), str) \
+                and _STAMP_RE.match(raw["started_at"]) else ""
+            item["running_ms"] = self._bounded_count(raw.get("running_ms"), 10 ** 15)
+        return item
+
+    def _clean_agent_session(self, raw):
+        """One bots session row, or None: agent/chat/state, well-shaped stamps, bounded turns."""
+        if not isinstance(raw, dict):
+            return None
+        agent, chat = self._clean(raw.get("agent"), 80), self._clean(raw.get("chat"), 128)
+        if not agent and not chat:
+            return None
+        return {"agent": agent, "chat": chat, "state": self._clean(raw.get("state"), 40),
+                "started_at": raw["started_at"] if isinstance(raw.get("started_at"), str)
+                and _STAMP_RE.match(raw["started_at"]) else "",
+                "last_activity": raw["last_activity"] if isinstance(raw.get("last_activity"), str)
+                and _STAMP_RE.match(raw["last_activity"]) else "",
+                "turns": self._bounded_count(raw.get("turns"), 1_000_000)}
+
+    def agents(self) -> dict:
+        """GET /api/desk/agents -> sanitized bots queue snapshot (read, app bearer only): queue/
+        running/sessions rows whitelisted, counts, caps, kill_switch, state_corrupt, generated_at.
+        A structurally wrong answer is a 502, never passed through for the app to guess at (the
+        _clean_queue pattern); malformed rows inside a list are dropped like chat summaries."""
+        _, out = self._call("GET", "/api/bots/queue", None, ENGINES_TIMEOUT)
+        if not all(isinstance(out.get(k), list) for k in ("queue", "running", "sessions")) \
+                or not isinstance(out.get("counts"), dict) or not isinstance(out.get("caps"), dict) \
+                or not isinstance(out.get("kill_switch"), bool):
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return the bots queue")
+        counts, caps = out["counts"], out["caps"]
+        stamp = out.get("generated_at")
+        return {"queue": [x for x in (self._clean_agent_item(r, True)
+                                      for r in out["queue"][:MAX_AGENT_ITEMS]) if x],
+                "running": [x for x in (self._clean_agent_item(r, False)
+                                        for r in out["running"][:MAX_AGENT_ITEMS]) if x],
+                "sessions": [x for x in (self._clean_agent_session(r)
+                                         for r in out["sessions"][:MAX_AGENT_ITEMS]) if x],
+                "counts": {"queued": self._bounded_count(counts.get("queued"), 1_000_000),
+                           "running": self._bounded_count(counts.get("running"), 1_000_000),
+                           "sessions": self._bounded_count(counts.get("sessions"), 1_000_000),
+                           "queued_by_agent": self._agent_counts(counts.get("queued_by_agent")),
+                           "running_by_agent": self._agent_counts(counts.get("running_by_agent"))},
+                "caps": {"max_concurrent": self._bounded_count(caps.get("max_concurrent"), 1_000_000),
+                         "per_agent": self._bounded_count(caps.get("per_agent"), 1_000_000),
+                         "queue_cap": self._bounded_count(caps.get("queue_cap"), 1_000_000),
+                         "daily_cap": self._bounded_count(caps.get("daily_cap"), 1_000_000),
+                         "usage_today_by_agent": self._agent_counts(caps.get("usage_today_by_agent"))},
+                "kill_switch": out["kill_switch"], "state_corrupt": out.get("state_corrupt") is True,
+                "generated_at": stamp if isinstance(stamp, str) and _STAMP_RE.match(stamp) else ""}
+
+    def set_kill_switch(self, token_hash: str, d) -> tuple:
+        """POST /api/desk/agents/kill-switch -> (status, {"kill_switch"}). Tier H (a fingerprint
+        every time, on and off: tiers.kill_switch_tier); exactly {on, mutation_id} is forwarded.
+        The daemon must echo kill_switch as the requested bool - anything else is a 502 and the
+        signature is released so the same signed body may retry."""
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - KILL_SWITCH_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        on = d.get("on")
+        if not isinstance(on, bool):
+            raise NeedsError(400, "bad_args", "on (a boolean) is required")
+
+        def forward(mid):
+            status, out = self._call("POST", "/api/bots/kill-switch",
+                                     {"on": on, "mutation_id": mid}, CREATE_TIMEOUT)
+            if out.get("kill_switch") is not on:
+                raise NeedsError(502, "relay_bad_response",
+                                 "mc-desk did not confirm the requested kill-switch state")
+            self.log("claude", f"Bots kill switch {'on' if on else 'off'} from the phone")
+            return status, {"kill_switch": on}
+
+        return self._signed_mutation(self._kill_lock, self._kill_muts, token_hash, d, {"on": on},
+                                     "desk-kill-switch", tiers.kill_switch_tier(on), forward)
 
     # ------------------------------------------------------------ local model load
 
@@ -978,15 +1216,16 @@ class DeskHub:
             raise NeedsError(400, "bad_args", "text must be 1 byte to 64 KiB of UTF-8 text")
 
     @staticmethod
-    def _sig(d) -> str:
-        """The body's sig: "" when absent/empty (tier 0 needs none). A sig that IS sent must be a
-        plausible P-256 DER signature (~96 b64 chars) or it is refused - never silently dropped,
-        so a malformed signature cannot slip through as "no signature"."""
+    def _sig(d, tier: str = "0") -> str:
+        """The body's sig: "" when absent/empty (tier 0 needs none; at tier H verify() then refuses).
+        A sig that IS sent must be a plausible P-256 DER signature (~96 b64 chars) or it is refused -
+        never silently dropped, so a malformed signature cannot slip through as "no signature". The
+        refusal carries the route's tier so the app prompts at the right strength."""
         sig = d.get("sig")
         if sig is None or sig == "":
             return ""
         if not isinstance(sig, str) or len(sig) > 512:
-            raise NeedsError(403, "fingerprint", "bad signature", tier="0")
+            raise NeedsError(403, "fingerprint", "bad signature", tier=tier)
         return sig
 
     def _clean_queue(self, out: dict, chat_id: str) -> dict:
