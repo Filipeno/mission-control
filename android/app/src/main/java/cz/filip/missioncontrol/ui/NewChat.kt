@@ -171,7 +171,9 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
     var error by remember { mutableStateOf<String?>(null) }
     // The local model being loaded right now (request + poll); non-null blocks Start and a second load.
     var loadingModel by remember { mutableStateOf<String?>(null) }
+    var cancellingLoad by remember { mutableStateOf(false) }
     var modelLoadError by remember { mutableStateOf<String?>(null) }
+    var modelLoadNote by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(reload) {
         // A refresh after a model load keeps the form (and every typed field/selection) on screen;
@@ -179,7 +181,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
         if (loaded == null) loadError = null
         when (val r = Desk.fetchEngines(ctx)) {
             is DeskResult.Ok -> {
-                loaded = r.value; loadError = null; loadingModel = null
+                loaded = r.value; loadError = null; loadingModel = null; cancellingLoad = false
                 // Preselect once per load: the first available engine, its default model, the first allowed folder.
                 val first = r.value.engines.firstOrNull { it.id == initialEngine && it.available }
                     ?: r.value.engines.firstOrNull { it.available }
@@ -270,7 +272,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
         if (busy || loadingModel != null || loadProblem == null) return
         val act = ctx as? FragmentActivity
         if (act == null) { modelLoadError = "Reopen the app and try again."; return }
-        loadingModel = m.id; modelLoadError = null; error = null   // instant pending state on the button
+        loadingModel = m.id; cancellingLoad = false; modelLoadError = null; modelLoadNote = null; error = null   // instant pending state
         scope.launch {
             var refreshPending = false
             try {
@@ -279,6 +281,8 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                         DeskLoad.isLoadedFor(r.value, m.id) -> { refreshPending = true; reload++ }
                         DeskLoad.isFailedFor(r.value, m.id) ->
                             modelLoadError = r.value.error.ifBlank { "Loading ${m.label} failed on the PC." }
+                        DeskLoad.isCancelledFor(r.value, m.id) ->
+                            modelLoadNote = "Loading ${m.label} cancelled."
                         else -> {
                             // loading/idle: poll ~2 s, cap ~5 min. A lost poll is not a failed load; keep going.
                             var lastProblem: String? = null
@@ -292,6 +296,10 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                                         DeskLoad.isLoadedFor(st.value, m.id) -> { refreshPending = true; reload++; done = true }
                                         DeskLoad.isFailedFor(st.value, m.id) -> {
                                             modelLoadError = st.value.error.ifBlank { "Loading ${m.label} failed on the PC." }
+                                            done = true
+                                        }
+                                        DeskLoad.isCancelledFor(st.value, m.id) -> {
+                                            modelLoadNote = "Loading ${m.label} cancelled."
                                             done = true
                                         }
                                         else -> lastProblem = null
@@ -321,7 +329,40 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
             } finally {
                 // On success loadingModel stays set until the engines refresh returns (no double load,
                 // Start stays gated on the stale not-loaded row); every other exit clears it for a retry.
-                if (!refreshPending && loadingModel == m.id) loadingModel = null
+                if (!refreshPending && loadingModel == m.id) { loadingModel = null; cancellingLoad = false }
+            }
+        }
+    }
+
+    // Cancel a running load (tier 0): instant pending state; the load poll stays the source of
+    // truth for the terminal state (cancelled/loaded/failed), this only reports a refused cancel.
+    fun cancelLoad() {
+        val id = loadingModel ?: return
+        if (cancellingLoad) return
+        val act = ctx as? FragmentActivity
+        if (act == null) { modelLoadError = "Reopen the app and try again."; return }
+        cancellingLoad = true; modelLoadError = null
+        scope.launch {
+            var accepted = false
+            try {
+                when (val r = Desk.cancelLocalLoad(act, "Cancel model load")) {
+                    is DeskResult.Ok -> if (DeskLoad.isCancelledFor(r.value, id) || r.value.state == "idle") {
+                        accepted = true; modelLoadNote = "Cancelling the load\u2026"
+                    }
+                    is DeskResult.Cancelled -> modelLoadError = r.reason
+                    is DeskResult.NotConfigured -> modelLoadError = "New chats are not set up yet: the Pi has no mc-desk relay configured."
+                    is DeskResult.Unauthorized -> modelLoadError = "The login has expired. Log in again in Settings."
+                    is DeskResult.Offline -> modelLoadError = "${r.message} The load may still be running; try Cancel again."
+                    is DeskResult.Error -> modelLoadError = r.detail.ifBlank { "Cancel refused: ${r.code} (${r.status})" }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                modelLoadError = "Could not cancel the load: ${e.message}"
+            } finally {
+                // An accepted cancel stays pending until the poll confirms the terminal state
+                // (loadModel's finally clears both flags); a refused one re-enables for a retry.
+                if (!accepted && loadingModel == id) cancellingLoad = false
             }
         }
     }
@@ -381,21 +422,41 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                         }
                         selectedModel?.let { LocalModelInfo(it) }
                         if (loadProblem != null) selectedModel?.let { sel ->
-                            OutlinedButton(
-                                enabled = !anyBusy, onClick = { loadModel() },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (loadingModel == sel.id) {
-                                    CircularProgressIndicator(Modifier.size(18.dp), color = Mc.Accent, strokeWidth = 2.dp)
-                                    Spacer(Modifier.width(10.dp))
+                                OutlinedButton(
+                                    enabled = !anyBusy, onClick = { loadModel() },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                                ) {
+                                    if (loadingModel == sel.id) {
+                                        CircularProgressIndicator(Modifier.size(18.dp), color = Mc.Accent, strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                    Text(
+                                        if (loadingModel == sel.id) "Loading ${sel.label}\u2026"
+                                        else "Load ${sel.label}",
+                                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                                Text(
-                                    if (loadingModel == sel.id) "Loading ${sel.label}\u2026"
-                                    else "Load ${sel.label}",
-                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
+                                if (loadingModel == sel.id) OutlinedButton(
+                                    enabled = !cancellingLoad, onClick = { cancelLoad() },
+                                    modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                                ) {
+                                    if (cancellingLoad) {
+                                        CircularProgressIndicator(Modifier.size(18.dp), color = Mc.Accent, strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                    Text(
+                                        if (cancellingLoad) "Cancelling\u2026" else "Cancel load",
+                                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                    )
+                                }
                             }
+                            modelLoadNote?.let { Text(it, color = Mc.Muted, fontSize = 14.sp) }
                             modelLoadError?.let { Text(it, color = Mc.Bad, fontSize = 14.sp) }
                         }
                     } else if (engine != null && engine.models.isNotEmpty()) {

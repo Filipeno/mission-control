@@ -303,6 +303,50 @@ class DeskApiTest {
         assertTrue(DeskLoad.isFailedFor(st("failed", "", "qwen"), "qwen36"))
         assertFalse(DeskLoad.isFailedFor(st("failed", "llama", "qwen"), "qwen36"))
         assertFalse(DeskLoad.isFailedFor(st("loading", "qwen36", "qwen"), "qwen36"))
+        assertTrue(DeskLoad.isCancelledFor(st("cancelled", "qwen36", "qwen"), "qwen36"))
+        assertTrue(DeskLoad.isCancelledFor(st("cancelled", "", "qwen"), "qwen36"))
+        assertFalse(DeskLoad.isCancelledFor(st("cancelled", "llama", "qwen"), "qwen36"))
+        assertFalse(DeskLoad.isCancelledFor(st("loading", "qwen36", "qwen"), "qwen36"))
+    }
+
+    @Test fun cancelLoadSigningBodyAndClient() {
+        // Vector: sha256 of canonical {"cancel":true}, computed with Python like the load vector.
+        assertEquals(
+            "516aa58b51b960ab88af9ab53f43e0bd314b857ee15ba92dfc242756ad71436e",
+            NeedsSigning.contentHash(DeskLoad.cancelContent()),
+        )
+        assertEquals(
+            "desk-local-load-cancel|mid-12345678|1700000000|516aa58b51b960ab88af9ab53f43e0bd314b857ee15ba92dfc242756ad71436e",
+            DeskLoad.cancelSignedText("mid-12345678", 1700000000),
+        )
+        val t = FakeDeskTransport()
+        var ids = 0
+        val c = DeskClient(t, { "mutation-${++ids}" }, { 1_700_000_000L })
+        val p = c.prepareCancelLoad()
+        assertEquals(DeskLoad.cancelSignedText("mutation-1", 1_700_000_000L), p.signedText)
+        val b = JSONObject(p.body(""))
+        assertEquals("mutation-1", b.getString("mutation_id"))
+        assertEquals(1_700_000_000L, b.getLong("ts")); assertEquals("", b.getString("sig"))
+        assertEquals(3, b.length())                       // exactly mc-pi's CANCEL_LOAD_FIELDS
+        assertEquals("mutation-2", c.prepareCancelLoad().mutationId)   // a retry is a new attempt
+
+        t.script.add(RawReply(200, JSONObject(
+            """{"state":"cancelled","model":"qwen36","loaded_id":"qwen"}""")))
+        val r = c.sendCancelLoad(p, "")
+        assertTrue(r is DeskResult.Ok)
+        val st = (r as DeskResult.Ok).value
+        assertEquals("cancelled", st.state); assertEquals("qwen36", st.model); assertEquals("qwen", st.loadedId)
+        assertEquals("DELETE", t.sent.last().first); assertEquals("/api/desk/local/load", t.sent.last().second)
+        assertEquals("mutation-1", JSONObject(t.sent.last().third!!).getString("mutation_id"))
+
+        // Idle no-op and refusals keep mc-pi's words.
+        t.script.add(RawReply(200, JSONObject("""{"state":"idle","model":"","loaded_id":"qwen"}""")))
+        assertEquals("idle", (c.sendCancelLoad(p, "") as DeskResult.Ok).value.state)
+        t.script.add(RawReply(409, JSONObject("""{"error":"mutation_id_reused","detail":"used"}""")))
+        val refused = c.sendCancelLoad(p, "")
+        assertTrue(refused is DeskResult.Error); assertEquals(409, (refused as DeskResult.Error).status)
+        t.script.add(IOException("down"))
+        assertTrue(c.sendCancelLoad(p, "") is DeskResult.Offline)
     }
 
     @Test fun clientCallsAndErrorMapping() {

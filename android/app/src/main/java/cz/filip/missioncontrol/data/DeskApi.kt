@@ -32,7 +32,9 @@ import kotlin.coroutines.resume
  *   GET  /api/desk/offload          -> hosts card: profile, per-host RAM/chats, RAM freed (read)
  *   POST /api/desk/offload/apply    {profile,reason,execute,mutation_id,ts,sig} (tier 0, dry-run default)
  *   POST /api/desk/local/load {model,mutation_id,ts,sig} -> {state,model,loaded_id,error?}
- *   GET  /api/desk/local/load -> {state,model,loaded_id,error?}   (state: idle|loading|loaded|failed)
+ *   DELETE /api/desk/local/load {mutation_id,ts,sig} -> same status (cancel a running load; idle = no-op)
+ *   GET  /api/desk/local/load -> {state,model,loaded_id,error?}
+ *                              (state: idle|loading|loaded|failed|cancelled)
  *   GET  /api/desk/commands?engine=<id> -> {commands:[{name,args,description,engines}]}
  *   GET  /api/desk/chats/{id}/queue -> {id,state,queue:[{qid,text,origin,created_at}]}
  *   POST /api/desk/chats/{id}/queue {text,mutation_id,ts,sig} -> {id,queued,qid?,queue:[...]}
@@ -56,6 +58,7 @@ import kotlin.coroutines.resume
  *   desk-offload-apply|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
  *                              {profile,reason,execute}> (tier 0: everyday, app confirm is the gate)
  *   desk-local-load|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {model}>
+ *   desk-local-load-cancel|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {cancel:true}>
  * Queue mutations follow the same prepared/signed envelope as sendAuto (mutation_id/ts/sig in the
  * body, unknown fields refused by mc-pi; tiers.chat_queue_tier in pi/tiers.py): add/edit/send_now
  * are all tier 0 — no fingerprint, like sending a message. Their signed texts are
@@ -101,7 +104,7 @@ class DeskEngine(
     }
 }
 
-/** The answer of POST/GET /api/desk/local/load. [state] is idle|loading|loaded|failed; [error] "" when none. */
+/** The answer of POST/DELETE/GET /api/desk/local/load. [state] is idle|loading|loaded|failed|cancelled. */
 class DeskLoadStatus(val state: String, val model: String, val loadedId: String, val error: String)
 
 class DeskEngines(val engines: List<DeskEngine>, val folderRoots: List<String>) {
@@ -487,6 +490,16 @@ object DeskLoad {
     fun body(model: String, mutationId: String, ts: Long, sig: String): JSONObject = JSONObject()
         .put("model", model).put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
 
+    /** Cancelling a running load (tier 0, like the load). Content is fixed: {cancel:true}. */
+    fun cancelContent(): Map<String, Any?> = mapOf("cancel" to true)
+
+    /** `desk-local-load-cancel|<mutation_id>|<ts>|<content hash of {cancel:true}>`. */
+    fun cancelSignedText(mutationId: String, ts: Long): String =
+        "desk-local-load-cancel|$mutationId|$ts|${NeedsSigning.contentHash(cancelContent())}"
+
+    fun cancelBody(mutationId: String, ts: Long, sig: String): JSONObject = JSONObject()
+        .put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
+
     /**
      * Is [modelId] the loaded model, per this status? A bare state "loaded" is not enough: it may be
      * the previous load of a different model. loaded_id naming our model counts even while another
@@ -498,6 +511,10 @@ object DeskLoad {
     /** Did loading [modelId] fail? Another model's failure is not ours; an unnamed failure counts. */
     fun isFailedFor(s: DeskLoadStatus, modelId: String): Boolean =
         s.state == "failed" && (s.model == modelId || s.model.isBlank())
+
+    /** Was loading [modelId] cancelled? Another model's cancel is not ours; an unnamed one counts. */
+    fun isCancelledFor(s: DeskLoadStatus, modelId: String): Boolean =
+        s.state == "cancelled" && (s.model == modelId || s.model.isBlank())
 }
 
 /**
@@ -744,6 +761,11 @@ class DeskPreparedLoad(val model: String, val mutationId: String, val ts: Long, 
     fun body(sig: String): String = DeskLoad.body(model, mutationId, ts, sig).toString()
 }
 
+/** A cancel-load attempt: [body] with sig "" (tier 0) is what is sent as DELETE. */
+class DeskPreparedCancelLoad(val mutationId: String, val ts: Long, val signedText: String) {
+    fun body(sig: String): String = DeskLoad.cancelBody(mutationId, ts, sig).toString()
+}
+
 /** A start-chat attempt: [body] with sig "" (tier 0) is what is posted. */
 class DeskPrepared(val request: DeskChatRequest, val mutationId: String, val ts: Long, val signedText: String) {
     fun body(sig: String): String = DeskChat.body(request, mutationId, ts, sig).toString()
@@ -779,6 +801,18 @@ class DeskClient(
 
     fun sendLoad(p: DeskPreparedLoad, sig: String): DeskResult<DeskLoadStatus> =
         when (val r = exchange("POST", "/api/desk/local/load", p.body(sig))) {
+            is DeskResult.Ok -> DeskResult.Ok(DeskParse.loadStatus(r.value))
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskLoadStatus>)
+        }
+
+    /** One fresh mutation_id per cancel attempt; load and cancel share mc-pi's replay cache. */
+    fun prepareCancelLoad(): DeskPreparedCancelLoad {
+        val mid = newId(); val ts = nowSec()
+        return DeskPreparedCancelLoad(mid, ts, DeskLoad.cancelSignedText(mid, ts))
+    }
+
+    fun sendCancelLoad(p: DeskPreparedCancelLoad, sig: String): DeskResult<DeskLoadStatus> =
+        when (val r = exchange("DELETE", "/api/desk/local/load", p.body(sig))) {
             is DeskResult.Ok -> DeskResult.Ok(DeskParse.loadStatus(r.value))
             else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskLoadStatus>)
         }
@@ -1806,6 +1840,13 @@ object Desk {
         val cl = client(act.applicationContext)
         val p = cl.prepareLoad(model)
         return signed(act, p.signedText, promptTitle, tier = "0") { sig -> cl.sendLoad(p, sig) }
+    }
+
+    /** Cancel a running local-model load (tier 0). Idle on the PC is a no-op answer, never an error. */
+    suspend fun cancelLocalLoad(act: FragmentActivity, promptTitle: String): DeskResult<DeskLoadStatus> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareCancelLoad()
+        return signed(act, p.signedText, promptTitle, tier = "0") { sig -> cl.sendCancelLoad(p, sig) }
     }
 
     // ------------------------------------------------------------ routines (all tier 0, no fingerprint)
