@@ -1,11 +1,18 @@
 # Maestro flows + fake mc-pi fixture (queue 6j)
 
 Automation tags shipped in the app: root `testTagsAsResourceId` +
-`mc-tab-<title>` / `mc-palette-fab` (v0.27.33) and per-window
-`mc-sheet-*` / `mc-dialog-*` via `Modifier.mcTag` (v0.27.34, 27 sites).
-These flows are the first consumers; they have NOT yet been run on an
-AVD (Maestro not installed on the PC as of 2026-12-20) — treat a green
-run as still owed, not proven.
+`mc-tab-<title>` / `mc-palette-fab` (v0.27.33), per-window
+`mc-sheet-*` / `mc-dialog-*` via `Modifier.mcTag` (v0.27.34, 27 sites),
+and `mc-login-url` / `mc-login-url-clear` / `mc-login-password` /
+`mc-login-submit` (v0.27.35).
+
+Proven on the PC AVD (Medium_Phone_API_37.0) 2026-12-20 with Maestro
+2.14.0 (`C:\Users\filip\maestro\maestro\bin\maestro.bat`, JDK 17):
+all three flows rc 0 — login against the fixture (incl. battery-exemption
+Allow), all six tabs, palette sheet tag + back out. The run also caught
+a real crash: HomeScreen strict `getJSONObject("pc")` on a partial
+`/api/home` reply; sections are now `optJSONObject` and the fixture
+serves the home shape.
 
 ## Run (one AVD)
 
@@ -14,15 +21,18 @@ run as still owed, not proven.
    It accepts any non-empty password and logs every other `/api/*`
    call, which is the list of response shapes still to flesh out.
    Never expose it beyond loopback.
-2. Install Maestro (https://maestro.mobile.dev) and boot one AVD with
-   the current APK installed.
+2. Boot one AVD with the current APK installed. Maestro needs
+   Java 17+ (`JAVA_HOME` to a JDK 17) and `MAESTRO_CLI_NO_ANALYTICS=1`
+   keeps it quiet.
 3. `maestro test tools/maestro/flows/00-login.yaml` then
    `01-tabs.yaml`, `02-palette-sheet.yaml` (state carries over).
 
 ## Flows
 
-- `00-login.yaml` — clear state, point Pi address at the fixture, log
-  in, land on Overview tab tag.
+- `00-login.yaml` — clear state, clear the prefilled Pi address with
+  the field's clear button, point it at the fixture, log in, allow
+  battery exemption, land on Overview tab tag. (Maestro `eraseText`
+  is a no-op in this Compose field and `inputText` prepends.)
 - `01-tabs.yaml` — tap all six `mc-tab-*` tags, palette FAB visible.
 - `02-palette-sheet.yaml` — open palette, assert `mc-sheet-palette`,
-  back out. This is the sheet-window tag proof.
+  hide keyboard, back out. This is the sheet-window tag proof.

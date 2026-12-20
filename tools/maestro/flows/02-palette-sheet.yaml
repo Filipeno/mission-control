@@ -1,5 +1,6 @@
 # Command palette sheet carries its own tag (v0.27.34 mcTag): sheets are
 # separate windows, so this proves the per-window testTagsAsResourceId.
+# Back first only hides the keyboard, so hide it explicitly before back.
 appId: cz.filip.missioncontrol
 ---
 - launchApp
@@ -7,6 +8,9 @@ appId: cz.filip.missioncontrol
     id: "mc-palette-fab"
 - assertVisible:
     id: "mc-sheet-palette"
+- hideKeyboard
 - pressKey: back
-- assertVisible:
-    id: "mc-tab-overview"
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-overview"
+    timeout: 10000

@@ -6,6 +6,7 @@ Android app to log in and render its shells against synthetic data:
   POST /api/login    -> {"token": "fixture-token"} (any non-empty password)
   GET  /api/health   -> {"ok": true, "fixture": true}
   GET  /api/settings -> {}
+  GET  /api/home     -> pc/autosleep/claude/room/lights/pi sections
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -44,6 +45,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": True, "fixture": True})
         if self.path == "/api/settings":
             return self._send({})
+        if self.path == "/api/home":
+            return self._send({
+                "pc": {"online": False, "helper": False},
+                "autosleep": {"enabled": False, "idle_min": 30},
+                "claude": {}, "room": {}, "lights": {}, "pi": {},
+                "recent": [],
+            })
         return self._send({})
 
     def do_GET(self):

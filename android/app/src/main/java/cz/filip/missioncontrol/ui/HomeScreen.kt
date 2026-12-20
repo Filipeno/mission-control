@@ -184,7 +184,7 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             }
             PcCard(d, busy || pcPending != null, pcPending, onWake = { act("/api/pc/wake", ok = "Wake sent", pending = "wake") }, onSleep = { sleepDialog = true })
             if (section == HomeSection.Overview) {
-                WaitingCard(d.getJSONObject("claude"))
+                WaitingCard((d.optJSONObject("claude") ?: JSONObject()))
                 TodoCard(TodoCount.open, onOpenTodos)
                 Recent(d.optJSONArray("recent"))
                 return@Column
@@ -194,15 +194,15 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                     onChanged = { scope.launch { delay(600); load(force = true) } })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RoomTile(d.getJSONObject("room"), Modifier.weight(1f))
-                LightsTile(d.getJSONObject("lights"), Modifier.weight(1f)) { on ->
+                RoomTile((d.optJSONObject("room") ?: JSONObject()), Modifier.weight(1f))
+                LightsTile((d.optJSONObject("lights") ?: JSONObject()), Modifier.weight(1f)) { on ->
                     if (!busy) act("/api/lights", JSONObject().put("on", on)) { h ->
                         h.getJSONObject("lights").put("applied", if (on) "on" else "off").put("want", if (on) "on" else "off")
                     }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AutoSleepTile(d.getJSONObject("autosleep"), Modifier.weight(1f)) { path, body ->
+                AutoSleepTile((d.optJSONObject("autosleep") ?: JSONObject()), Modifier.weight(1f)) { path, body ->
                     act(path, body) { h ->
                         val a = h.getJSONObject("autosleep")
                         if (body.has("enabled")) a.put("enabled", body.getBoolean("enabled"))
@@ -210,7 +210,7 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                         if (body.has("minutes")) a.put("keep_awake_until", System.currentTimeMillis() / 1000.0 + body.getInt("minutes") * 60)
                     }
                 }
-                PiTile(d.getJSONObject("pi"), Modifier.weight(1f))
+                PiTile((d.optJSONObject("pi") ?: JSONObject()), Modifier.weight(1f))
             }
         }
     }
@@ -230,8 +230,8 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
 
 @Composable
 private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () -> Unit, onSleep: () -> Unit) {
-    val pc = d.getJSONObject("pc")
-    val auto = d.getJSONObject("autosleep")
+    val pc = (d.optJSONObject("pc") ?: JSONObject())
+    val auto = (d.optJSONObject("autosleep") ?: JSONObject())
     val online = pc.optBoolean("online")
     McCard {
         Label("Gaming PC")

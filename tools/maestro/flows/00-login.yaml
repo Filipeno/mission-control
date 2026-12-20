@@ -1,14 +1,41 @@
 # Log in against the fake-pi fixture (tools/maestro/fake-pi.py on the host).
 # Emulator reaches the host loopback as 10.0.2.2. Any non-empty password works.
+# Login fields/button carry mc-login-* tags: text-label taps did not focus
+# the fields in the first AVD run (2026-12-20, fields stayed empty).
+# The URL field is prefilled from BuildConfig.PI_URL on PC builds, so
+# clear it with the field's clear button first: Maestro eraseText is a
+# no-op here and inputText prepends, which produced
+# "http://10.0.2.2:8780http://192.168.3.4:8780" ("Bad Pi address").
 appId: cz.filip.missioncontrol
 ---
 - launchApp:
     clearState: true
-- tapOn: "Pi address"
-- eraseText
+- tapOn:
+    id: "mc-login-url-clear"
+- tapOn:
+    id: "mc-login-url"
 - inputText: "http://10.0.2.2:8780"
-- tapOn: "Password"
+- assertVisible: ".*10.0.2.2.*"
+- hideKeyboard
+- waitForAnimationToEnd
+- tapOn:
+    id: "mc-login-password"
 - inputText: "fixture"
-- tapOn: "Log in"
-- assertVisible:
-    id: "mc-tab-overview"
+- hideKeyboard
+- waitForAnimationToEnd
+- tapOn:
+    id: "mc-login-submit"
+# Login asks for battery exemption (system dialog over the launcher) and
+# it races the tab bar, so handle it before asserting the tab; allowing
+# it also lets later flows relaunch into the app, not the dialog.
+- extendedWaitUntil:
+    visible: "Allow"
+    timeout: 15000
+    optional: true
+- tapOn:
+    text: "Allow"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-overview"
+    timeout: 20000
