@@ -180,7 +180,11 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         sessionHolder.SaveableStateProvider(sid) {
             SessionView(sid, hasKey = live?.optBoolean("has_key") == true || data?.optBoolean("has_key") == true,
                 onBack = { openSid = null; openDeskRaw = ""; scope.launch { load() } }, onLoggedOut = onLoggedOut, modifier = modifier,
-                desk = openDesk, autoToggle = { DeskAutoToggle(sid, openDesk) })
+                desk = openDesk,
+                // Fork lands in the branch at once (web parity); the summary carries over
+                // (same engine/folder), the header re-reads the branch's own session data.
+                onOpenChat = { newId -> openSid = newId },
+                autoToggle = { DeskAutoToggle(sid, openDesk) })
         }
         return
     }

@@ -27,6 +27,8 @@ import kotlin.coroutines.resume
  *                              -> 201 {id,engine,model,effort,folder,title,state,auto}; errors {error,detail}.
  *   POST /api/desk/chats/{id}/auto {auto,mutation_id,ts,sig} -> {id,auto}
  *   POST /api/desk/chats/{id}/org  {pinned?,archived?,title?,mutation_id,ts,sig} (tier 0, see DeskOrg)
+ *   POST /api/desk/chats/{id}/fork {at_turn,expect,prompt,mutation_id,ts,sig} (tier 0, see DeskFork)
+ *                              -> {id,fork_of,at_turn} (a NEW chat branched before user turn at_turn)
  *   GET  /api/desk/agents -> {queue,running,sessions,counts,caps,kill_switch,generated_at}
  *   POST /api/desk/agents/kill-switch {on,mutation_id,ts,sig} (tier H fingerprint, see DeskAgents)
  *   GET  /api/desk/offload          -> hosts card: profile, per-host RAM/chats, RAM freed (read)
@@ -59,6 +61,8 @@ import kotlin.coroutines.resume
  *                              {profile,reason,execute}> (tier 0: everyday, app confirm is the gate)
  *   desk-local-load|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {model}>
  *   desk-local-load-cancel|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {cancel:true}>
+ *   desk-chat-fork|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
+ *     {chat_id,at_turn,expect,prompt}> (expect/prompt always present, "" when unused)
  * Queue mutations follow the same prepared/signed envelope as sendAuto (mutation_id/ts/sig in the
  * body, unknown fields refused by mc-pi; tiers.chat_queue_tier in pi/tiers.py): add/edit/send_now
  * are all tier 0 — no fingerprint, like sending a message. Their signed texts are
@@ -106,6 +110,9 @@ class DeskEngine(
 
 /** The answer of POST/DELETE/GET /api/desk/local/load. [state] is idle|loading|loaded|failed|cancelled. */
 class DeskLoadStatus(val state: String, val model: String, val loadedId: String, val error: String)
+
+/** The answer of POST /api/desk/chats/{id}/fork: the NEW branch chat, its source and the turn. */
+class DeskForkResult(val id: String, val forkOf: String, val atTurn: Int)
 
 class DeskEngines(val engines: List<DeskEngine>, val folderRoots: List<String>) {
     fun engine(id: String): DeskEngine? = engines.firstOrNull { it.id == id }
@@ -262,6 +269,11 @@ object DeskParse {
 
     fun loadStatus(j: JSONObject) = DeskLoadStatus(
         j.strStrict("state"), j.strStrict("model"), j.strStrict("loaded_id"), j.strStrict("error"),
+    )
+
+    fun fork(j: JSONObject) = DeskForkResult(
+        j.strStrict("id"), j.strStrict("fork_of"),
+        if (j.opt("at_turn") is Number) j.optInt("at_turn", -1) else -1,
     )
 
     fun created(j: JSONObject) = DeskChatCreated(
@@ -518,6 +530,41 @@ object DeskLoad {
 }
 
 /**
+ * Forking one chat at a message (6l1, web Fork parity): branches a NEW chat before user
+ * turn [atTurn] (1-based among user messages; 1 = a fresh chat), re-sending that message
+ * as the fork's first prompt. Tier 0 (no fingerprint, sig ""), like sending a message;
+ * mc-pi's tiers.chat_fork_tier decides the same way. [expect] is the text the caller saw
+ * (first 160 chars, like the web) so a transcript that moved refuses daemon-side instead
+ * of branching at the wrong message. THE one place this signed text is built.
+ */
+object DeskFork {
+    fun tier(): String = "0"   // fork at a message: no fingerprint, like a message send
+
+    /** Why this fork must not be sent, or null. Caps mirror mc-pi (expect 4 KiB, prompt 64 KiB UTF-8). */
+    fun problem(chatId: String, atTurn: Int, expect: String, prompt: String): String? = when {
+        chatId.isBlank() -> "No chat to fork."
+        atTurn !in 1..100000 -> "That message cannot be forked."
+        expect.toByteArray(Charsets.UTF_8).size > 4 * 1024 -> "That message is too long to fork."
+        prompt.toByteArray(Charsets.UTF_8).size > 64 * 1024 -> "That message is too long to fork."
+        else -> null
+    }
+
+    fun content(chatId: String, atTurn: Int, expect: String, prompt: String): Map<String, Any?> =
+        mapOf("chat_id" to chatId, "at_turn" to atTurn, "expect" to expect, "prompt" to prompt)
+
+    /** `desk-chat-fork|<mutation_id>|<ts>|<content hash of {chat_id,at_turn,expect,prompt}>`. */
+    fun signedText(mutationId: String, ts: Long, chatId: String, atTurn: Int, expect: String, prompt: String): String =
+        "desk-chat-fork|$mutationId|$ts|${NeedsSigning.contentHash(content(chatId, atTurn, expect, prompt))}"
+
+    fun body(atTurn: Int, expect: String, prompt: String, mutationId: String, ts: Long, sig: String): JSONObject =
+        JSONObject().put("at_turn", atTurn).put("expect", expect).put("prompt", prompt)
+            .put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
+
+    /** The fork route for [chatId], percent-encoded like [DeskAuto.path]. */
+    fun path(chatId: String): String = DeskAuto.path(chatId).removeSuffix("/auto") + "/fork"
+}
+
+/**
  * Toggling one chat's AUTO mode. Arm and disarm are tier 0 (no fingerprint,
  * sig ""); mc-pi's tiers.chat_auto_tier decides the same way. THE one place this signed text is built.
  */
@@ -767,6 +814,13 @@ class DeskPreparedCancelLoad(val mutationId: String, val ts: Long, val signedTex
 }
 
 /** A start-chat attempt: [body] with sig "" (tier 0) is what is posted. */
+class DeskPreparedFork(
+    val chatId: String, val atTurn: Int, val expect: String, val prompt: String,
+    val mutationId: String, val ts: Long, val signedText: String,
+) {
+    fun body(sig: String): String = DeskFork.body(atTurn, expect, prompt, mutationId, ts, sig).toString()
+}
+
 class DeskPrepared(val request: DeskChatRequest, val mutationId: String, val ts: Long, val signedText: String) {
     fun body(sig: String): String = DeskChat.body(request, mutationId, ts, sig).toString()
 }
@@ -821,6 +875,29 @@ class DeskClient(
         when (val r = exchange("GET", "/api/desk/local/load", null)) {
             is DeskResult.Ok -> DeskResult.Ok(DeskParse.loadStatus(r.value))
             else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskLoadStatus>)
+        }
+
+    /** One fresh mutation_id per fork attempt; mc-pi's replay cache makes a lost-response retry safe. */
+    fun prepareFork(chatId: String, atTurn: Int, expect: String, prompt: String): DeskPreparedFork {
+        val id = chatId.trim()
+        val mid = newId(); val ts = nowSec()
+        return DeskPreparedFork(id, atTurn, expect, prompt, mid, ts,
+            DeskFork.signedText(mid, ts, id, atTurn, expect, prompt))
+    }
+
+    /**
+     * Post one fork. mc-pi already validates the daemon's echo; the app checks it again, so an
+     * answer naming the source chat itself (or another turn) is an error, never a shown branch.
+     */
+    fun sendFork(p: DeskPreparedFork, sig: String): DeskResult<DeskForkResult> =
+        when (val r = exchange("POST", DeskFork.path(p.chatId), p.body(sig))) {
+            is DeskResult.Ok -> {
+                val f = DeskParse.fork(r.value)
+                if (f.id.isBlank() || f.id == p.chatId || f.forkOf != p.chatId || f.atTurn != p.atTurn)
+                    DeskResult.Error(502, "relay_bad_response", "The PC did not confirm the fork of this chat.")
+                else DeskResult.Ok(f)
+            }
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskForkResult>)
         }
 
     fun send(p: DeskPrepared, sig: String): DeskResult<DeskChatCreated> =
@@ -1847,6 +1924,16 @@ object Desk {
         val cl = client(act.applicationContext)
         val p = cl.prepareCancelLoad()
         return signed(act, p.signedText, promptTitle, tier = "0") { sig -> cl.sendCancelLoad(p, sig) }
+    }
+
+    /** Fork [chatId] before user turn [atTurn], re-sending [prompt] there (tier 0, no fingerprint). */
+    suspend fun forkChat(
+        act: FragmentActivity, chatId: String, atTurn: Int, expect: String, prompt: String,
+        promptTitle: String,
+    ): DeskResult<DeskForkResult> {
+        val cl = client(act.applicationContext)
+        val p = cl.prepareFork(chatId, atTurn, expect, prompt)
+        return signed(act, p.signedText, promptTitle, tier = DeskFork.tier()) { sig -> cl.sendFork(p, sig) }
     }
 
     // ------------------------------------------------------------ routines (all tier 0, no fingerprint)

@@ -349,6 +349,54 @@ class DeskApiTest {
         assertTrue(c.sendCancelLoad(p, "") is DeskResult.Offline)
     }
 
+    @Test fun forkSigningBodyAndClient() {
+        // Vector: sha256 of canonical {"at_turn":2,"chat_id":"chat-1","expect":"hello wor",
+        // "prompt":"hello world"}, computed with Python like the load vector.
+        assertEquals(
+            "93baef2eea5f5ec71750972a1614c9402ddea90518994672f9fee19f05faf3ce",
+            NeedsSigning.contentHash(DeskFork.content("chat-1", 2, "hello wor", "hello world")),
+        )
+        assertEquals("0", DeskFork.tier())
+        assertEquals("/api/desk/chats/chat-1/fork", DeskFork.path("chat-1"))
+        assertNull(DeskFork.problem("chat-1", 2, "hello wor", "hello world"))
+        assertTrue(DeskFork.problem("chat-1", 0, "", "") != null)
+        assertTrue(DeskFork.problem("", 1, "", "") != null)
+        val t = FakeDeskTransport()
+        var ids = 0
+        val c = DeskClient(t, { "mutation-${++ids}" }, { 1_700_000_000L })
+        val p = c.prepareFork("chat-1", 2, "hello wor", "hello world")
+        assertEquals(
+            "desk-chat-fork|mutation-1|1700000000|93baef2eea5f5ec71750972a1614c9402ddea90518994672f9fee19f05faf3ce",
+            p.signedText,
+        )
+        val b = JSONObject(p.body(""))
+        assertEquals(2, b.getInt("at_turn")); assertEquals("hello wor", b.getString("expect"))
+        assertEquals("hello world", b.getString("prompt"))
+        assertEquals(6, b.length())                       // exactly mc-pi's FORK_FIELDS
+
+        t.script.add(RawReply(201, JSONObject(
+            """{"id":"chat-2","fork_of":"chat-1","at_turn":2}""")))
+        val r = c.sendFork(p, "")
+        assertTrue(r is DeskResult.Ok)
+        val f = (r as DeskResult.Ok).value
+        assertEquals("chat-2", f.id); assertEquals("chat-1", f.forkOf); assertEquals(2, f.atTurn)
+        assertEquals("POST", t.sent.last().first)
+        assertEquals("/api/desk/chats/chat-1/fork", t.sent.last().second)
+
+        // An echo naming the source itself, or another turn, is an error, never a branch.
+        t.script.add(RawReply(201, JSONObject(
+            """{"id":"chat-1","fork_of":"chat-1","at_turn":2}""")))
+        assertTrue(c.sendFork(p, "") is DeskResult.Error)
+        t.script.add(RawReply(201, JSONObject(
+            """{"id":"chat-3","fork_of":"chat-1","at_turn":3}""")))
+        assertTrue(c.sendFork(p, "") is DeskResult.Error)
+        t.script.add(RawReply(404, JSONObject("""{"error":"not_found","detail":"no chat"}""")))
+        val refused = c.sendFork(p, "")
+        assertTrue(refused is DeskResult.Error); assertEquals(404, (refused as DeskResult.Error).status)
+        t.script.add(IOException("down"))
+        assertTrue(c.sendFork(p, "") is DeskResult.Offline)
+    }
+
     @Test fun clientCallsAndErrorMapping() {
         val t = FakeDeskTransport()
         val c = DeskClient(t, { "mutation-1" }, { 1_700_000_000L })

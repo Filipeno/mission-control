@@ -252,6 +252,7 @@ fun GateConfigDialog(current: String, hasKey: Boolean, onClose: () -> Unit) {
 @Composable
 fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                 desk: DeskChatSummary? = null,
+                onOpenChat: (String) -> Unit = {},
                 autoToggle: @Composable () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -304,6 +305,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     var stopRequested by remember { mutableStateOf(false) }   // latch: Stop sent, turn not yet ended
     var stoppedNotice by remember { mutableStateOf(false) }   // stop-truth: turn really ended after Stop
     var micBusy by remember { mutableStateOf(false) }
+    var forkBusyTurn by remember { mutableStateOf<Int?>(null) }   // user turn being forked, chip pending
     // Queue edit survives rotation/kill (D03): the qid + text are saveable, the row is
     // re-derived from the polled queue (or rebuilt from the saved text if the row is gone).
     var editingQid by rememberSaveable(sid) { mutableStateOf<String?>(null) }
@@ -583,7 +585,50 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         "Ready — no messages yet. Write below, or type / for commands."
                     else -> "Loading activity from the PC…"
                 }, color = Mc.Muted, fontSize = 14.sp)
-                rows.forEachIndexed { i, r -> key(rowKeys.getOrElse(i) { "row$i" }) { ActivityRow(r, nowMs, rowKeys.getOrElse(i) { "row$i" }) } }
+                var userTurn = 0
+                rows.forEachIndexed { i, r ->
+                    val turn = if (r.optString("role") == "user") ++userTurn else 0
+                    key(rowKeys.getOrElse(i) { "row$i" }) {
+                        ActivityRow(r, nowMs, rowKeys.getOrElse(i) { "row$i" },
+                            forkTurn = if (isDeskChat && turn > 0) turn else null,
+                            forkBusy = forkBusyTurn == turn && turn > 0,
+                            onFork = { t, msg ->
+                                if (forkBusyTurn == null) {
+                                    val act = ctx as? FragmentActivity
+                                    if (act == null) Toast.makeText(ctx, "Reopen the app and try again.", Toast.LENGTH_LONG).show()
+                                    else {
+                                        forkBusyTurn = t   // instant pending on the chip itself
+                                        scope.launch {
+                                            try {
+                                                when (val fr = Desk.forkChat(act, sid, t, msg.take(160), msg,
+                                                    "Fork before message $t")) {
+                                                    is DeskResult.Ok -> {
+                                                        Toast.makeText(ctx, "Forked before message $t", Toast.LENGTH_SHORT).show()
+                                                        onOpenChat(fr.value.id)
+                                                    }
+                                                    is DeskResult.Cancelled ->
+                                                        Toast.makeText(ctx, fr.reason, Toast.LENGTH_LONG).show()
+                                                    is DeskResult.Unauthorized -> onLoggedOut()
+                                                    is DeskResult.Offline -> Toast.makeText(ctx,
+                                                        "${fr.message} The fork may still have landed; check the chat list.",
+                                                        Toast.LENGTH_LONG).show()
+                                                    is DeskResult.NotConfigured -> Toast.makeText(ctx,
+                                                        "Fork is not set up on the Pi yet.", Toast.LENGTH_LONG).show()
+                                                    is DeskResult.Error -> Toast.makeText(ctx,
+                                                        fr.detail.ifBlank { "Not forked: ${fr.code} (${fr.status})" },
+                                                        Toast.LENGTH_LONG).show()
+                                                }
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                Toast.makeText(ctx, "Not forked: ${e.message}", Toast.LENGTH_LONG).show()
+                                            } finally { forkBusyTurn = null }
+                                        }
+                                    }
+                                }
+                            })
+                    }
+                }
                 if (working) {
                     val a by androidx.compose.animation.core.rememberInfiniteTransition(label = "w").animateFloat(0.35f, 1f,
                         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
@@ -1355,17 +1400,27 @@ private fun CollapsedRow(r: JSONObject, nowMs: Long, rowKey: String) {
 }
 
 @Composable
-private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String) {
+private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String,
+                        forkTurn: Int? = null, forkBusy: Boolean = false,
+                        onFork: (Int, String) -> Unit = { _, _ -> }) {
     val role = r.optString("role")
     val t = r.optString("text")
     when (role) {
-        "user" -> Box(Modifier.fillMaxWidth().padding(start = 48.dp)) {
-            SelectionContainer(Modifier.align(Alignment.CenterEnd)
-                .clip(RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)).background(Mc.Chip)
+        "user" -> Column(Modifier.fillMaxWidth().padding(start = 48.dp),
+            horizontalAlignment = Alignment.End) {
+            SelectionContainer(Modifier.clip(RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)).background(Mc.Chip)
                 .copyWholeOnLongPress(t)) {
                 Text(t, color = Mc.Text, fontSize = 13.5.sp, lineHeight = 20.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
             }
+            // Fork (6l1 web parity): branch a new chat before this message, re-sending it there.
+            if (forkTurn != null) Text(if (forkBusy) "Forking\u2026" else "Fork",
+                color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !forkBusy) { onFork(forkTurn, t) }
+                    .semantics { this.role = Role.Button
+                        contentDescription = "Fork a new chat before message $forkTurn" }
+                    .padding(horizontal = 10.dp, vertical = 14.dp))
         }
         "thinking", "tool", "permission" -> CollapsedRow(r, nowMs, rowKey)
         "claude" -> {
