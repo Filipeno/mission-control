@@ -197,6 +197,14 @@ def chat_queue_tier(action) -> str:
     return "0" if action in ("add", "edit", "send_now", "move", "remove") else "H"
 
 
+def chat_fork_tier() -> str:
+    """Forking one mc-desk chat at a message from the phone (desk_hub.py): no fingerprint
+    (everyday, Filip 2026-12-18) - it starts a new chat like POST /api/desk/chats and never
+    touches the original. desk_hub refuses a malformed body (bad at_turn/expect/prompt) with
+    400 before this is ever asked to verify."""
+    return "0"
+
+
 def chat_org_tier() -> str:
     """Pinning/archiving/renaming one mc-desk chat from the phone (desk_hub.py): no fingerprint
     (everyday, Filip 2026-12-18). desk_hub refuses a malformed body (non-bool pinned/archived,

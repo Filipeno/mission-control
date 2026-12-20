@@ -141,6 +141,24 @@ class Base(unittest.TestCase):
         return dict(fields, mutation_id=mid, ts=ts,
                     sig=(key or self.key).sign(f"desk-chat-org|{mid}|{ts}|{h}") if sig else "")
 
+    def signed_fork(self, chat_id="c-1", at_turn=2, expect="fix the bug", prompt="try again",
+                    key=None, mid=None, sig=True, omit=()):
+        # expect/prompt omitted from the body still sign as "" (desk_hub normalises them).
+        content = {"chat_id": chat_id, "at_turn": at_turn,
+                   "expect": "" if "expect" in omit else expect,
+                   "prompt": "" if "prompt" in omit else prompt}
+        mid = mid or secrets.token_hex(8)
+        ts = int(time.time())
+        h = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":"),
+                                      ensure_ascii=False).encode("utf-8")).hexdigest()
+        d = {"at_turn": at_turn, "mutation_id": mid, "ts": ts,
+             "sig": (key or self.key).sign(f"desk-chat-fork|{mid}|{ts}|{h}") if sig else ""}
+        if "expect" not in omit:
+            d["expect"] = expect
+        if "prompt" not in omit:
+            d["prompt"] = prompt
+        return d
+
     def signed_kill_switch(self, on=True, key=None, mid=None, sig=True):
         mid = mid or secrets.token_hex(8)
         ts = int(time.time())
@@ -702,6 +720,87 @@ class Org(Base):
             d = self.signed_org(pinned=True, title="Fix it")
             self.assertEqual(self.err(hub.set_chat_org, TH, "c-1", d).status, 502, echo)
             self.assertEqual(hub.set_chat_org(TH, "c-1", d)[1]["pinned"], True, echo)  # retry, same sig
+
+
+class Fork(Base):
+    def test_fork_tier_0_forwards_exactly_at_turn_expect_prompt(self):
+        op = FakeOpener((201, {"id": "c-2", "fork_of": "c-1", "at_turn": 2, "token": TOKEN}))
+        d = self.signed_fork()
+        status, result = self.hub(op).fork_chat(TH, "c-1", d)
+        self.assertEqual((status, result), (201, {"id": "c-2", "fork_of": "c-1", "at_turn": 2}))
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"]),
+                         ("POST", "http://127.0.0.1:17871/api/chats/c-1/fork"))
+        self.assertEqual(call["body"], {"at_turn": 2, "expect": "fix the bug",
+                                        "prompt": "try again"})   # no mutation_id forwarded
+        args, kwargs = self.verifies[0]
+        h = hashlib.sha256(b'{"at_turn":2,"chat_id":"c-1","expect":"fix the bug",'
+                           b'"prompt":"try again"}').hexdigest()
+        self.assertEqual(args[1], f"desk-chat-fork|{d['mutation_id']}|{d['ts']}|{h}")
+        self.assertEqual(kwargs.get("tier"), "0")
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_omitted_expect_prompt_sign_as_empty_and_need_no_fingerprint(self):
+        op = FakeOpener((201, {"id": "c-9", "fork_of": "c-1", "at_turn": 1}))
+        d = self.signed_fork(at_turn=1, omit=("expect", "prompt"), sig=False)
+        status, result = self.hub(op).fork_chat(TH, "c-1", d)
+        self.assertEqual((status, result), (201, {"id": "c-9", "fork_of": "c-1", "at_turn": 1}))
+        self.assertEqual(op.calls[0]["body"], {"at_turn": 1, "expect": "", "prompt": ""})
+        self.assertEqual(self.verifies[0][1].get("tier"), "0")
+        # A signature sent anyway must still be valid (tier 0 rule): a bogus one is refused.
+        d = dict(self.signed_fork(sig=False), sig="AAAA")
+        self.assertEqual(self.err(self.hub(FakeOpener()).fork_chat, TH, "c-1", d).status, 403)
+
+    def test_validation_table_and_unknown_field(self):
+        for chat_id, d in (("bad id!", self.signed_fork()),
+                           ("..", self.signed_fork()),
+                           ("c-1", dict(self.signed_fork(), read_only=True)),
+                           ("c-1", dict(self.signed_fork(), cwd="D:\\x")),
+                           ("c-1", self.signed_fork(at_turn=0)),
+                           ("c-1", self.signed_fork(at_turn=100001)),
+                           ("c-1", self.signed_fork(at_turn=True)),
+                           ("c-1", self.signed_fork(at_turn="2")),
+                           ("c-1", self.signed_fork(expect=42)),
+                           ("c-1", self.signed_fork(expect="x" * 4097)),
+                           ("c-1", self.signed_fork(prompt="x" * (64 * 1024 + 1))),
+                           ("c-1", self.signed_fork(prompt="a\x01b")),
+                           ("c-1", dict(self.signed_fork(), mutation_id="short")),
+                           ("c-1", "not-a-dict")):
+            op = FakeOpener((201, {"id": "c-2", "fork_of": "c-1", "at_turn": 2}))
+            e = self.err(self.hub(op).fork_chat, TH, chat_id, d)
+            self.assertEqual((e.status, e.code), (400, "bad_args"), (chat_id, str(d)[:80]))
+            self.assertEqual(op.calls, [], (chat_id, str(d)[:80]))
+
+    def test_replay_dedupe_and_mutation_reuse(self):
+        op = FakeOpener((201, {"id": "c-2", "fork_of": "c-1", "at_turn": 2}))
+        hub = self.hub(op)
+        d = self.signed_fork()
+        self.assertEqual(hub.fork_chat(TH, "c-1", d)[1]["id"], "c-2")
+        again = hub.fork_chat(TH, "c-1", d)                    # lost response: same branch, no 2nd fork
+        self.assertEqual((again[0], again[1].get("deduped"), again[1]["id"]), (201, True, "c-2"))
+        self.assertEqual(len(op.calls), 1)
+        other = self.signed_fork(at_turn=3, mid=d["mutation_id"], sig=False)
+        e = self.err(hub.fork_chat, TH, "c-1", other)
+        self.assertEqual((e.status, e.code), (409, "mutation_id_reused"))
+        self.assertEqual(len(op.calls), 1)
+
+    def test_daemon_echo_validated_and_signature_released(self):
+        for echo in ({"id": "c-1", "fork_of": "c-1", "at_turn": 2},     # source id: not a fork
+                     {"id": "c-2", "fork_of": "c-9", "at_turn": 2},
+                     {"id": "c-2", "fork_of": "c-1", "at_turn": 3},
+                     {"id": "c-2", "fork_of": "c-1"},                   # no at_turn echo
+                     {"fork_of": "c-1", "at_turn": 2},                  # no new id
+                     {}):
+            op = FakeOpener((201, echo), (201, {"id": "c-2", "fork_of": "c-1", "at_turn": 2}))
+            hub = self.hub(op)
+            d = self.signed_fork()
+            self.assertEqual(self.err(hub.fork_chat, TH, "c-1", d).status, 502, echo)
+            self.assertEqual(hub.fork_chat(TH, "c-1", d)[1]["id"], "c-2", echo)  # retry, same sig
+
+    def test_daemon_404_passes_through_as_not_found(self):
+        op = FakeOpener((404, {"ok": False, "error": "not_found", "detail": "no such chat"}))
+        e = self.err(self.hub(op).fork_chat, TH, "c-1", self.signed_fork())
+        self.assertEqual((e.status, e.code), (404, "not_found"))
 
 
 class Agents(Base):

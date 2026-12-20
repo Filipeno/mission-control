@@ -1249,6 +1249,13 @@ def make_app(state: AppState):
             return JSONResponse(result, status_code=status)
         return desk_call(req, org)
 
+    @app.post("/api/desk/chats/{chat_id}/fork")
+    def desk_chat_fork(req: Request, chat_id: str, d: dict = Body(default={})):
+        def fork():
+            status, result = state.desk.fork_chat(_hash_token(bearer(req)), chat_id, d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, fork)
+
     @app.get("/api/desk/agents")
     def desk_agents(req: Request):
         return desk_call(req, state.desk.agents)

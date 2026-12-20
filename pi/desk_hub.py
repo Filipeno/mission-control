@@ -9,6 +9,7 @@ these calls to the daemon, with only the validated fields and no app headers:
   POST /api/desk/chats            -> daemon POST /api/chats            (tier 0: no fingerprint)
   POST /api/desk/chats/{id}/auto  -> daemon POST /api/chats/{id}/auto  (tier 0: arm and disarm)
   POST /api/desk/chats/{id}/org   -> daemon POST /api/chats/{id}/org   (tier 0: pin/archive/rename)
+  POST /api/desk/chats/{id}/fork  -> daemon POST /api/chats/{id}/fork  (tier 0: fork at a message)
   GET  /api/desk/agents           -> daemon GET  /api/bots/queue       (read; bots queue/running/sessions, sanitised)
   POST /api/desk/agents/kill-switch
                                   -> daemon POST /api/bots/kill-switch (tier H: fingerprint, on and off)
@@ -73,6 +74,20 @@ present fields plus mutation_id are forwarded; the daemon must echo the same cha
 title string, with every requested field in force - anything else is a 502. Chat summaries carry
 pinned/archived the same way they carry auto: only a real bool is true, so an old daemon that sends
 neither reads as unpinned/unarchived, never an invented state.
+
+Fork-at-message is the phone parity for the web Fork button, {at_turn, expect?, prompt?,
+mutation_id, ts, sig} over "desk-chat-fork|<mutation_id>|<ts>|<content_hash({chat_id, at_turn,
+expect, prompt})>" with expect/prompt normalised to "" when absent, so the signed content is
+always the same four fields (tiers.chat_fork_tier() == "0"; sig may be ""). at_turn is an integer
+1..100000 (the user turn the fork branches before; 1 = a fresh chat), expect is the text the
+caller saw (<= 4 KiB, a mismatch refuses daemon-side), prompt is the fork's first message
+(<= 64 KiB). Exactly {at_turn, expect, prompt} is forwarded - no mutation_id, the daemon's fork
+body has no such field and a fork is not idempotent there; the 10-minute mutation replay cache
+is Pi-side only (its own cache), so an app retry after a lost response replays the same branch
+id instead of forking twice. The daemon must answer a NEW chat id (never the source id) with
+fork_of echoing the source and at_turn echoing the request - anything else is a 502 and the
+signature is released. A daemon 404 (unknown chat, or an old daemon without the fork route)
+passes through as 404 not_found.
 
 The Agents page rides the bots queue: GET /api/desk/agents is a read (app bearer only) of the daemon's
 GET /api/bots/queue, whitelisted to queue/running/session rows (bounded strings/ints, stamps only
@@ -159,6 +174,7 @@ LOAD_FIELDS = frozenset(("model", "mutation_id", "ts", "sig"))
 CANCEL_LOAD_FIELDS = frozenset(("mutation_id", "ts", "sig"))
 AUTO_FIELDS = frozenset(("auto", "mutation_id", "ts", "sig"))
 ORG_FIELDS = frozenset(("pinned", "archived", "title", "mutation_id", "ts", "sig"))
+FORK_FIELDS = frozenset(("at_turn", "expect", "prompt", "mutation_id", "ts", "sig"))
 KILL_SWITCH_FIELDS = frozenset(("on", "mutation_id", "ts", "sig"))
 OFFLOAD_FIELDS = frozenset(("profile", "reason", "execute", "mutation_id", "ts", "sig"))
 OFFLOAD_PROFILES = ("seamless", "essential", "gaming")
@@ -216,6 +232,7 @@ CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 _STAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
 LOAD_STATES = ("idle", "loading", "loaded", "failed", "cancelled")   # daemon load status; POST answers loading|loaded, cancel answers cancelled|idle|loaded
 MAX_TITLE = 120
+MAX_FORK_EXPECT = 4 * 1024   # bytes of UTF-8, as the daemon counts it
 MAX_FIRST_MESSAGE = 64 * 1024       # bytes of UTF-8, as the daemon counts it
 MAX_MODEL = 128
 MAX_FOLDER = 1024
@@ -261,6 +278,8 @@ class DeskHub:
         self._auto_muts = {}
         self._org_lock = threading.Lock()      # pin/archive/rename likewise, in their own cache
         self._org_muts = {}
+        self._fork_lock = threading.Lock()     # fork-at-message likewise, in its own cache
+        self._fork_muts = {}
         self._kill_lock = threading.Lock()     # bots kill switch likewise, in its own cache
         self._kill_muts = {}
         self._offload_lock = threading.Lock()  # offload apply likewise, in its own cache
@@ -718,6 +737,53 @@ class DeskHub:
         return self._signed_mutation(self._org_lock, self._org_muts, token_hash, d,
                                      dict({"chat_id": chat_id}, **fields),
                                      "desk-chat-org", tiers.chat_org_tier(), forward)
+
+    # ------------------------------------------------------------ POST /api/desk/chats/{id}/fork
+
+    def fork_chat(self, token_hash: str, chat_id: str, d) -> tuple:
+        """POST /api/desk/chats/{id}/fork -> (status, {"id", "fork_of", "at_turn"}).
+        Fork-at-message, tier 0 (tiers.chat_fork_tier); expect/prompt default to "" and are
+        always part of the signed content. Exactly {at_turn, expect, prompt} is forwarded (no
+        mutation_id: the daemon fork body has none, the replay cache here is what makes an app
+        retry safe). The daemon must answer a new chat id with fork_of/at_turn echoing the
+        request - anything else is a 502 and the signature is released."""
+        self._check_chat_id(chat_id)
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - FORK_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        at_turn = d.get("at_turn")
+        if not isinstance(at_turn, int) or isinstance(at_turn, bool) or not 1 <= at_turn <= 100000:
+            raise NeedsError(400, "bad_args", "at_turn (an integer 1..100000) is required")
+        expect = d.get("expect", "")
+        if not isinstance(expect, str) or _control(expect, allowed="\t\n\r") \
+                or len(expect.encode("utf-8")) > MAX_FORK_EXPECT:
+            raise NeedsError(400, "bad_args",
+                             f"expect must be at most {MAX_FORK_EXPECT} bytes of UTF-8 text")
+        prompt = d.get("prompt", "")
+        if not isinstance(prompt, str) or _control(prompt, allowed="\t\n\r") \
+                or len(prompt.encode("utf-8")) > MAX_FIRST_MESSAGE:
+            raise NeedsError(400, "bad_args",
+                             f"prompt must be at most {MAX_FIRST_MESSAGE} bytes of UTF-8 text")
+
+        def forward(mid):
+            status, out = self._call("POST", f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/fork",
+                                     {"at_turn": at_turn, "expect": expect, "prompt": prompt},
+                                     CREATE_TIMEOUT, pass_404=True)
+            new_id = self._clean(out.get("id"), 128)
+            if not new_id or new_id == chat_id or self._clean(out.get("fork_of"), 128) != chat_id \
+                    or out.get("at_turn") != at_turn or isinstance(out.get("at_turn"), bool):
+                raise NeedsError(502, "relay_bad_response",
+                                 "mc-desk did not confirm the fork of this chat")
+            result = {"id": new_id, "fork_of": chat_id, "at_turn": at_turn}
+            self.log("claude", "Chat forked from the phone")
+            return status, result
+
+        return self._signed_mutation(self._fork_lock, self._fork_muts, token_hash, d,
+                                     {"chat_id": chat_id, "at_turn": at_turn,
+                                      "expect": expect, "prompt": prompt},
+                                     "desk-chat-fork", tiers.chat_fork_tier(), forward)
 
     # ------------------------------------------------------------ GET /api/desk/agents + kill switch
 
