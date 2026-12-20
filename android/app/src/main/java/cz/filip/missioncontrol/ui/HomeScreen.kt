@@ -217,6 +217,7 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
 
     if (sleepDialog) {
         AlertDialog(
+            modifier = Modifier.mcTag("mc-dialog-sleep"),
             onDismissRequest = { sleepDialog = false },
             title = { Text("Put the PC to sleep?") },
             text = { Text("It sleeps right away, even if something is running.") },
@@ -312,6 +313,7 @@ private fun AutoSleepTile(a: JSONObject, modifier: Modifier, call: (String, JSON
     Tile("Auto-sleep", if (enabled) "On" else "Off", sub, modifier, onClick = { open = true })
     if (open) {
         AlertDialog(
+            modifier = Modifier.mcTag("mc-dialog-auto-sleep"),
             onDismissRequest = { open = false },
             containerColor = Mc.Card,
             title = { Text("Auto-sleep") },

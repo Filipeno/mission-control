@@ -15,6 +15,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -132,3 +137,12 @@ fun McTheme(content: @Composable () -> Unit) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
 }
+
+/**
+ * Automation tag for Maestro/UIAutomator (queue 6j). Sheets and dialogs live in their
+ * own windows, so the root testTagsAsResourceId in MainActivity does not reach them:
+ * each sheet/dialog root carries its own via this helper. No visual effect.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+fun Modifier.mcTag(tag: String): Modifier =
+    this.semantics { testTagsAsResourceId = true }.testTag(tag)

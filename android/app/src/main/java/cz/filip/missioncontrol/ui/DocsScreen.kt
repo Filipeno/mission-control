@@ -378,7 +378,7 @@ private fun Checklist(slug: String, doc: JSONObject, post: (String, JSONObject, 
     }
 
     shotFor?.let {
-        AlertDialog(onDismissRequest = { shotFor = null }, containerColor = Mc.Card, title = { Text("Add a screenshot") },
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-add-screenshot"), onDismissRequest = { shotFor = null }, containerColor = Mc.Card, title = { Text("Add a screenshot") },
             confirmButton = {
                 TextButton(onClick = { camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", camFile)) }) { Text("Camera") }
             },
@@ -387,7 +387,7 @@ private fun Checklist(slug: String, doc: JSONObject, post: (String, JSONObject, 
             })
     }
     viewShots?.let { files ->
-        AlertDialog(onDismissRequest = { viewShots = null }, containerColor = Mc.Card,
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-view-screenshots"), onDismissRequest = { viewShots = null }, containerColor = Mc.Card,
             confirmButton = { TextButton(onClick = { viewShots = null }) { Text("Close") } },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 files.forEach { f -> ShotImage(slug, f) } } })
@@ -462,7 +462,7 @@ private fun SmallButton(text: String, onClick: () -> Unit) =
 @Composable
 private fun CommentsDialog(list: List<JSONObject>, onDismiss: () -> Unit, onAdd: (String) -> Unit, onResolve: (String) -> Unit, title: String = "Comments") {
     var text by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, containerColor = Mc.Card, title = { Text(title) },
+    AlertDialog(modifier = Modifier.mcTag("mc-dialog-picker"), onDismissRequest = onDismiss, containerColor = Mc.Card, title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 list.forEach { c ->

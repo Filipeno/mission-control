@@ -273,7 +273,7 @@ fun OffloadScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     }
 
     dialogProfile?.let { profile ->
-        AlertDialog(
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-offload"), 
             onDismissRequest = { closeDialog() }, containerColor = Mc.Card,
             title = {
                 Text(when {

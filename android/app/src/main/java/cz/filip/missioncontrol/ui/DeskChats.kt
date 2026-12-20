@@ -233,7 +233,7 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
 
     renameFor?.let { chat ->
         val problem = DeskOrg.problem(null, null, renameText)
-        AlertDialog(
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-rename-chat"), 
             onDismissRequest = { renameFor = null }, containerColor = Mc.Card,
             title = { Text("Rename chat") },
             text = {

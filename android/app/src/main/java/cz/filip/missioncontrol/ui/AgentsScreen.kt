@@ -281,7 +281,7 @@ fun AgentsScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     }
 
     confirmKill?.let { on ->
-        AlertDialog(
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-kill-switch"), 
             onDismissRequest = { confirmKill = null }, containerColor = Mc.Card,
             title = { Text(if (on) "Turn the kill switch on?" else "Turn the kill switch off?") },
             text = {

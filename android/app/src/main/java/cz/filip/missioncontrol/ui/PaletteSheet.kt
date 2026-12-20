@@ -244,7 +244,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { if (pendingId == null) onClose() }, containerColor = Mc.Bg) {
+    ModalBottomSheet(onDismissRequest = { if (pendingId == null) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-palette")) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Search", color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,

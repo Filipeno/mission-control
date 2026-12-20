@@ -177,7 +177,7 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave
     }
     if (onAutoSave != null) AutoModeSection(pc, onAutoSave)
     confirm?.let { (mode, m) ->
-        AlertDialog(
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-stop-local-ai"), 
             onDismissRequest = { confirm = null }, containerColor = Mc.Card,
             title = { Text("Stop the local AI?") },
             text = { Text("The model server stops and its running jobs end. Switch to ${pcModeLabel(JSONObject().put("mode", mode).put("model", m))}?", color = Mc.Muted) },

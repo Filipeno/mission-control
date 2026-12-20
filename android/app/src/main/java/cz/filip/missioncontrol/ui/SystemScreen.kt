@@ -537,7 +537,7 @@ internal fun FullScreenShot(img: ImageBitmap, onClose: () -> Unit) {
     var scale by remember { mutableStateOf(1f) }
     var off by remember { mutableStateOf(Offset.Zero) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
+        Box(Modifier.mcTag("mc-dialog-image-zoom").fillMaxSize().background(Color.Black).pointerInput(Unit) {
             detectTransformGestures { _, pan, zoom, _ ->
                 scale = (scale * zoom).coerceIn(1f, 6f)
                 off = if (scale == 1f) Offset.Zero else off + pan

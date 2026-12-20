@@ -160,7 +160,7 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
             },
         )
     }
-    if (askApprove) AlertDialog(onDismissRequest = { askApprove = false }, containerColor = Mc.Card,
+    if (askApprove) AlertDialog(modifier = Modifier.mcTag("mc-dialog-approve-comments"), onDismissRequest = { askApprove = false }, containerColor = Mc.Card,
         title = { Text("Send the comments as changes instead?") },
         text = { Text("You have ${ids.size} open comment${if (ids.size > 1) "s" else ""} on this plan. Approving takes the plan as it is and the comments are not sent.") },
         // D01 grammar: safe action left (dismiss), Approve right (confirm).
@@ -173,7 +173,7 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
             }
         })
     reject?.let { note ->
-        AlertDialog(onDismissRequest = { reject = null }, containerColor = Mc.Card, title = { Text("Reject the plan") },
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-reject-plan"), onDismissRequest = { reject = null }, containerColor = Mc.Card, title = { Text("Reject the plan") },
             text = {
                 Column {
                     Text(if (ids.isEmpty()) "Tell Claude what to change." else "Your ${ids.size} open comment${if (ids.size > 1) "s" else ""} go with it as the changes. You can add a note.",
@@ -194,7 +194,7 @@ internal fun StartSessionDialog(slug: String, doc: JSONObject, onClose: (started
     var folder by remember { mutableStateOf(owner?.optString("cwd").orEmpty().ifBlank { "D:\\projekty" }) }
     var busy by remember { mutableStateOf(false) }
     val n = doc.optInt("unsent")
-    AlertDialog(onDismissRequest = { if (!busy) onClose(false) }, containerColor = Mc.Card, title = { Text("Start a session for this file") },
+    AlertDialog(modifier = Modifier.mcTag("mc-dialog-start-session"), onDismissRequest = { if (!busy) onClose(false) }, containerColor = Mc.Card, title = { Text("Start a session for this file") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("No running Claude session owns this file. Your main Claude session is asked (typed into it, as you) to start one with " +

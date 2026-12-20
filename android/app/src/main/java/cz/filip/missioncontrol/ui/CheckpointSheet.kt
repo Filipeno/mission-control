@@ -277,7 +277,7 @@ fun CheckpointSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { if (!restoring) onClose() }, containerColor = Mc.Bg) {
+    ModalBottomSheet(onDismissRequest = { if (!restoring) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-checkpoint")) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),

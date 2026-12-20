@@ -249,7 +249,7 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     connectorPick?.let { c ->
         val chats = view?.chats.orEmpty().filter { it.canMessage }
         val turnOn = !c.on
-        AlertDialog(
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-connector"), 
             onDismissRequest = { connectorPick = null }, containerColor = Mc.Card,
             title = { Text("${if (turnOn) "Turn on" else "Turn off"} ${c.name} in…", color = Mc.Text) },
             text = {

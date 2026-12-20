@@ -347,11 +347,11 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
         }
     }
 
-    if (photoDialog) AlertDialog(onDismissRequest = { photoDialog = false }, containerColor = Mc.Card, title = { Text("Add a photo") },
+    if (photoDialog) AlertDialog(modifier = Modifier.mcTag("mc-dialog-add-photo"), onDismissRequest = { photoDialog = false }, containerColor = Mc.Card, title = { Text("Add a photo") },
         confirmButton = { TextButton(onClick = { camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", camFile)) }) { Text("Camera") } },
         dismissButton = { TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Gallery") } })
     viewPhoto?.let { f ->
-        AlertDialog(onDismissRequest = { viewPhoto = null }, containerColor = Mc.Card,
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-view-photo"), onDismissRequest = { viewPhoto = null }, containerColor = Mc.Card,
             confirmButton = { TextButton(onClick = { viewPhoto = null }) { Text("Close") } },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) { TodoPhoto(id, f, fill = false) } })
     }

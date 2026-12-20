@@ -317,7 +317,7 @@ fun RoutinesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
 
     confirmDelete?.let { r ->
         val busy = pending["${r.id}|delete"] == true
-        AlertDialog(
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-delete-routine"), 
             onDismissRequest = { if (!busy) confirmDelete = null },
             title = { Text(rt.deleteAsk(r.name.ifBlank { r.id })) },
             confirmButton = {

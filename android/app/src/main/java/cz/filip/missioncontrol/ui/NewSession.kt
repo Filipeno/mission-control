@@ -100,7 +100,7 @@ fun NewSessionSheet(onClose: () -> Unit) {
     fun pick(a: String, n: String) { area = a; name = n; setP(loadNewPrefs(ctx, a, n)) }
     // Restore the remembered choices of the last-used folder once the list is here.
     androidx.compose.runtime.LaunchedEffect(data) { if (name.isNotBlank()) setP(loadNewPrefs(ctx, area, name)) }
-    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-new-session")) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("NEW CLAUDE SESSION", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

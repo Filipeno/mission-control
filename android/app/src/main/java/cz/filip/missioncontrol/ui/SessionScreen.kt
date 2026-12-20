@@ -223,7 +223,7 @@ fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit) {
 @Composable
 fun GateConfigDialog(current: String, hasKey: Boolean, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    AlertDialog(onDismissRequest = onClose, containerColor = Mc.Card,
+    AlertDialog(modifier = Modifier.mcTag("mc-dialog-auto-approve"), onDismissRequest = onClose, containerColor = Mc.Card,
         title = { Text("Auto-approve") },
         text = { Text("Changing this needs your fingerprint. Which permission requests may Claude allow automatically, without asking you? Questions are never answered automatically.\n\nNow: " +
             if (current == "readonly") "read-only tools (Read, Glob, Grep, LS)" else "nothing") },
@@ -1025,7 +1025,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     editingQid?.let { qid ->
         val item = queueItems.value.orEmpty().firstOrNull { it.qid == qid }
             ?: DeskQueuedItem(qid, editText, "", "")
-        AlertDialog(onDismissRequest = { editingQid = null }, containerColor = Mc.Card,
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-edit-queued"), onDismissRequest = { editingQid = null }, containerColor = Mc.Card,
             title = { Text("Edit queued message") },
             text = {
                 OutlinedTextField(value = editText, onValueChange = { editText = it },
@@ -1658,12 +1658,12 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
             onSecondary = { note = "" },
         )
         note?.let { n ->
-            AlertDialog(onDismissRequest = { note = null }, containerColor = Mc.Card, title = { Text(if (kind == "plan") "Reject the plan" else "Deny with a note") },
+            AlertDialog(modifier = Modifier.mcTag("mc-dialog-deny-note"), onDismissRequest = { note = null }, containerColor = Mc.Card, title = { Text(if (kind == "plan") "Reject the plan" else "Deny with a note") },
                 text = { OutlinedTextField(value = n, onValueChange = { note = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
                 confirmButton = { TextButton(enabled = n.isNotBlank(), onClick = { note = null; send("deny", n.trim(), if (kind == "plan") "Reject plan" else "Deny $tool") }) { Text("Send") } },
                 dismissButton = { TextButton(onClick = { note = null }) { Text("Cancel") } })
         }
-        if (askComments) AlertDialog(onDismissRequest = { askComments = false }, containerColor = Mc.Card,
+        if (askComments) AlertDialog(modifier = Modifier.mcTag("mc-dialog-session-comments"), onDismissRequest = { askComments = false }, containerColor = Mc.Card,
             title = { Text("Send the comments as changes instead?") },
             text = { Text("This plan has $openComments open comment${if (openComments > 1) "s" else ""}. Approving takes the plan as it is. Open the plan to reject it with the comments as the changes.") },
             // D01 grammar: safe action left (dismiss), Approve right (confirm).

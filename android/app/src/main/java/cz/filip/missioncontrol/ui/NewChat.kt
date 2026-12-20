@@ -367,7 +367,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-new-chat")) {
         // Sticky Start/Cancel footer outside the scroll (D06): with the keyboard open on any
         // field, both actions stay visible; only the form above them scrolls.
         Column(

@@ -319,7 +319,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         val a = data?.optJSONArray("approvals").objects().firstOrNull { it.optString("id") == rid }
         if (a != null) {
             var text by rememberSaveable(rid) { mutableStateOf("") }
-            AlertDialog(
+            AlertDialog(modifier = Modifier.mcTag("mc-dialog-reply"), 
                 onDismissRequest = { replyId = null }, containerColor = Mc.Card,
                 title = { Text("Reply: ${a.optString("title")}") },
                 text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
@@ -336,7 +336,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         val n = bigPicN
         Dialog(onDismissRequest = { bigPicId = null }) {
             val img = rememberPicture(id, n)
-            Box(Modifier.fillMaxWidth().clickable { bigPicId = null }) {
+            Box(Modifier.mcTag("mc-dialog-picture").fillMaxWidth().clickable { bigPicId = null }) {
                 if (img != null) Image(img, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth())
                 else Text("Loading…", color = Mc.Muted)
             }
