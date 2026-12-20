@@ -11,6 +11,8 @@ these calls to the daemon, with only the validated fields and no app headers:
   POST /api/desk/local/load       -> daemon POST /api/local/load       (tier 0: no fingerprint)
   GET  /api/desk/local/load       -> daemon GET  /api/local/load       (read; app bearer only)
   GET  /api/desk/commands         -> daemon GET  /api/commands         (read; slash-command registry, sanitised)
+  GET  /api/desk/graphify/status  -> daemon GET  /api/graphify/status  (read; counts + projects, sanitised)
+  POST /api/desk/graphify/graph   -> daemon POST /api/graphify/graph   (read; capped subgraph, sanitised)
   GET  /api/desk/usage            -> daemon GET  /api/usage + /api/usage/history?days=30 folded in (read; quota, sanitised)
   GET  /api/desk/chats/{id}/queue -> daemon GET  /api/chats/{id}/queue (read; queued messages, sanitised)
   POST /api/desk/chats/{id}/queue -> daemon POST /api/chats/{id}/queue (send-or-queue; tier 0, like a message)
@@ -838,6 +840,96 @@ class DeskHub:
             if cleaned is not None:
                 result["history"] = cleaned
         return result
+
+    # ------------------------------------------------------------ graphify (visual explorer)
+
+    def _gcount(self, v, cap=10_000_000):
+        return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= cap else 0
+
+    def graphify_status(self) -> dict:
+        """GET /api/desk/graphify/status -> sanitized daemon Graphify status (read, app bearer)."""
+        _, out = self._call("GET", "/api/graphify/status", None, ENGINES_TIMEOUT, pass_404=True)
+        projects = []
+        raw = out.get("projects") if isinstance(out.get("projects"), list) else []
+        for item in raw[:32]:
+            if not isinstance(item, dict):
+                continue
+            name = self._clean(item.get("name"), 80)
+            if not name:
+                continue
+            projects.append({"name": name, "on": item.get("on") is True,
+                             "docs": self._gcount(item.get("docs"))})
+        return {"docs": self._gcount(out.get("docs")), "nodes": self._gcount(out.get("nodes")),
+                "edges": self._gcount(out.get("edges")), "terms": self._gcount(out.get("terms")),
+                "projects": projects}
+
+    def graphify_graph(self, d) -> dict:
+        """POST /api/desk/graphify/graph -> capped sanitized subgraph (read, app bearer).
+
+        Exactly {project,q,node,depth,limit_nodes,limit_edges} is forwarded, each validated
+        and clamped here first (depth 1-3, nodes <=300, edges <=800), so the phone can never
+        ask the daemon for an unbounded graph. The answer is whitelisted field by field.
+        """
+        if not isinstance(d, dict) or set(d) - {"project", "q", "node", "depth", "limit_nodes", "limit_edges"}:
+            raise NeedsError(400, "bad_args", "graphify graph body has unknown fields")
+        body = {}
+        for k, cap in (("project", 80), ("q", 300), ("node", 300)):
+            v = d.get(k, "")
+            if not isinstance(v, str) or len(v) > cap or _control(v):
+                raise NeedsError(400, "bad_args", f"{k} must be a short string")
+            body[k] = v.strip()
+        for k, lo, hi, default in (("depth", 1, 3, 2), ("limit_nodes", 10, 300, 160),
+                                   ("limit_edges", 10, 800, 400)):
+            v = d.get(k, default)
+            if not isinstance(v, int) or isinstance(v, bool):
+                raise NeedsError(400, "bad_args", f"{k} must be an integer")
+            body[k] = max(lo, min(hi, v))
+        _, out = self._call("POST", "/api/graphify/graph", body, ENGINES_TIMEOUT, pass_404=True)
+        nodes, seen = [], set()
+        raw = out.get("nodes") if isinstance(out.get("nodes"), list) else []
+        for item in raw[:300]:
+            if not isinstance(item, dict):
+                continue
+            nid = self._clean(item.get("id"), 400)
+            if not nid or nid in seen:
+                continue
+            seen.add(nid)
+            nodes.append({"id": nid, "kind": self._clean(item.get("kind"), 40),
+                          "label": self._clean(item.get("label"), 160) or nid,
+                          "project": self._clean(item.get("project"), 80),
+                          "path": self._clean(item.get("path"), 400),
+                          "degree": self._gcount(item.get("degree"), 100_000)})
+        edges = []
+        raw = out.get("edges") if isinstance(out.get("edges"), list) else []
+        for item in raw[:800]:
+            if not isinstance(item, dict):
+                continue
+            frm, to = self._clean(item.get("from"), 400), self._clean(item.get("to"), 400)
+            typ = item.get("type")
+            if frm in seen and to in seen and typ in ("contains", "defines", "imports", "refs", "mentions"):
+                edges.append({"from": frm, "to": to, "type": typ})
+        hits = []
+        raw = out.get("hits") if isinstance(out.get("hits"), list) else []
+        for item in raw[:12]:
+            if not isinstance(item, dict):
+                continue
+            score = item.get("score")
+            hits.append({"project": self._clean(item.get("project"), 80),
+                         "path": self._clean(item.get("path"), 400),
+                         "kind": self._clean(item.get("kind"), 40),
+                         "title": self._clean(item.get("title"), 200),
+                         "snippet": self._clean(item.get("snippet"), 400),
+                         "score": score if isinstance(score, (int, float)) and not isinstance(score, bool)
+                         and math.isfinite(score) else 0,
+                         "symbols": [self._clean(x, 120) for x in (item.get("symbols") or [])[:8]
+                                     if isinstance(x, str) and self._clean(x, 120)]})
+        took = out.get("took_ms")
+        return {"center": self._clean(out.get("center"), 400), "nodes": nodes, "edges": edges,
+                "hits": hits, "truncated": out.get("truncated") is True,
+                "total_nodes": self._gcount(out.get("total_nodes")),
+                "total_edges": self._gcount(out.get("total_edges")),
+                "took_ms": took if isinstance(took, (int, float)) and not isinstance(took, bool)
+                and math.isfinite(took) and 0 <= took <= 600_000 else 0}
 
     # ------------------------------------------------------------ slash commands + queued messages
 

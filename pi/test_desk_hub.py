@@ -1139,6 +1139,60 @@ class Http(Base):
                   client.post("/api/desk/chats/c-1/queue/q-1", headers=h2, json={})):
             self.assertEqual((r.status_code, r.json()["error"]), (404, "not_configured"))
 
+class Graphify(Base):
+    STATUS = {"docs": 4241, "nodes": 11872, "edges": 73194, "terms": 63198, "token": TOKEN,
+              "projects": [{"name": "mc-desk", "on": True, "docs": 1095, "secret": "drop"},
+                           {"name": "mission-control", "on": True, "docs": 3145},
+                           {"name": "", "on": True, "docs": 1}, "junk"]}
+    GRAPH = {"center": "file:mc-desk:app.js", "truncated": True, "total_nodes": 812,
+             "total_edges": 2400, "took_ms": 18, "token": TOKEN,
+             "nodes": [{"id": "file:mc-desk:app.js", "kind": "file", "label": "app.js",
+                        "project": "mc-desk", "path": "internal/web/static/app.js", "degree": 148,
+                        "secret": "drop"},
+                       {"id": "symbol:mc-desk:renderNeeds", "kind": "symbol", "label": "renderNeeds",
+                        "project": "mc-desk", "path": "renderNeeds", "degree": 41},
+                       {"id": "file:mc-desk:app.js", "kind": "file", "label": "dup", "degree": 1},
+                       "junk"],
+             "edges": [{"from": "file:mc-desk:app.js", "to": "symbol:mc-desk:renderNeeds",
+                        "type": "defines"},
+                       {"from": "file:mc-desk:app.js", "to": "file:mc-desk:gone.js", "type": "refs"},
+                       {"from": "file:mc-desk:app.js", "to": "symbol:mc-desk:renderNeeds",
+                        "type": "bogus"}],
+             "hits": [{"project": "mc-desk", "path": "internal/web/static/app.js", "kind": "file",
+                       "title": "app.js", "snippet": "needs " + TOKEN, "score": 9.5,
+                       "symbols": ["renderNeeds", 42], "secret": "drop"}]}
+
+    def test_status_sanitised(self):
+        op = FakeOpener((200, self.STATUS))
+        out = self.hub(op).graphify_status()
+        self.assertEqual((out["docs"], out["nodes"], out["edges"]), (4241, 11872, 73194))
+        self.assertEqual([p["name"] for p in out["projects"]], ["mc-desk", "mission-control"])
+        self.assertNotIn(TOKEN, json.dumps(out))
+        self.assertEqual(op.calls[0]["url"], "http://127.0.0.1:17871/api/graphify/status")
+
+    def test_graph_caps_forwarded_and_sanitised(self):
+        op = FakeOpener((200, self.GRAPH))
+        out = self.hub(op).graphify_graph(
+            {"project": "mc-desk", "q": "approval", "depth": 99,
+             "limit_nodes": 99999, "limit_edges": 99999})
+        # Caps clamped before forwarding; exactly the validated fields go to the daemon.
+        self.assertEqual(op.calls[0]["body"],
+                         {"project": "mc-desk", "q": "approval", "node": "", "depth": 3,
+                          "limit_nodes": 300, "limit_edges": 800})
+        self.assertEqual(op.calls[0]["url"], "http://127.0.0.1:17871/api/graphify/graph")
+        self.assertEqual([n["label"] for n in out["nodes"]], ["app.js", "renderNeeds"])
+        self.assertEqual(out["edges"], [{"from": "file:mc-desk:app.js",
+                                         "to": "symbol:mc-desk:renderNeeds", "type": "defines"}])
+        self.assertEqual(out["hits"][0]["symbols"], ["renderNeeds"])
+        self.assertTrue(out["truncated"])
+        self.assertNotIn(TOKEN, json.dumps(out))
+
+    def test_graph_bad_body_refused_before_relay(self):
+        hub = self.hub(FakeOpener())
+        for bad in ({"bogus": 1}, {"depth": "2"}, {"q": "x" * 301}, {"limit_nodes": True}, []):
+            self.assertEqual(self.err(hub.graphify_graph, bad).status, 400)
+
+
 
 if __name__ == "__main__":
     unittest.main()

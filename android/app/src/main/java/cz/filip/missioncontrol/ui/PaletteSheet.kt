@@ -79,6 +79,7 @@ class PaletteNav(
     val onOpenArtifacts: (chatId: String, title: String) -> Unit,
     val onLoggedOut: () -> Unit,
     val onOpenExtras: () -> Unit = {},
+    val onOpenGraphify: (query: String) -> Unit = {},
 )
 
 private val KIND_ORDER = listOf("chat", "needs", "plan", "command", "engine", "graphify", "artifact", "action")
@@ -205,11 +206,9 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                 onClose()
             }
             "open_graphify" -> {
-                // No Graphify surface in the app yet: show the hit's
-                // project/path honestly instead of a fake navigation.
                 rememberRecent(ctx, item.id)
-                notice = listOf(item.title, item.param("path"), item.subtitle)
-                    .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                nav.onOpenGraphify(item.param("path").ifBlank { item.title })
+                onClose()
             }
             "open_capture", "open_extras", "open_timeline", "open_digest", "open_verify", "open_brainstorm", "open_devicelab",
             "open_advisor", "open_extensions", "open_agentbrowser", "open_habits",
@@ -269,10 +268,15 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                 shape = RoundedCornerShape(14.dp),
             )
             notice?.let {
-                Text(it, color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                // Short only: a notice is never a wall of path/snippet text.
+                Text(it, color = Mc.Warn, fontSize = 13.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
             }
             error?.let {
-                McCard(Modifier.padding(top = 10.dp)) { Text(it, color = Mc.Bad, fontSize = 14.sp) }
+                McCard(Modifier.padding(top = 10.dp)) {
+                    Text(it, color = Mc.Bad, fontSize = 14.sp, maxLines = 3,
+                        overflow = TextOverflow.Ellipsis)
+                }
             }
 
             // AUTO-on confirm card: nothing has run yet.
@@ -399,7 +403,10 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                             "Nothing here yet. Chats, commands, needs, plans and Graphify hits will appear."
                         else "No matches for “$query”.",
                             color = Mc.Muted, fontSize = 14.sp)
-                    KIND_ORDER.forEach { kind ->
+                    // Groups ordered by their best-ranked item, not a fixed kind order:
+                    // the strongest match's group comes first.
+                    val orderedKinds = ranked.map { it.kind }.distinct()
+                    orderedKinds.forEach { kind ->
                         val group = ranked.filter { it.kind == kind }
                         if (group.isNotEmpty()) {
                             Label(KIND_LABEL[kind] ?: kind, Mc.Accent)
@@ -416,13 +423,29 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
     }
 }
 
+/** Graphify rows: basename first, folder second, snippet short - never the full path twice. */
+private fun paletteTitle(item: PaletteItem): String {
+    if (item.kind != "graphify") return item.title
+    val path = item.param("path").ifBlank { item.title }
+    return path.substringAfterLast('/').ifBlank { item.title }
+}
+
+private fun paletteSubtitle(item: PaletteItem): String {
+    if (item.kind != "graphify") return item.subtitle
+    val path = item.param("path").ifBlank { item.title }
+    val folder = path.substringBeforeLast('/', "")
+    val snippet = item.subtitle.replace(path, "").replace(item.title, "")
+        .trim().trim('·', '-', '—', ':', ' ').take(120)
+    return listOf(folder, snippet).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
 @Composable
 private fun PaletteRow(item: PaletteItem, pending: Boolean, recent: Boolean, onTap: () -> Unit) {
     McCard(onClick = onTap) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.title, color = if (item.locked) Mc.Muted else Mc.Text,
+                    Text(paletteTitle(item), color = if (item.locked) Mc.Muted else Mc.Text,
                         fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
@@ -433,8 +456,8 @@ private fun PaletteRow(item: PaletteItem, pending: Boolean, recent: Boolean, onT
                         modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50))
                             .background(Mc.WarnBg).padding(horizontal = 7.dp, vertical = 2.dp))
                 }
-                if (item.subtitle.isNotBlank())
-                    Text(item.subtitle, color = Mc.Muted, fontSize = 13.sp,
+                if (paletteSubtitle(item).isNotBlank())
+                    Text(paletteSubtitle(item), color = Mc.Muted, fontSize = 13.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp))
             }

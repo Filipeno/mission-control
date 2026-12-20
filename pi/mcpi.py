@@ -1257,6 +1257,14 @@ def make_app(state: AppState):
     def desk_commands(req: Request):
         return desk_call(req, lambda: state.desk.commands(req.query_params.get("engine", "")))
 
+    @app.get("/api/desk/graphify/status")
+    def desk_graphify_status(req: Request):
+        return desk_call(req, state.desk.graphify_status)
+
+    @app.post("/api/desk/graphify/graph")
+    def desk_graphify_graph(req: Request, d: dict = Body(default={})):
+        return desk_call(req, lambda: state.desk.graphify_graph(d))
+
     @app.get("/api/desk/usage")
     def desk_usage(req: Request):
         return desk_call(req, state.desk.usage)

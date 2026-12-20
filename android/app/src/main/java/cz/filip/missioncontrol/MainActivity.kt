@@ -92,6 +92,7 @@ private const val MORE_USAGE = 0
 private const val MORE_ROUTINES = 1
 private const val MORE_EXTRAS = 2
 private const val MORE_SETTINGS = 3
+private const val MORE_GRAPHIFY = 4
 
 class MainActivity : FragmentActivity() {
     companion object {
@@ -111,6 +112,8 @@ class MainActivity : FragmentActivity() {
         val wantNeedsId = mutableStateOf("")
         /** Set by the palette: open the New chat sheet with this engine preselected. */
         val wantNewChatEngine = mutableStateOf("")
+        /** Set by the palette: open Graphify (More tab) seeded with this query/path. */
+        val wantGraphify = mutableStateOf("")
         val wantBoard = mutableIntStateOf(-1)
         val wantSystems = mutableIntStateOf(-1)
     }
@@ -237,7 +240,8 @@ private fun App(onLoggedIn: () -> Unit) {
     Scaffold(
         containerColor = Mc.Bg,
         floatingActionButton = {
-            if (loggedIn && !recordClass && artifactsFor == null) FloatingActionButton(
+            // Hidden inside an open session like the bottom nav: there it overlapped the composer's mic/send.
+            if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected) FloatingActionButton(
                 onClick = { paletteOpen = true },
                 containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                 modifier = Modifier.semantics { contentDescription = "Search, command palette" },
@@ -322,6 +326,10 @@ private fun App(onLoggedIn: () -> Unit) {
             onOpenArtifacts = { chatId, title -> artifactsFor = chatId to title },
             onLoggedOut = logout,
             onOpenExtras = { selected = Tabs.MORE; moreSeg = MORE_EXTRAS; userChose = true },
+            onOpenGraphify = { q ->
+                selected = Tabs.MORE; moreSeg = MORE_GRAPHIFY; userChose = true
+                MainActivity.wantGraphify.value = q
+            },
         ),
         onClose = { paletteOpen = false },
     )

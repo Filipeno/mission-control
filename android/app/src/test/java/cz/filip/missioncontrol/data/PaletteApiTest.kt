@@ -54,9 +54,15 @@ class PaletteApiTest {
         val items = PaletteParse.items(JSONObject(ITEMS))!!
         assertEquals("chat:c-1", PaletteFuzzy.rank(items, "skola").first().id)
         assertEquals("cmd:think", PaletteFuzzy.rank(items, "thnk").first().id)   // subsequence
-        assertTrue(PaletteFuzzy.rank(items, "zzzz").isEmpty())
+        assertEquals(items.size, PaletteFuzzy.rank(items, "zzzz").size)   // server matches never dropped
         assertEquals(items.map { it.id }, PaletteFuzzy.rank(items, "").map { it.id })
         assertNotNull(PaletteFuzzy.score("fix", "Fix Škola sync"))
+        // Multi-word: every token must match somewhere; order in the query does not matter.
+        assertEquals("chat:c-1", PaletteFuzzy.rank(items, "sync skola").first().id)
+        assertEquals("chat:c-1", PaletteFuzzy.rank(items, "skola sync").first().id)
+        // A token that matches nothing sinks, never drops, the server-matched item.
+        assertEquals(items.size, PaletteFuzzy.rank(items, "skola zzzz").size)
+        assertEquals("chat:c-1", PaletteFuzzy.rank(items, "skola zzzz").first().id)
         assertNull(PaletteFuzzy.score("fixx", "Fix Škola sync"))
     }
 

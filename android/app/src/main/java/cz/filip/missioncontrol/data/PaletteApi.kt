@@ -196,15 +196,40 @@ object PaletteFuzzy {
         return total
     }
 
+    /** One token against one text: substring/prefix only (no subsequence here). */
+    private fun tokenScore(token: String, text: String): Int? {
+        val t = fold(text)
+        val at = t.indexOf(token)
+        if (at < 0) return null
+        var total = 50
+        if (at == 0) total += 40                                        // prefix
+        else if (t[at - 1] in " /-_·:") total += 25                     // word start
+        total -= minOf(at, 20)
+        return total
+    }
+
+    /**
+     * Tokenized ranking: every whitespace token must substring/prefix-match title,
+     * subtitle or kind; subsequence matching is only for a single token of 3+ chars
+     * against the title. Items the server already matched are never dropped - an
+     * unmatched token just sinks the item below every full match.
+     */
     fun rank(items: List<PaletteItem>, query: String): List<PaletteItem> {
-        if (query.isBlank()) return items
-        return items.mapIndexedNotNull { index, item ->
-            val s = maxOf(
-                score(query, item.title) ?: Int.MIN_VALUE,
-                (score(query, item.subtitle) ?: Int.MIN_VALUE).let { if (it == Int.MIN_VALUE) it else it - 30 },
-                (score(query, item.kind) ?: Int.MIN_VALUE).let { if (it == Int.MIN_VALUE) it else it - 60 },
-            )
-            if (s == Int.MIN_VALUE) null else Triple(item, s, index)
+        val tokens = fold(query.trim()).split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return items
+        return items.mapIndexed { index, item ->
+            var total = 0
+            for (token in tokens) {
+                val best = maxOf(
+                    tokenScore(token, item.title) ?: Int.MIN_VALUE,
+                    (tokenScore(token, item.subtitle) ?: Int.MIN_VALUE).let { if (it == Int.MIN_VALUE) it else it - 30 },
+                    (tokenScore(token, item.kind) ?: Int.MIN_VALUE).let { if (it == Int.MIN_VALUE) it else it - 60 },
+                    if (tokens.size == 1 && token.length >= 3)
+                        score(token, item.title) ?: Int.MIN_VALUE else Int.MIN_VALUE,
+                )
+                total += if (best == Int.MIN_VALUE) -1000 else best
+            }
+            Triple(item, total, index)
         }.sortedWith(compareByDescending<Triple<PaletteItem, Int, Int>> { it.second }.thenBy { it.third })
             .map { it.first }
     }

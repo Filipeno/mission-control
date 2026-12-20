@@ -575,7 +575,7 @@ object DeskQueue {
 object DeskCommands {
     /** The menu shows while the composer holds "/name" being typed: a leading slash, no space or newline yet. */
     fun shouldShow(text: String): Boolean =
-        text.startsWith("/") && text.none { it == ' ' || it == '\n' || it == '\t' }
+        text.startsWith("/") && text.drop(1).all { it.isLetterOrDigit() || it == '-' || it == '_' }
 
     /** Commands whose name starts with what was typed after the slash (case-insensitive), registry order kept. */
     fun filter(commands: List<DeskCommand>, text: String): List<DeskCommand> {
@@ -586,6 +586,27 @@ object DeskCommands {
 
     /** What tapping a command puts in the composer: "/name " when it takes args, else "/name". */
     fun insertText(c: DeskCommand): String = if (c.args.isBlank()) "/${c.name}" else "/${c.name} "
+
+    /** Cursor offset after tapping a command: the end of the inserted text, never after the "/". */
+    fun insertCursor(c: DeskCommand): Int = insertText(c).length
+
+    /**
+     * True when [text] is a slash command the daemon executes itself (so no user row ever
+     * appears for it and a "sending…" pill must not wait for one). With the registry loaded
+     * the name must be in it; before it loads, any "/word" shape counts, matching the daemon.
+     */
+    fun isCommand(commands: List<DeskCommand>, text: String): Boolean {
+        val m = Regex("^/([A-Za-z][A-Za-z0-9_-]*)(\\s|$)").find(text.trim()) ?: return false
+        val name = m.groupValues[1]
+        return commands.isEmpty() || commands.any { it.name.equals(name, ignoreCase = true) }
+    }
+
+    /** Composer text after a speech result is appended; the cursor lands at the end. */
+    fun appended(current: String, spoken: String): String = when {
+        spoken.isBlank() -> current.trimEnd()
+        current.isBlank() -> spoken.trim()
+        else -> current.trimEnd() + " " + spoken.trim()
+    }
 }
 
 /** An AUTO toggle attempt: posts [body] with sig "" (tier 0). */

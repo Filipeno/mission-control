@@ -110,6 +110,19 @@ class PaletteSearch(Base):
         self.assertIn("/api/palette?q=fix&limit=30", opener.calls[0]["url"])
         self.assertEqual(opener.calls[0]["headers"]["authorization"], "Bearer " + TOKEN)
 
+    def test_graphify_project_kind_params_survive_sanitising(self):
+        # The phone Graphify screen needs project/kind/path off the palette row;
+        # unknown and non-string params still drop.
+        items = {"items": [{"id": "graphify:mc-desk-internal-hub.go", "kind": "graphify",
+                            "title": "internal/hub/hub.go", "subtitle": "mc-desk · file",
+                            "action": {"type": "open_graphify", "target_id": "",
+                                       "params": {"path": "internal/hub/hub.go",
+                                                  "project": "mc-desk", "kind": "file",
+                                                  "secret": "drop me", "depth": 3}}}]}
+        out = self.hub(FakeOpener((200, items))).palette("hub", 30)
+        self.assertEqual(out["items"][0]["action"]["params"],
+                         {"path": "internal/hub/hub.go", "project": "mc-desk", "kind": "file"})
+
     def test_bad_query_and_limit_refused_before_relay(self):
         opener = FakeOpener()
         for q, limit in (("x" * 201, 30), ("a\x01b", 30), ("ok", 0), ("ok", 51), ("ok", "many")):

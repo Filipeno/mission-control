@@ -513,6 +513,25 @@ class DeskApiTest {
         // Tap inserts "/name " with args, "/name" without.
         assertEquals("/think ", DeskCommands.insertText(cmds[0]))
         assertEquals("/help", DeskCommands.insertText(cmds[1]))
+        // Cursor lands after the whole inserted command, not after "/".
+        assertEquals(7, DeskCommands.insertCursor(cmds[0]))
+        assertEquals(5, DeskCommands.insertCursor(cmds[1]))
+        // Known commands execute without a user row: the composer clears their pill on success.
+        assertTrue(DeskCommands.isCommand(cmds, "/think deep"))
+        assertTrue(DeskCommands.isCommand(cmds, "/help"))
+        assertTrue(DeskCommands.isCommand(cmds, "  /THINK deep"))
+        assertFalse(DeskCommands.isCommand(cmds, "/bogus deep"))
+        assertFalse(DeskCommands.isCommand(cmds, "hello /think"))
+        assertFalse(DeskCommands.isCommand(cmds, "/"))
+        assertFalse(DeskCommands.isCommand(cmds, "plain message"))
+        // No registry yet (offline): any /word shape still counts, so no pill sticks.
+        assertTrue(DeskCommands.isCommand(emptyList(), "/rename new name"))
+        assertFalse(DeskCommands.isCommand(emptyList(), "plain message"))
+        // Speech append: one space between, nothing for empty speech.
+        assertEquals("hello world", DeskCommands.appended("hello", "world"))
+        assertEquals("hello world", DeskCommands.appended("hello ", "world"))
+        assertEquals("world", DeskCommands.appended("", "world"))
+        assertEquals("hello", DeskCommands.appended("hello", "  "))
         assertEquals("/api/desk/commands", DeskQueue.commandsPath(""))
         assertEquals("/api/desk/commands?engine=local", DeskQueue.commandsPath("local"))
         assertEquals("/api/desk/commands?engine=a%2Fb", DeskQueue.commandsPath("a/b"))

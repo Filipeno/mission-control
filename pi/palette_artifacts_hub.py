@@ -73,7 +73,7 @@ H_ACTIONS = ("register_key", "key_registration", "gate_config", "set_gate_config
 ACTION_TYPES = NAV_ACTIONS + RUN_ACTIONS + H_ACTIONS
 PARAM_KEYS = ("chat_id", "engine", "model", "command", "args", "text", "auto",
               "needs_id", "artifact_id", "path", "args_required", "args_hint",
-              "pending_count", "confirm_pending")
+              "pending_count", "confirm_pending", "project", "kind")
 ARTIFACT_KINDS = ("md", "html", "code", "image", "diff", "table", "pdf", "text", "other")
 _MIME_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")

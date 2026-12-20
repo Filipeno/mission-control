@@ -116,6 +116,13 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
                         if (sub.isNotBlank()) Text(sub, color = Mc.Muted, fontSize = 11.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    chat.contextPct?.let { pct ->
+                        Spacer(Modifier.width(8.dp))
+                        Text("ctx $pct%", color = if (pct >= 85) Mc.Bad else if (pct >= 65) Mc.Warn else Mc.Accent,
+                            fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                            modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg)
+                                .padding(horizontal = 7.dp, vertical = 4.dp))
+                    }
                     if (chat.auto) {
                         Spacer(Modifier.width(8.dp))
                         val working = chat.state.lowercase() in setOf("working", "running", "busy")
