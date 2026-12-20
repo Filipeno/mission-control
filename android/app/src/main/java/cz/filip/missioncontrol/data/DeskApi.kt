@@ -29,6 +29,8 @@ import kotlin.coroutines.resume
  *   POST /api/desk/chats/{id}/org  {pinned?,archived?,title?,mutation_id,ts,sig} (tier 0, see DeskOrg)
  *   GET  /api/desk/agents -> {queue,running,sessions,counts,caps,kill_switch,generated_at}
  *   POST /api/desk/agents/kill-switch {on,mutation_id,ts,sig} (tier H fingerprint, see DeskAgents)
+ *   GET  /api/desk/offload          -> hosts card: profile, per-host RAM/chats, RAM freed (read)
+ *   POST /api/desk/offload/apply    {profile,reason,execute,mutation_id,ts,sig} (tier 0, dry-run default)
  *   POST /api/desk/local/load {model,mutation_id,ts,sig} -> {state,model,loaded_id,error?}
  *   GET  /api/desk/local/load -> {state,model,loaded_id,error?}   (state: idle|loading|loaded|failed)
  *   GET  /api/desk/commands?engine=<id> -> {commands:[{name,args,description,engines}]}
@@ -51,6 +53,8 @@ import kotlin.coroutines.resume
  *   desk-chat-org|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
  *     {chat_id} plus only the present pinned/archived/title fields>
  *   desk-kill-switch|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {on}> (tier H)
+ *   desk-offload-apply|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
+ *                              {profile,reason,execute}> (tier 0: everyday, app confirm is the gate)
  *   desk-local-load|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of {model}>
  * Queue mutations follow the same prepared/signed envelope as sendAuto (mutation_id/ts/sig in the
  * body, unknown fields refused by mc-pi; tiers.chat_queue_tier in pi/tiers.py): add/edit/send_now
@@ -1005,6 +1009,34 @@ class DeskClient(
             else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<Boolean>)
         }
 
+    /** The offload hosts card. A malformed answer is an error, never "seamless, no hosts". */
+    fun fetchOffload(): DeskResult<DeskOffloadState> =
+        when (val r = exchange("GET", "/api/desk/offload", null)) {
+            is DeskResult.Ok -> DeskOffloadParse.state(r.value)?.let { DeskResult.Ok(it) }
+                ?: DeskResult.Error(502, "relay_bad_response", "mc-pi sent no offload visibility")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskOffloadState>)
+        }
+
+    /** One fresh mutation_id per apply attempt, exactly like [prepare]. Reason trimmed once, here. */
+    fun prepareOffload(profile: String, execute: Boolean, reason: String = "from phone"): DeskPreparedOffload {
+        val p = profile.trim(); val r = reason.trim()
+        val mid = newId(); val ts = nowSec()
+        return DeskPreparedOffload(p, r, execute, mid, ts, DeskOffload.signedText(mid, ts, p, r, execute))
+    }
+
+    /**
+     * Post one apply (dry-run unless [DeskPreparedOffload.execute]). mc-pi already
+     * validates the daemon's echo; the app checks it again, so an answer about
+     * another profile (or a flipped dry_run) is an error, never a shown state.
+     */
+    fun sendOffload(p: DeskPreparedOffload, sig: String): DeskResult<DeskOffloadExecution> =
+        when (val r = exchange("POST", "/api/desk/offload/apply", p.body(sig))) {
+            is DeskResult.Ok -> DeskOffloadParse.execution(r.value, p.profile, p.execute)
+                ?.let { DeskResult.Ok(it) }
+                ?: DeskResult.Error(502, "relay_bad_response", "mc-pi did not confirm the offload profile")
+            else -> @Suppress("UNCHECKED_CAST") (r as DeskResult<DeskOffloadExecution>)
+        }
+
     private fun exchange(method: String, path: String, body: String?): DeskResult<JSONObject> = try {
         val r = transport.send(method, path, body)
         DeskErrors.map(r.status, r.json)
@@ -1455,6 +1487,232 @@ object DeskAgentsParse {
         else (0 until minOf(a.length(), 100)).mapNotNull { a.optJSONObject(it) }
 }
 
+/** One host on the Offload card. RAM/chats are only shown when [ramKnown]/[chatsKnown]. */
+class DeskOffloadHost(
+    val name: String, val online: Boolean,
+    val ramTotalMb: Int, val ramFreeMb: Int, val ramKnown: Boolean,
+    val chatsTotal: Int, val chatsWorking: Int, val chatsKnown: Boolean,
+    val aiMode: Boolean, val error: String,
+)
+
+/** One essential/pausable catalog row. */
+class DeskOffloadService(
+    val name: String, val tier: String, val reason: String,
+    val inGaming: String, val inEssential: String,
+)
+
+/** One plan/execution step. Plan steps carry [order]/[target], execution steps [status]. */
+class DeskOffloadStep(
+    val order: Int, val action: String, val target: String,
+    val detail: String, val status: String,
+)
+
+/** GET /api/desk/offload as the hosts card shows it. */
+class DeskOffloadState(
+    val profile: String, val offloadMode: String,
+    val decidedHost: String, val decidedReason: String,
+    val hosts: List<DeskOffloadHost>,
+    val ramFreedMb: Int, val ramFreedKnown: Boolean,
+    val services: List<DeskOffloadService>,
+    val planToSeamless: List<DeskOffloadStep>,
+) {
+    fun host(name: String): DeskOffloadHost? = hosts.firstOrNull { it.name == name }
+}
+
+/**
+ * The answer of POST /api/desk/offload/apply. [phase] dry_run|done|partial|
+ * failed_rolled_back|rollback_incomplete; [error] "" when none. A failed
+ * execution still arrives here (200 + phase/error), never as a fake ok.
+ */
+class DeskOffloadExecution(
+    val profile: String, val fromProfile: String, val phase: String,
+    val dryRun: Boolean, val executed: Boolean,
+    val movedCount: Int, val queuedCount: Int,
+    val pausedServices: List<String>, val skipped: List<String>,
+    val stoppedLocalModel: String,
+    val ramBeforeMb: Int, val ramAfterMb: Int, val ramKnown: Boolean, val ramFreedMb: Int,
+    val steps: List<DeskOffloadStep>, val error: String,
+) {
+    val failed: Boolean get() = phase == "failed_rolled_back" || phase == "rollback_incomplete"
+}
+
+/**
+ * Offload over the mc-pi relay (hosts card, variant A). The read is app-bearer
+ * only; applying a profile is tier 0 (no fingerprint, sig "" — a profile change
+ * is everyday like a PC mode change, reversible with daemon rollback, and the
+ * app's dry-run preview + confirm is the gate; the bots kill switch stays tier
+ * H because it pauses/resumes every bot at once). Dry-run is the default:
+ * execute is explicit in the signed content. Signed text:
+ *   desk-offload-apply|<mutation_id>|<ts>|<content hash of {profile,reason,execute}>
+ * THE one place this text is built.
+ */
+object DeskOffload {
+    val PROFILES = listOf("seamless", "essential", "gaming")
+    val PHASES = listOf("dry_run", "running", "done", "partial", "failed_rolled_back", "rollback_incomplete")
+
+    fun tier(profile: String, execute: Boolean): String =
+        if (profile in PROFILES) "0" else "H"
+
+    fun profileLabel(profile: String): String = when (profile) {
+        "seamless" -> "Seamless"
+        "essential" -> "Essential-only"
+        "gaming" -> "Gaming"
+        else -> profile
+    }
+
+    /** What the confirm dialog promises, per profile. Restore is one tap back to Seamless. */
+    fun profileBlurb(profile: String): String = when (profile) {
+        "essential" -> "Cloud chats go to the laptop, pausable extras pause, PC RAM goes to the local model."
+        "gaming" -> "Cloud chats move to the laptop, local chats queue, local AI stops to free RAM for the game."
+        else -> "Restore everything: resume paused services, restart local AI, restore the previous offload mode."
+    }
+
+    fun content(profile: String, reason: String, execute: Boolean): Map<String, Any?> =
+        mapOf("profile" to profile, "reason" to reason, "execute" to execute)
+
+    fun signedText(mutationId: String, ts: Long, profile: String, reason: String, execute: Boolean): String =
+        "desk-offload-apply|$mutationId|$ts|${NeedsSigning.contentHash(content(profile, reason, execute))}"
+
+    fun body(profile: String, reason: String, execute: Boolean, mutationId: String, ts: Long, sig: String): JSONObject =
+        JSONObject().put("profile", profile).put("reason", reason).put("execute", execute)
+            .put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
+
+    /** 6348 -> "6.2", 32768 -> "32". */
+    fun gbText(mb: Int): String {
+        val gb = mb / 1024.0
+        val s = String.format(java.util.Locale.US, "%.1f", gb)
+        return if (s.endsWith(".0")) s.dropLast(2) else s
+    }
+
+    /** "RAM free 6.2 / 32 GB", or honest not-reported wording; never a made-up 0. */
+    fun ramText(h: DeskOffloadHost): String = when {
+        !h.ramKnown -> "RAM not reported"
+        h.ramTotalMb > 0 -> "RAM free ${gbText(h.ramFreeMb)} / ${gbText(h.ramTotalMb)} GB"
+        else -> "RAM free ${gbText(h.ramFreeMb)} GB"
+    }
+
+    /** Used fraction for the RAM bar, or null when total/free were not both reported. */
+    fun ramUsedFraction(h: DeskOffloadHost): Float? =
+        if (h.ramKnown && h.ramTotalMb > 0)
+            (1f - h.ramFreeMb.toFloat() / h.ramTotalMb.toFloat()).coerceIn(0f, 1f)
+        else null
+
+    /** "Chats here: 3 working · 12 idle", or not-reported wording. */
+    fun chatsText(h: DeskOffloadHost): String =
+        if (!h.chatsKnown) "Chats not reported"
+        else "Chats here: ${h.chatsWorking} working · ${maxOf(0, h.chatsTotal - h.chatsWorking)} idle"
+
+    /** "RAM freed since Essential-only started: 1.8 GB (measured)", or "" when unknown/seamless. */
+    fun freedText(s: DeskOffloadState): String = when {
+        !s.ramFreedKnown || s.profile == "seamless" -> ""
+        s.ramFreedMb >= 0 ->
+            "RAM freed since ${profileLabel(s.profile)} started: ${gbText(s.ramFreedMb)} GB (measured)"
+        else ->
+            "RAM free change since ${profileLabel(s.profile)} started: -${gbText(-s.ramFreedMb)} GB (measured)"
+    }
+
+    /** The execution's RAM line for the result dialog, or "" when RAM was not measured. */
+    fun executionRamText(e: DeskOffloadExecution): String = when {
+        e.dryRun || !e.ramKnown -> ""
+        e.ramFreedMb >= 0 -> "PC RAM freed ${gbText(e.ramFreedMb)} GB (measured, " +
+            "${gbText(e.ramBeforeMb)} → ${gbText(e.ramAfterMb)} GB free)"
+        else -> "PC RAM free ${gbText(e.ramBeforeMb)} → ${gbText(e.ramAfterMb)} GB (measured)"
+    }
+}
+
+object DeskOffloadParse {
+    /** A whole number in [lo, hi]; "3"/3.5/true/absent stay 0 (mc-pi already bounded it). */
+    private fun JSONObject.intIn(k: String, lo: Int, hi: Int): Int {
+        val n = (opt(k) as? Number)?.toDouble() ?: return 0
+        return if (n.isFinite() && n % 1.0 == 0.0 && n in lo.toDouble()..hi.toDouble()) n.toInt() else 0
+    }
+
+    private fun steps(a: JSONArray?): List<DeskOffloadStep> =
+        if (a == null) emptyList()
+        else (0 until minOf(a.length(), 16)).mapNotNull { a.optJSONObject(it) }
+            .filter { it.strStrict("action").isNotBlank() }
+            .map {
+                DeskOffloadStep(it.intIn("order", 0, 1000), it.strStrict("action"),
+                    it.strStrict("target"), it.strStrict("detail"), it.strStrict("status"))
+            }
+
+    /**
+     * The visibility answer, or null when it is not one (unknown profile, no hosts
+     * array): an old Pi's 404 body must never read as "seamless, no hosts".
+     */
+    fun state(j: JSONObject): DeskOffloadState? {
+        val profile = j.strStrict("profile")
+        val hostsArr = j.opt("hosts") as? JSONArray ?: return null
+        if (profile !in DeskOffload.PROFILES) return null
+        val hosts = (0 until minOf(hostsArr.length(), 8)).mapNotNull { hostsArr.optJSONObject(it) }
+            .filter { it.strStrict("name").isNotBlank() }
+            .map {
+                DeskOffloadHost(
+                    name = it.strStrict("name"), online = it.boolStrict("online") == true,
+                    ramTotalMb = it.intIn("ram_total_mb", 0, 10_000_000),
+                    ramFreeMb = it.intIn("ram_free_mb", 0, 10_000_000),
+                    ramKnown = it.boolStrict("ram_known") == true,
+                    chatsTotal = it.intIn("chats_total", 0, 100_000),
+                    chatsWorking = it.intIn("chats_working", 0, 100_000),
+                    chatsKnown = it.boolStrict("chats_known") == true,
+                    aiMode = it.boolStrict("ai_mode") == true,
+                    error = it.strStrict("error"),
+                )
+            }
+        val svcArr = j.optJSONArray("services")
+        val services = if (svcArr == null) emptyList()
+            else (0 until minOf(svcArr.length(), 32)).mapNotNull { svcArr.optJSONObject(it) }
+                .filter { it.strStrict("name").isNotBlank() }
+                .map {
+                    DeskOffloadService(it.strStrict("name"), it.strStrict("tier"),
+                        it.strStrict("reason"), it.strStrict("in_gaming"), it.strStrict("in_essential"))
+                }
+        return DeskOffloadState(
+            profile = profile, offloadMode = j.strStrict("offload_mode"),
+            decidedHost = j.strStrict("decided_host"), decidedReason = j.strStrict("decided_reason"),
+            hosts = hosts,
+            ramFreedMb = j.intIn("ram_freed_mb", -10_000_000, 10_000_000),
+            ramFreedKnown = j.boolStrict("ram_freed_known") == true,
+            services = services,
+            planToSeamless = steps(j.optJSONArray("plan_to_seamless")),
+        )
+    }
+
+    /**
+     * The apply answer, or null when mc-pi did not confirm the requested profile
+     * and dry_run flag: silence is an error, never a shown profile.
+     */
+    fun execution(j: JSONObject, profile: String, execute: Boolean): DeskOffloadExecution? {
+        val e = j.optJSONObject("execution") ?: return null
+        if (e.strStrict("profile") != profile || e.boolStrict("dry_run") != !execute) return null
+        val phase = e.strStrict("phase")
+        if (phase !in DeskOffload.PHASES) return null
+        fun count(k: String): Int = (e.optJSONArray(k)?.length() ?: 0).coerceAtMost(100)
+        return DeskOffloadExecution(
+            profile = profile, fromProfile = e.strStrict("from_profile"), phase = phase,
+            dryRun = !execute, executed = e.boolStrict("executed") == true,
+            movedCount = count("moved_chats"), queuedCount = count("queued_local_chats"),
+            pausedServices = e.optJSONArray("paused_services").stringsStrict(),
+            skipped = e.optJSONArray("skipped").stringsStrict(),
+            stoppedLocalModel = e.strStrict("stopped_local_model"),
+            ramBeforeMb = e.intIn("ram_free_before_mb", 0, 10_000_000),
+            ramAfterMb = e.intIn("ram_free_after_mb", 0, 10_000_000),
+            ramKnown = e.boolStrict("ram_known") == true,
+            ramFreedMb = e.intIn("ram_freed_mb", -10_000_000, 10_000_000),
+            steps = steps(e.optJSONArray("steps")),
+            error = j.strStrict("error").ifBlank { e.strStrict("error") },
+        )
+    }
+}
+
+/** An offload apply attempt: [body] is posted with sig "" (tier 0). */
+class DeskPreparedOffload(
+    val profile: String, val reason: String, val execute: Boolean,
+    val mutationId: String, val ts: Long, val signedText: String,
+) {
+    fun body(sig: String): String = DeskOffload.body(profile, reason, execute, mutationId, ts, sig).toString()
+}
+
 /** A kill-switch attempt: [body] is posted after the tier-H fingerprint signs [signedText]. */
 class DeskPreparedKillSwitch(val on: Boolean, val mutationId: String, val ts: Long, val signedText: String) {
     fun body(sig: String): String = DeskAgents.body(on, mutationId, ts, sig).toString()
@@ -1464,10 +1722,11 @@ class DeskPreparedKillSwitch(val on: Boolean, val mutationId: String, val ts: Lo
 
 /** The new-chat calls as the UI sees them. Suspend functions are main-safe; no fingerprint (tier 0). */
 object Desk {
-    private fun client(c: Context): DeskClient {
+    private fun client(c: Context, timeoutMs: Int = 8000): DeskClient {
         val app = c.applicationContext
         return DeskClient(object : NeedsTransport {
-            override fun send(method: String, path: String, bodyText: String?) = Api.raw(app, method, path, bodyText)
+            override fun send(method: String, path: String, bodyText: String?) =
+                Api.raw(app, method, path, bodyText, timeoutMs)
         })
     }
 
@@ -1614,6 +1873,22 @@ object Desk {
         val cl = client(act.applicationContext)
         val p = cl.prepareKillSwitch(on)
         return signed(act, p.signedText, promptTitle, tier = DeskAgents.tier()) { sig -> cl.sendKillSwitch(p, sig) }
+    }
+
+    /** The offload hosts card (read; no fingerprint). */
+    suspend fun fetchOffload(c: Context): DeskResult<DeskOffloadState> =
+        withContext(Dispatchers.IO) { client(c).fetchOffload() }
+
+    /**
+     * Apply an offload profile (tier 0, posts straight away with sig ""): dry-run
+     * preview unless [execute] — the screen shows the preview and only a confirm
+     * tap sends execute=true. Execute moves chats / stops local AI daemon-side,
+     * so it gets a long read timeout instead of the usual 8 s.
+     */
+    suspend fun applyOffload(act: FragmentActivity, profile: String, execute: Boolean): DeskResult<DeskOffloadExecution> {
+        val cl = client(act.applicationContext, timeoutMs = if (execute) 125_000 else 30_000)
+        val p = cl.prepareOffload(profile, execute)
+        return withContext(Dispatchers.IO) { cl.sendOffload(p, "") }
     }
 
     /**

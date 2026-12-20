@@ -7,8 +7,9 @@ a new mc-desk chat, a new session in any permission mode, loading a local
 model / pc-mode, arming AND disarming per-chat AUTO, messages typed into a
 session, queued messages (add/edit/send_now/move/remove, slash commands in
 the text included - /auto on, /model, /clear are everyday now), starting a
-proposal/doc/skola session, usage-guard actions, and laptop host actions
-(wake/open/mode/clip). The app bearer token still gates every route, and a
+proposal/doc/skola session, usage-guard actions, laptop host actions
+(wake/open/mode/clip), and applying an offload profile (seamless/essential/
+gaming, dry-run preview + confirm in the app). The app bearer token still gates every route, and a
 signature, if sent, must still be valid.
 
 Tier "H" (a fingerprint every time) is kept ONLY for the really important:
@@ -208,6 +209,20 @@ def kill_switch_tier(on) -> str:
     or resumes every bot - so a fingerprint every time, on AND off. A non-boolean stays "H"
     fail-closed; desk_hub refuses it with 400 before this anyway."""
     return "H" if isinstance(on, bool) else "H"
+
+
+OFFLOAD_PROFILES = ("seamless", "essential", "gaming")
+
+
+def offload_tier(profile, execute) -> str:
+    """Applying an offload profile from the phone (desk_hub.apply_offload): tier "0", no
+    fingerprint, dry-run and execute alike. A profile change is everyday - the same class as a
+    PC mode change, loading a local model and laptop host mode (Filip 2026-12-18) - and it is
+    reversible (seamless restores, the daemon rolls back on failure) with a mandatory dry-run
+    preview + confirm in the app as the gate. That is unlike the bots kill switch above, which
+    pauses/resumes every bot at once and stays "H". An unknown profile or a non-boolean execute
+    stays "H" fail-closed; desk_hub refuses both with 400 before this anyway."""
+    return "0" if profile in OFFLOAD_PROFILES and isinstance(execute, bool) else "H"
 
 
 def chat_checkpoint_tier(mode) -> str:

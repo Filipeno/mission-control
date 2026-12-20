@@ -149,6 +149,21 @@ class Base(unittest.TestCase):
         return {"on": on, "mutation_id": mid, "ts": ts,
                 "sig": (key or self.key).sign(f"desk-kill-switch|{mid}|{ts}|{h}") if sig else ""}
 
+    def signed_offload(self, profile="gaming", reason="from phone", execute=None,
+                       key=None, mid=None, sig=True):
+        # execute=None omits the field (dry-run default); the signed content always
+        # carries the normalised execute bool, exactly as desk_hub hashes it.
+        mid = mid or secrets.token_hex(8)
+        ts = int(time.time())
+        content = {"profile": profile, "reason": reason, "execute": bool(execute)}
+        h = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":"),
+                                      ensure_ascii=False).encode("utf-8")).hexdigest()
+        d = {"profile": profile, "reason": reason, "mutation_id": mid, "ts": ts,
+             "sig": (key or self.key).sign(f"desk-offload-apply|{mid}|{ts}|{h}") if sig else ""}
+        if execute is not None:
+            d["execute"] = execute
+        return d
+
     def signed_load(self, model="qwen36", key=None, mid=None):
         mid = mid or secrets.token_hex(8)
         ts = int(time.time())
@@ -779,6 +794,153 @@ class KillSwitch(Base):
         self.assertEqual((e.status, e.code), (409, "mutation_id_reused"))
 
 
+
+OFFLOAD = {"profile": "essential", "offload_mode": "laptop", "decided_host": "laptop",
+           "decided_reason": "essential profile: cloud chats on laptop " + TOKEN,
+           "hosts": [
+               {"name": "pc", "online": True, "ram_total_mb": 32768, "ram_free_mb": 6348,
+                "ram_known": True, "chats_total": 15, "chats_working": 3, "chats_known": True,
+                "ai_mode": True, "error": "", "mac": "drop me", "token": TOKEN},
+               {"name": "laptop", "online": True, "ram_free_mb": 9318, "ram_known": True,
+                "chats_total": 25, "chats_working": 5, "chats_known": True, "url": "drop me"},
+               {"name": "", "online": True}, "junk",
+               {"name": "bad", "online": "yes", "ram_free_mb": -1, "chats_total": "3"}],
+           "ram_freed_mb": 1843, "ram_freed_known": True,
+           "services": [
+               {"name": "mc-desk daemon", "tier": "essential", "reason": "control plane",
+                "in_gaming": "keep", "in_essential": "keep", "secret": "drop me"},
+               {"name": "app bots (gemini/perplexity)", "tier": "pausable", "reason": "browser bots",
+                "in_gaming": "pause", "in_essential": "pause"}, "junk"],
+           "plan_to_seamless": [
+               {"order": 1, "action": "resume_services", "target": "pc",
+                "detail": "resume paused catalog services", "status": "planned"}],
+           "token": TOKEN, "extra": "drop me"}
+
+
+def execution(profile="gaming", execute=False, **k):
+    ex = {"profile": profile, "from_profile": "seamless",
+          "phase": "done" if execute else "dry_run", "dry_run": not execute,
+          "executed": execute, "reason": "from phone",
+          "moved_chats": [{"id": "c-1", "new_id": "c-9", "agent": "claude", "secret": "drop"}] if execute else [],
+          "queued_local_chats": ["c-2"] if execute else [],
+          "paused_services": ["app bots (gemini/perplexity)"] if execute else [],
+          "skipped": ["device lab / emulator (no pause hook)"],
+          "stopped_local_model": "qwen36" if execute else "",
+          "ram_free_before_mb": 6348, "ram_free_after_mb": 8192 if execute else 6348,
+          "ram_known": True, "ram_freed_mb": 1844 if execute else 0,
+          "steps": [{"action": "move_cloud_chats", "status": "done" if execute else "dry_run",
+                     "detail": "moved 1 claude chats to laptop " + TOKEN}],
+          "error": "", "token": TOKEN}
+    ex.update(k)
+    return {"execution": ex}
+
+
+class Offload(Base):
+    def test_visibility_sanitised_junk_dropped(self):
+        op = FakeOpener((200, OFFLOAD))
+        out = self.hub(op).offload()
+        call = op.calls[0]
+        self.assertEqual((call["method"], call["url"], call["body"]),
+                         ("POST", "http://127.0.0.1:17871/api/tools/hub_offload_visibility", {}))
+        self.assertEqual((out["profile"], out["offload_mode"], out["decided_host"]),
+                         ("essential", "laptop", "laptop"))
+        self.assertEqual([h["name"] for h in out["hosts"]], ["pc", "laptop", "bad"])
+        pc = out["hosts"][0]
+        self.assertEqual((pc["online"], pc["ram_total_mb"], pc["ram_free_mb"], pc["chats_working"],
+                          pc["chats_total"], pc["ai_mode"]), (True, 32768, 6348, 3, 15, True))
+        self.assertNotIn("mac", pc)
+        bad = out["hosts"][2]                                     # malformed reads as offline/0
+        self.assertEqual((bad["online"], bad["ram_free_mb"], bad["chats_total"]), (False, 0, 0))
+        self.assertEqual((out["ram_freed_mb"], out["ram_freed_known"]), (1843, True))
+        self.assertEqual([s["name"] for s in out["services"]],
+                         ["mc-desk daemon", "app bots (gemini/perplexity)"])
+        self.assertEqual(out["plan_to_seamless"][0]["action"], "resume_services")
+        self.assertNotIn(TOKEN, json.dumps(out))
+
+    def test_visibility_structural_junk_is_502(self):
+        for raw in (dict(OFFLOAD, profile="turbo"), dict(OFFLOAD, hosts={}),
+                    dict(OFFLOAD, services="x"), {}, {"profile": "seamless"}):
+            e = self.err(self.hub(FakeOpener((200, raw))).offload)
+            self.assertEqual((e.status, e.code), (502, "relay_bad_response"), raw)
+
+    def test_dry_run_is_default_and_tier_0(self):
+        op = FakeOpener((200, execution()))
+        d = self.signed_offload()                                 # no execute field at all
+        status, result = self.hub(op).apply_offload(TH, d)
+        self.assertEqual(status, 200)
+        ex = result["execution"]
+        self.assertEqual((ex["profile"], ex["phase"], ex["dry_run"], ex["executed"]),
+                         ("gaming", "dry_run", True, False))
+        self.assertEqual(ex["steps"][0]["status"], "dry_run")
+        call = op.calls[0]
+        self.assertEqual(call["url"], "http://127.0.0.1:17871/api/tools/hub_offload_mode_apply")
+        self.assertEqual(call["body"], {"profile": "gaming", "reason": "from phone",
+                                        "execute": False, "mutation_id": d["mutation_id"]})
+        args, kwargs = self.verifies[0]
+        h = hashlib.sha256(b'{"execute":false,"profile":"gaming","reason":"from phone"}').hexdigest()
+        self.assertEqual(args[1], f"desk-offload-apply|{d['mutation_id']}|{d['ts']}|{h}")
+        self.assertEqual(kwargs.get("tier"), "0")                 # everyday: no fingerprint
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_execute_explicit_forwards_and_reports_ram_freed(self):
+        op = FakeOpener((200, execution(execute=True)))
+        d = self.signed_offload(execute=True, sig=False)          # tier 0: sig "" is fine
+        status, result = self.hub(op).apply_offload(TH, d)
+        ex = result["execution"]
+        self.assertEqual((status, ex["phase"], ex["dry_run"], ex["executed"], ex["ram_freed_mb"],
+                          ex["stopped_local_model"]), (200, "done", False, True, 1844, "qwen36"))
+        self.assertEqual(ex["moved_chats"], [{"id": "c-1", "new_id": "c-9", "agent": "claude"}])
+        self.assertIs(op.calls[0]["body"]["execute"], True)
+        self.assertEqual(op.calls[0]["timeout"], 120)             # handoff/stop can take a while
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_failed_execution_is_200_with_phase_and_error(self):
+        raw = execution(execute=True, phase="failed_rolled_back",
+                        error="move_cloud_chats: laptop offline")
+        raw["error"] = "move_cloud_chats: laptop offline " + TOKEN
+        status, result = self.hub(FakeOpener((200, raw))).apply_offload(
+            TH, self.signed_offload(execute=True, sig=False))
+        self.assertEqual((status, result["execution"]["phase"]), (200, "failed_rolled_back"))
+        self.assertIn("laptop offline", result["error"])
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_validation_table_never_calls_daemon(self):
+        for d in (dict(self.signed_offload(sig=False), extra=True),
+                  self.signed_offload(profile="turbo", sig=False),
+                  self.signed_offload(execute="true", sig=False),
+                  self.signed_offload(execute=1, sig=False),
+                  self.signed_offload(reason="x" * 201, sig=False),
+                  self.signed_offload(reason="a\nb", sig=False),
+                  {k: v for k, v in self.signed_offload(sig=False).items() if k != "profile"},
+                  dict(self.signed_offload(sig=False), mutation_id="short"),
+                  "not-a-dict"):
+            op = FakeOpener((200, execution()))
+            e = self.err(self.hub(op).apply_offload, TH, d)
+            self.assertEqual((e.status, e.code), (400, "bad_args"), d)
+            self.assertEqual(op.calls, [], d)
+
+    def test_echo_validated_signature_released_and_replay(self):
+        for raw in (execution(profile="essential"),               # wrong profile echo
+                    execution(execute=True),                      # dry_run echo flipped
+                    execution(phase="exploded"), {}):
+            op = FakeOpener((200, raw), (200, execution()))
+            hub = self.hub(op)
+            d = self.signed_offload()
+            self.assertEqual(self.err(hub.apply_offload, TH, d).status, 502, raw)
+            self.assertEqual(hub.apply_offload(TH, d)[1]["execution"]["phase"], "dry_run", raw)
+        op = FakeOpener((200, execution(execute=True)))
+        hub = self.hub(op)
+        d = self.signed_offload(execute=True, sig=False)
+        hub.apply_offload(TH, d)
+        again = hub.apply_offload(TH, d)                          # lost response: replays, no re-execute
+        self.assertEqual((again[0], again[1].get("deduped")), (200, True))
+        self.assertEqual(len(op.calls), 1)
+        other = self.signed_offload(profile="essential", execute=True, mid=d["mutation_id"], sig=False)
+        e = self.err(hub.apply_offload, TH, other)
+        self.assertEqual((e.status, e.code), (409, "mutation_id_reused"))
+        self.assertEqual(len(op.calls), 1)
+
+
 class Load(Base):
     def test_success_validates_against_engines_and_forwards_only_model(self):
         op = FakeOpener((200, LOCAL_ENGINES), (202, LOAD_OK))
@@ -1267,6 +1429,14 @@ class Tiers(unittest.TestCase):
         for bad in ("true", 1, None, 0):
             self.assertEqual(tiers.kill_switch_tier(bad), "H", bad)      # malformed stays H fail-closed
 
+    def test_offload_profile_is_0_unlike_kill_switch(self):
+        for profile in ("seamless", "essential", "gaming"):
+            self.assertEqual(tiers.offload_tier(profile, False), "0", profile)   # dry-run preview
+            self.assertEqual(tiers.offload_tier(profile, True), "0", profile)    # execute: everyday,
+            # reversible + app confirm; the kill switch (every bot at once) stays H above
+        for profile, execute in (("turbo", True), ("gaming", "true"), ("gaming", 1), (None, False)):
+            self.assertEqual(tiers.offload_tier(profile, execute), "H", (profile, execute))
+
 
 @unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class Http(Base):
@@ -1348,6 +1518,26 @@ class Http(Base):
         for r in (client.post("/api/desk/chats/c-1/org", headers=h2, json={}),
                   client.get("/api/desk/agents", headers=h2),
                   client.post("/api/desk/agents/kill-switch", headers=h2, json={})):
+            self.assertEqual((r.status_code, r.json()["error"]), (404, "not_configured"))
+
+    def test_offload_routes_auth_and_not_configured(self):
+        self.state.desk.opener = FakeOpener((200, OFFLOAD), (200, execution()))
+        self.assertEqual(self.c.get("/api/desk/offload").status_code, 401)
+        self.assertEqual(self.c.post("/api/desk/offload/apply", json={}).status_code, 401)
+        r = self.c.get("/api/desk/offload", headers=self.h)
+        self.assertEqual((r.status_code, r.json()["profile"], r.json()["hosts"][0]["name"]),
+                         (200, "essential", "pc"))
+        # Dry-run apply needs no fingerprint (tier 0); the app confirms after the preview.
+        r = self.c.post("/api/desk/offload/apply", headers=self.h,
+                        json=self.signed_offload(sig=False))
+        self.assertEqual((r.status_code, r.json()["execution"]["phase"]), (200, "dry_run"))
+        self.assertNotIn(TOKEN, r.text)
+        off = mcpi.AppState(dict(mcpi.DEFAULTS, PC_TOKEN="pc-test"))
+        t2 = off.add_token("x")
+        h2 = {"Authorization": "Bearer " + t2}
+        client = TestClient(mcpi.make_app(off))
+        for r in (client.get("/api/desk/offload", headers=h2),
+                  client.post("/api/desk/offload/apply", headers=h2, json={})):
             self.assertEqual((r.status_code, r.json()["error"]), (404, "not_configured"))
 
     def test_local_load_routes_auth_and_not_configured(self):

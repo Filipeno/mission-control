@@ -1260,6 +1260,17 @@ def make_app(state: AppState):
             return JSONResponse(result, status_code=status)
         return desk_call(req, flip)
 
+    @app.get("/api/desk/offload")
+    def desk_offload(req: Request):
+        return desk_call(req, state.desk.offload)
+
+    @app.post("/api/desk/offload/apply")
+    def desk_offload_apply(req: Request, d: dict = Body(default={})):
+        def apply():
+            status, result = state.desk.apply_offload(_hash_token(bearer(req)), d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, apply)
+
     @app.post("/api/desk/local/load")
     def desk_local_load(req: Request, d: dict = Body(default={})):
         def load():

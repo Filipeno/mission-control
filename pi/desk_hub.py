@@ -12,6 +12,8 @@ these calls to the daemon, with only the validated fields and no app headers:
   GET  /api/desk/agents           -> daemon GET  /api/bots/queue       (read; bots queue/running/sessions, sanitised)
   POST /api/desk/agents/kill-switch
                                   -> daemon POST /api/bots/kill-switch (tier H: fingerprint, on and off)
+  GET  /api/desk/offload          -> daemon POST /api/tools/hub_offload_visibility {} (read; hosts card, sanitised)
+  POST /api/desk/offload/apply    -> daemon POST /api/tools/hub_offload_mode_apply (tier 0; dry-run unless execute)
   POST /api/desk/local/load       -> daemon POST /api/local/load       (tier 0: no fingerprint)
   GET  /api/desk/local/load       -> daemon GET  /api/local/load       (read; app bearer only)
   GET  /api/desk/commands         -> daemon GET  /api/commands         (read; slash-command registry, sanitised)
@@ -81,6 +83,21 @@ Flipping the kill switch is a signed mutation, {on, mutation_id, ts, sig} over
 fingerprint every time, on and off - it pauses or resumes every bot). Exactly {on, mutation_id} is
 forwarded and the daemon must echo kill_switch as the requested bool, anything else is a 502.
 
+The Offload hosts card (variant A) rides the daemon's offload tools. GET /api/desk/offload is a
+read (app bearer) of hub_offload_visibility, whitelisted to profile/offload_mode/decided host+reason,
+per-host online/RAM/chats/AI-mode/error, RAM freed since profile entry, the essential/pausable
+service catalog and the plan back to seamless; an unknown profile or a non-list hosts is a 502,
+malformed rows inside a list are dropped. Applying a profile is a signed mutation,
+{profile, reason, execute, mutation_id, ts, sig} over
+"desk-offload-apply|<mutation_id>|<ts>|<content_hash({profile, reason, execute})>" at tier "0"
+(tiers.offload_tier: a profile change is everyday like a PC mode change - reversible, daemon
+rolls back on failure - with the app's dry-run preview + confirm as the gate; the kill switch
+stays tier H because it pauses/resumes every bot at once). execute defaults to false: a dry-run
+changes nothing and only reports candidates/steps; execute:true is explicit and forwarded exactly
+{profile, reason, execute, mutation_id}. The daemon's execution must echo the requested profile
+and dry_run flag, anything else is a 502 and the signature is released. An execution that failed
+and rolled back still answers 200 with execution.phase/error - the app shows it, never a fake ok.
+
 The local engine lists every registry model (note / tok_s / ctx / spec / tuned / bench passed through
 sanitised, loaded_id on the engine). Loading a not-loaded local model from the sheet is its own signed call,
 {model, mutation_id, ts, sig} over "desk-local-load|<mutation_id>|<ts>|<content_hash({model})>"
@@ -127,6 +144,7 @@ from needs_hub import MUT_RE, NeedsError, _NoRedirect, content_hash
 
 ENGINES_TIMEOUT = 8         # a read, like needs_hub.CALL_TIMEOUT
 CREATE_TIMEOUT = 15         # starting a chat can queue behind the daemon; no automatic retry either way
+OFFLOAD_EXECUTE_TIMEOUT = 120   # execute moves chats (git handoff) / stops the local model; dry-run stays CREATE_TIMEOUT
 MUTATION_TTL = 600          # 10 minutes, as in needs_hub
 MAX_RESPONSE = 1_000_000
 ENGINES = ("claude", "local", "codex", "gemini")
@@ -138,6 +156,14 @@ LOAD_FIELDS = frozenset(("model", "mutation_id", "ts", "sig"))
 AUTO_FIELDS = frozenset(("auto", "mutation_id", "ts", "sig"))
 ORG_FIELDS = frozenset(("pinned", "archived", "title", "mutation_id", "ts", "sig"))
 KILL_SWITCH_FIELDS = frozenset(("on", "mutation_id", "ts", "sig"))
+OFFLOAD_FIELDS = frozenset(("profile", "reason", "execute", "mutation_id", "ts", "sig"))
+OFFLOAD_PROFILES = ("seamless", "essential", "gaming")
+OFFLOAD_MODES = ("auto", "pc", "laptop")
+OFFLOAD_PHASES = ("dry_run", "running", "done", "partial", "failed_rolled_back", "rollback_incomplete")
+MAX_OFFLOAD_HOSTS = 8
+MAX_OFFLOAD_SERVICES = 32
+MAX_OFFLOAD_STEPS = 16
+MAX_OFFLOAD_REASON = 200
 MAX_AGENT_ITEMS = 500               # queue/running/session rows per agents answer; daemon order kept
 MAX_AGENT_COUNTS = 64               # per-agent count/usage entries kept
 QUEUE_ADD_FIELDS = frozenset(("text", "mutation_id", "ts", "sig"))
@@ -233,6 +259,8 @@ class DeskHub:
         self._org_muts = {}
         self._kill_lock = threading.Lock()     # bots kill switch likewise, in its own cache
         self._kill_muts = {}
+        self._offload_lock = threading.Lock()  # offload apply likewise, in its own cache
+        self._offload_muts = {}
         self._queue_lock = threading.Lock()    # queue add/action likewise, sharing one cache (a mutation_id
         self._queue_muts = {}                  # used for an add can never replay as an action, or vice versa)
         self._routine_lock = threading.Lock()  # routine mutations likewise, in their own cache
@@ -803,6 +831,152 @@ class DeskHub:
 
         return self._signed_mutation(self._kill_lock, self._kill_muts, token_hash, d, {"on": on},
                                      "desk-kill-switch", tiers.kill_switch_tier(on), forward)
+
+    # ------------------------------------------------------------ GET /api/desk/offload + apply
+
+    def _signed_count(self, v, hi: int) -> int:
+        """A signed count within [-hi, hi] (RAM freed can be negative), else 0 - never invented."""
+        n = self._num(v, -hi, hi)
+        return int(n) if n is not None and float(n).is_integer() else 0
+
+    def _clean_offload_host(self, raw):
+        """One visibility host row, or None: name/online/RAM/chats/AI-mode/error only, bounded."""
+        if not isinstance(raw, dict):
+            return None
+        name = self._clean(raw.get("name"), 40)
+        if not name:
+            return None
+        return {"name": name, "online": raw.get("online") is True,
+                "ram_total_mb": self._bounded_count(raw.get("ram_total_mb"), 10_000_000),
+                "ram_free_mb": self._bounded_count(raw.get("ram_free_mb"), 10_000_000),
+                "ram_known": raw.get("ram_known") is True,
+                "chats_total": self._bounded_count(raw.get("chats_total"), 100_000),
+                "chats_working": self._bounded_count(raw.get("chats_working"), 100_000),
+                "chats_known": raw.get("chats_known") is True,
+                "ai_mode": raw.get("ai_mode") is True,
+                "error": self._clean(raw.get("error"), 300)}
+
+    def _clean_offload_service(self, raw):
+        """One essential/pausable catalog row, or None."""
+        if not isinstance(raw, dict) or not self._clean(raw.get("name"), 80):
+            return None
+        return {"name": self._clean(raw.get("name"), 80),
+                "tier": self._clean(raw.get("tier"), 20),
+                "reason": self._clean(raw.get("reason"), 200),
+                "in_gaming": self._clean(raw.get("in_gaming"), 20),
+                "in_essential": self._clean(raw.get("in_essential"), 20)}
+
+    def _clean_offload_step(self, raw):
+        """One plan/execution step row, or None. Plan steps carry order/target, execution
+        steps carry status; both shapes keep only their known fields."""
+        if not isinstance(raw, dict) or not self._clean(raw.get("action"), 60):
+            return None
+        return {"order": self._bounded_count(raw.get("order"), 1000),
+                "action": self._clean(raw.get("action"), 60),
+                "target": self._clean(raw.get("target"), 40),
+                "detail": self._clean(raw.get("detail"), 500),
+                "status": self._clean(raw.get("status"), 40)}
+
+    def offload(self) -> dict:
+        """GET /api/desk/offload -> sanitized hub_offload_visibility (read, app bearer): profile,
+        offload mode, decided host+reason, per-host RAM/chats, RAM freed, service catalog, plan
+        back to seamless. An unknown profile or non-list hosts/services is a 502, never passed
+        through for the app to guess at; malformed rows inside a list are dropped."""
+        _, out = self._call("POST", "/api/tools/hub_offload_visibility", {}, ENGINES_TIMEOUT)
+        if out.get("profile") not in OFFLOAD_PROFILES \
+                or not isinstance(out.get("hosts"), list) \
+                or not isinstance(out.get("services"), list):
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return offload visibility")
+        mode = out.get("offload_mode")
+        plan = out.get("plan_to_seamless")
+        return {"profile": out["profile"],
+                "offload_mode": mode if mode in OFFLOAD_MODES else "",
+                "decided_host": self._clean(out.get("decided_host"), 40),
+                "decided_reason": self._clean(out.get("decided_reason"), 300),
+                "hosts": [x for x in (self._clean_offload_host(h)
+                                      for h in out["hosts"][:MAX_OFFLOAD_HOSTS]) if x],
+                "ram_freed_mb": self._signed_count(out.get("ram_freed_mb"), 10_000_000),
+                "ram_freed_known": out.get("ram_freed_known") is True,
+                "services": [x for x in (self._clean_offload_service(s)
+                                         for s in out["services"][:MAX_OFFLOAD_SERVICES]) if x],
+                "plan_to_seamless": [x for x in (self._clean_offload_step(s) for s in
+                                                 (plan[:MAX_OFFLOAD_STEPS] if isinstance(plan, list) else [])) if x]}
+
+    def _clean_execution(self, raw, profile: str, execute: bool) -> dict:
+        """The daemon's execution, sanitised; it must echo the requested profile and dry_run
+        flag or the whole answer is a 502 (never a shown state mc-desk did not confirm)."""
+        if not isinstance(raw, dict) or raw.get("profile") != profile \
+                or raw.get("dry_run") is not (not execute) \
+                or raw.get("phase") not in OFFLOAD_PHASES:
+            raise NeedsError(502, "relay_bad_response",
+                             "mc-desk did not confirm the requested offload profile")
+        moved = []
+        for m in (raw.get("moved_chats") if isinstance(raw.get("moved_chats"), list) else [])[:100]:
+            if isinstance(m, dict) and self._clean(m.get("id"), 128):
+                moved.append({"id": self._clean(m.get("id"), 128),
+                              "new_id": self._clean(m.get("new_id"), 128),
+                              "agent": self._clean(m.get("agent"), 40)})
+        steps = raw.get("steps")
+        return {"profile": profile,
+                "from_profile": raw["from_profile"] if raw.get("from_profile") in OFFLOAD_PROFILES else "",
+                "phase": raw["phase"], "dry_run": not execute,
+                "executed": raw.get("executed") is True,
+                "reason": self._clean(raw.get("reason"), MAX_OFFLOAD_REASON),
+                "moved_chats": moved,
+                "queued_local_chats": [x for x in (self._clean(c, 128) for c in
+                                       (raw.get("queued_local_chats")
+                                        if isinstance(raw.get("queued_local_chats"), list) else [])[:100]) if x],
+                "paused_services": [x for x in (self._clean(s, 80) for s in
+                                    (raw.get("paused_services")
+                                     if isinstance(raw.get("paused_services"), list) else [])[:MAX_OFFLOAD_SERVICES]) if x],
+                "skipped": [x for x in (self._clean(s, 200) for s in
+                            (raw.get("skipped") if isinstance(raw.get("skipped"), list) else [])[:MAX_OFFLOAD_SERVICES]) if x],
+                "stopped_local_model": self._clean(raw.get("stopped_local_model"), MAX_MODEL),
+                "ram_free_before_mb": self._bounded_count(raw.get("ram_free_before_mb"), 10_000_000),
+                "ram_free_after_mb": self._bounded_count(raw.get("ram_free_after_mb"), 10_000_000),
+                "ram_known": raw.get("ram_known") is True,
+                "ram_freed_mb": self._signed_count(raw.get("ram_freed_mb"), 10_000_000),
+                "steps": [x for x in (self._clean_offload_step(s) for s in
+                                      (steps[:MAX_OFFLOAD_STEPS] if isinstance(steps, list) else [])) if x],
+                "error": self._clean(raw.get("error"), 500)}
+
+    def apply_offload(self, token_hash: str, d) -> tuple:
+        """POST /api/desk/offload/apply -> (status, {"execution", "error"?}). Tier 0
+        (tiers.offload_tier); dry-run by default - execute must be explicit true, anything
+        non-boolean is refused. Exactly {profile, reason, execute, mutation_id} is forwarded.
+        A failed-and-rolled-back execution is still a 200 carrying phase/error for the app."""
+        if not isinstance(d, dict):
+            raise NeedsError(400, "bad_args", "a JSON object body is required")
+        unknown = sorted(set(d) - OFFLOAD_FIELDS)
+        if unknown:
+            raise NeedsError(400, "bad_args", "unknown field(s): " + ", ".join(unknown)[:120])
+        profile = d.get("profile")
+        if profile not in OFFLOAD_PROFILES:
+            raise NeedsError(400, "bad_args", "profile must be seamless, essential or gaming")
+        execute = d.get("execute", False)
+        if not isinstance(execute, bool):
+            raise NeedsError(400, "bad_args", "execute (a boolean) is required")
+        reason = d.get("reason", "")
+        if not isinstance(reason, str) or _control(reason) or len(reason) > MAX_OFFLOAD_REASON:
+            raise NeedsError(400, "bad_args",
+                             f"reason must be at most {MAX_OFFLOAD_REASON} characters, no control characters")
+
+        def forward(mid):
+            status, out = self._call(
+                "POST", "/api/tools/hub_offload_mode_apply",
+                {"profile": profile, "reason": reason, "execute": execute, "mutation_id": mid},
+                OFFLOAD_EXECUTE_TIMEOUT if execute else CREATE_TIMEOUT)
+            result = {"execution": self._clean_execution(out.get("execution"), profile, execute)}
+            if self._clean(out.get("error"), 500):
+                result["error"] = self._clean(out.get("error"), 500)
+            self.log("claude", f"Offload profile {profile} "
+                               f"{'executed' if execute else 'dry-run'} from the phone "
+                               f"({result['execution']['phase']})")
+            return status, result
+
+        return self._signed_mutation(self._offload_lock, self._offload_muts, token_hash, d,
+                                     {"profile": profile, "reason": reason, "execute": execute},
+                                     "desk-offload-apply", tiers.offload_tier(profile, execute), forward)
 
     # ------------------------------------------------------------ local model load
 
