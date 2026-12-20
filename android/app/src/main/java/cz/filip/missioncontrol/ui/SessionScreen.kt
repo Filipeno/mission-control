@@ -592,6 +592,13 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         ActivityRow(r, nowMs, rowKeys.getOrElse(i) { "row$i" },
                             forkTurn = if (isDeskChat && turn > 0) turn else null,
                             forkBusy = forkBusyTurn == turn && turn > 0,
+                            // Retry (6l1 web parity): load the message into the composer,
+                            // never auto-send, so a retry cannot repeat side effects.
+                            onRetry = if (isDeskChat && turn > 0) { msg: String ->
+                                setComposer(msg)
+                                Toast.makeText(ctx, "Loaded into composer — edit and send to retry",
+                                    Toast.LENGTH_SHORT).show()
+                            } else null,
                             onFork = { t, msg ->
                                 if (forkBusyTurn == null) {
                                     val act = ctx as? FragmentActivity
@@ -1402,6 +1409,7 @@ private fun CollapsedRow(r: JSONObject, nowMs: Long, rowKey: String) {
 @Composable
 private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String,
                         forkTurn: Int? = null, forkBusy: Boolean = false,
+                        onRetry: ((String) -> Unit)? = null,
                         onFork: (Int, String) -> Unit = { _, _ -> }) {
     val role = r.optString("role")
     val t = r.optString("text")
@@ -1413,14 +1421,24 @@ private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String,
                 Text(t, color = Mc.Text, fontSize = 13.5.sp, lineHeight = 20.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
             }
-            // Fork (6l1 web parity): branch a new chat before this message, re-sending it there.
-            if (forkTurn != null) Text(if (forkBusy) "Forking\u2026" else "Fork",
-                color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = !forkBusy) { onFork(forkTurn, t) }
-                    .semantics { this.role = Role.Button
-                        contentDescription = "Fork a new chat before message $forkTurn" }
-                    .padding(horizontal = 10.dp, vertical = 14.dp))
+            // Retry + Fork (6l1 web parity): Retry loads this message into the composer
+            // (never auto-sends); Fork branches a new chat before it, re-sending it there.
+            if (forkTurn != null || onRetry != null) Row {
+                if (onRetry != null) Text("Retry",
+                    color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                        .clickable { onRetry(t) }
+                        .semantics { this.role = Role.Button
+                            contentDescription = "Load this message into the composer to retry" }
+                        .padding(horizontal = 10.dp, vertical = 14.dp))
+                if (forkTurn != null) Text(if (forkBusy) "Forking\u2026" else "Fork",
+                    color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !forkBusy) { onFork(forkTurn, t) }
+                        .semantics { this.role = Role.Button
+                            contentDescription = "Fork a new chat before message $forkTurn" }
+                        .padding(horizontal = 10.dp, vertical = 14.dp))
+            }
         }
         "thinking", "tool", "permission" -> CollapsedRow(r, nowMs, rowKey)
         "claude" -> {
