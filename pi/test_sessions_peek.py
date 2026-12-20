@@ -112,7 +112,7 @@ class WatchRowPassthrough(unittest.TestCase):
 
     def test_thinking_and_tool_rows(self):
         think = sh._clean_row({"role": "thinking", "text": "r" * 3000, "at": 10, "elapsed_ms": 4200})
-        self.assertEqual((think["role"], len(think["text"]), think["elapsed_ms"]), ("thinking", 2000, 4200))
+        self.assertEqual((think["role"], len(think["text"]), think["elapsed_ms"]), ("thinking", 3000, 4200))
         tool = sh._clean_row({"role": "tool", "tool": "run_command", "text": "run_command: ls", "at": 11,
                               "detail": "ls " + "x" * 3000, "result": "y" * 3000, "started_at": 11.5,
                               "elapsed_ms": 41000, "running": False, "status": "exit 0", "exit": 0})
@@ -125,6 +125,13 @@ class WatchRowPassthrough(unittest.TestCase):
         perm = sh._clean_row({"role": "permission", "tool": "run_command", "text": "Permission",
                               "detail": '{"command":"ls"}', "status": "allowed", "at": 13})
         self.assertEqual((perm["role"], perm["tool"], perm["status"]), ("permission", "run_command", "allowed"))
+
+    def test_long_claude_and_user_rows_not_truncated(self):
+        # Filip 2026-12-20: long reply cut off in the app, rest never loaded.
+        long = "word " * 2000 + "END"
+        for role in ("claude", "user"):
+            row = sh._clean_row({"role": role, "text": long, "at": 9})
+            self.assertEqual(row["text"], long)
 
     def test_old_row_shape_and_junk_dropped(self):
         old = sh._clean_row({"role": "claude", "text": "hi", "at": 5})

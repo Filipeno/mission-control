@@ -613,7 +613,7 @@ def _clean_row(r: dict) -> dict:
     if role not in ROW_ROLES:
         role = "note"
     at = _num(r.get("at"), 0, 253402300799)
-    out = {"role": role, "text": _s(r.get("text"), 2000 if role == "thinking" else 4000),
+    out = {"role": role, "text": _s(r.get("text"), 20000 if role == "thinking" else 60000 if role in ("claude", "user") else 4000),
            "at": at if at is not None else 0.0}
     if r.get("result"):
         out["result"] = _s(r.get("result"), 2000)
