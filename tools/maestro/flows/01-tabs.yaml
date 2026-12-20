@@ -1,0 +1,19 @@
+# Every bottom tab is reachable by its automation tag (v0.27.33+).
+# Run after 00-login.yaml (same installed app, state kept).
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-needs"
+- tapOn:
+    id: "mc-tab-chats"
+- tapOn:
+    id: "mc-tab-board"
+- tapOn:
+    id: "mc-tab-systems"
+- tapOn:
+    id: "mc-tab-more"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

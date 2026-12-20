@@ -1,0 +1,12 @@
+# Command palette sheet carries its own tag (v0.27.34 mcTag): sheets are
+# separate windows, so this proves the per-window testTagsAsResourceId.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-palette-fab"
+- assertVisible:
+    id: "mc-sheet-palette"
+- pressKey: back
+- assertVisible:
+    id: "mc-tab-overview"

@@ -1,0 +1,14 @@
+# Log in against the fake-pi fixture (tools/maestro/fake-pi.py on the host).
+# Emulator reaches the host loopback as 10.0.2.2. Any non-empty password works.
+appId: cz.filip.missioncontrol
+---
+- launchApp:
+    clearState: true
+- tapOn: "Pi address"
+- eraseText
+- inputText: "http://10.0.2.2:8780"
+- tapOn: "Password"
+- inputText: "fixture"
+- tapOn: "Log in"
+- assertVisible:
+    id: "mc-tab-overview"

@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Fake mc-pi fixture for Maestro/UIAutomator runs (queue 6j).
+
+Stdlib only, zero AI. Serves just enough of the mc-pi surface for the
+Android app to log in and render its shells against synthetic data:
+  POST /api/login    -> {"token": "fixture-token"} (any non-empty password)
+  GET  /api/health   -> {"ok": true, "fixture": true}
+  GET  /api/settings -> {}
+  anything else      -> {} with the request logged to stdout, so a flow
+                        run shows exactly which endpoints still need shapes.
+
+Never point this at a real network: it accepts any password by design.
+Bind stays loopback; the Android emulator reaches the host via 10.0.2.2.
+
+Usage: python fake-pi.py [port]   (default 8780)
+"""
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _handle(self, method):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        print(f"{method} {self.path} {raw[:120]!r}", flush=True)
+        if self.path == "/api/login" and method == "POST":
+            try:
+                pw = json.loads(raw or b"{}").get("password", "")
+            except ValueError:
+                pw = ""
+            if not pw:
+                return self._send({"error": "password required"}, 400)
+            return self._send({"token": "fixture-token"})
+        if self.path == "/api/health":
+            return self._send({"ok": True, "fixture": True})
+        if self.path == "/api/settings":
+            return self._send({})
+        return self._send({})
+
+    def do_GET(self):
+        self._handle("GET")
+
+    def do_POST(self):
+        self._handle("POST")
+
+    def do_PUT(self):
+        self._handle("PUT")
+
+    def do_DELETE(self):
+        self._handle("DELETE")
+
+    def log_message(self, *args):  # keep stdout to our request lines
+        pass
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8780
+    print(f"fake-pi fixture on 127.0.0.1:{port} (emulator: http://10.0.2.2:{port})", flush=True)
+    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
