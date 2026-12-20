@@ -8,7 +8,9 @@ import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -51,6 +53,9 @@ import cz.filip.missioncontrol.push.EventService
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.testTag
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.Needs
 import cz.filip.missioncontrol.data.shouldLogOut
@@ -139,6 +144,7 @@ class MainActivity : FragmentActivity() {
         readIntent(intent)
     }
 
+    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         readIntent(intent)
@@ -154,7 +160,8 @@ class MainActivity : FragmentActivity() {
         if (Store.token(this) != null) kotlin.concurrent.thread {
             runCatching { if (cz.filip.missioncontrol.data.Signer.needsRegister(this)) cz.filip.missioncontrol.data.Signer.register(this) }
         }
-        setContent { McTheme { App(onLoggedIn = { EventService.start(this); askBatteryExemption(); kotlin.concurrent.thread { runCatching { cz.filip.missioncontrol.data.Signer.register(this) } } }) } }
+        val act = this
+        setContent { McTheme { Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) { App(onLoggedIn = { EventService.start(act); askBatteryExemption(); kotlin.concurrent.thread { runCatching { cz.filip.missioncontrol.data.Signer.register(act) } } }) } } }
     }
 
     /** Without it, Doze cuts the connection and notifications arrive late (same as the PC Waker app). */
@@ -244,7 +251,7 @@ private fun App(onLoggedIn: () -> Unit) {
             if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected) FloatingActionButton(
                 onClick = { paletteOpen = true },
                 containerColor = Mc.Accent, contentColor = Mc.OnAccent,
-                modifier = Modifier.semantics { contentDescription = "Search, command palette" },
+                modifier = Modifier.testTag("mc-palette-fab").semantics { contentDescription = "Search, command palette" },
             ) { Icon(Icons.Filled.Search, contentDescription = null) }
         },
         bottomBar = {
@@ -259,7 +266,7 @@ private fun App(onLoggedIn: () -> Unit) {
                             else Icon(tab.icon, contentDescription = null)
                         },
                         label = { cz.filip.missioncontrol.ui.CapFontScale { Text(tab.title, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
-                        modifier = Modifier.semantics { if (count > 0) contentDescription = "${tab.title}, $count waiting" },
+                        modifier = Modifier.testTag("mc-tab-" + tab.title.lowercase()).semantics { if (count > 0) contentDescription = "${tab.title}, $count waiting" },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Mc.Accent, selectedTextColor = Mc.Accent,
                             indicatorColor = Mc.NavSelected,
