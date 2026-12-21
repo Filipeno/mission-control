@@ -61,7 +61,7 @@ internal fun lastNewFolder(c: Context): Pair<String, String>? =
     prefs(c).getString("last", null)?.split("|", limit = 2)?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
 
 private val MODELS = listOf("sonnet" to "Sonnet", "haiku" to "Haiku", "opus" to "Opus")
-private val EFFORTS = listOf("low" to "Low", "medium" to "Medium", "high" to "High")
+private val EFFORTS = listOf("low" to "Low", "medium" to "Medium", "high" to "High", "xhigh" to "Xhigh")
 private val PERMS = listOf("default" to "Default", "acceptEdits" to "Accept edits", "auto" to "Auto", "bypassPermissions" to "Bypass")
 internal const val MAX_PROMPT = 2500
 

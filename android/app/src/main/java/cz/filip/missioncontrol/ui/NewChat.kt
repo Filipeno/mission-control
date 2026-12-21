@@ -186,7 +186,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                 val first = r.value.engines.firstOrNull { it.id == initialEngine && it.available }
                     ?: r.value.engines.firstOrNull { it.available }
                 if (first != null && engineId.isEmpty()) {
-                    engineId = first.id; model = first.preselectedModel(); effort = ""
+                    engineId = first.id; model = first.preselectedModel(); effort = first.preselectedEffort()
                     if (!folderTouched) folder = if (first.id == DeskChat.LOCAL_ENGINE) "" else r.value.folderRoots.firstOrNull() ?: ""
                 }
             }
@@ -220,7 +220,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
     fun pickEngine(e: DeskEngine) {
         // Read the state itself, not the captured anyBusy: a second tap can land before recomposition.
         if (!e.available || busy || loadingModel != null) return
-        engineId = e.id; model = e.preselectedModel(); effort = ""; error = null; modelLoadError = null
+        engineId = e.id; model = e.preselectedModel(); effort = e.preselectedEffort(); error = null; modelLoadError = null
         if (!folderTouched) folder = when {
             e.id == DeskChat.LOCAL_ENGINE -> ""
             folder.isBlank() -> data?.folderRoots?.firstOrNull() ?: ""
