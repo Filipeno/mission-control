@@ -1,0 +1,34 @@
+# Chats search filter: typing "pinned" keeps the fixture pinned row
+# and hides the recent row; Clear restores it. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- assertVisible: "Fixture recent chat"
+- tapOn:
+    id: "mc-chats-search"
+- inputText: "pinned"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: "mc-chats-search-clear"
+    timeout: 10000
+- assertVisible: "Fixture pinned chat"
+- assertNotVisible: "Fixture recent chat"
+- tapOn:
+    id: "mc-chats-search-clear"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      text: "Fixture recent chat"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

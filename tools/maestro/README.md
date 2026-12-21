@@ -36,7 +36,8 @@ serves the home shape.
    `06-chats-archived.yaml`, `07-more-segments.yaml`,
    `08-board-segments.yaml`,
    `09-systems-segments.yaml`,
-   `10-needs-fixture.yaml` (state carries over).
+   `10-needs-fixture.yaml`,
+   `11-chats-search.yaml` (state carries over).
 
 ## Flows
 
@@ -88,3 +89,9 @@ serves the home shape.
   suffix, so title selectors are regexes. Proven 2026-12-21,
   flows 00-10 rc 0 (cold boot `-no-snapshot`; snapshot load hung
   emulator-5554 offline for 60 boot checks that day).
+- `11-chats-search.yaml` — Chats search filter against fixture rows:
+  typing "pinned" keeps the pinned row and hides the recent row,
+  Clear restores it (scrolls to it). Keyboard must be hidden before
+  asserting filtered rows, and `hideKeyboard` must not run when the
+  keyboard is already hidden — it acts as Back and exits the app
+  (both caught 2026-12-21). Proven 2026-12-21, flows 00-11 rc 0.
