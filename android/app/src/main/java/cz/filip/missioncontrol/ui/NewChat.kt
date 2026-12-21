@@ -391,7 +391,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                 loadError != null -> {
                     Text(loadError!!, color = Mc.Bad, fontSize = 14.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { reload++ }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                        OutlinedButton(onClick = { reload++ }, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-new-chat-retry"), shape = RoundedCornerShape(14.dp)) {
                             Text("Try again", maxLines = 1)
                         }
                     }
@@ -429,7 +429,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                             ) {
                                 OutlinedButton(
                                     enabled = !anyBusy, onClick = { loadModel() },
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).mcTag("mc-new-chat-load-model"), shape = RoundedCornerShape(14.dp),
                                 ) {
                                     if (loadingModel == sel.id) {
                                         CircularProgressIndicator(Modifier.size(18.dp), color = Mc.Accent, strokeWidth = 2.dp)
@@ -444,7 +444,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                                 }
                                 if (loadingModel == sel.id) OutlinedButton(
                                     enabled = !cancellingLoad, onClick = { cancelLoad() },
-                                    modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-new-chat-cancel-load"), shape = RoundedCornerShape(14.dp),
                                 ) {
                                     if (cancellingLoad) {
                                         CircularProgressIndicator(Modifier.size(18.dp), color = Mc.Accent, strokeWidth = 2.dp)
@@ -546,11 +546,11 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
         ) {
             OutlinedButton(
                 enabled = !busy, onClick = onClose,
-                modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp).mcTag("mc-new-chat-cancel"), shape = RoundedCornerShape(14.dp),
             ) { Text("Cancel", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
             Button(
                 enabled = !anyBusy && data != null && problem == null, onClick = { start() },
-                modifier = Modifier.weight(1.4f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1.4f).heightIn(min = 52.dp).mcTag("mc-new-chat-start"), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
             ) {
                 if (busy) {

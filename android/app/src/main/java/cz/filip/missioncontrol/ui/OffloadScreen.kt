@@ -186,7 +186,7 @@ fun OffloadScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 )
             }
             Button(onClick = { scope.launch { refresh(manual = true) } }, enabled = !refreshing,
-                modifier = Modifier.heightIn(min = 44.dp)) {
+                modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-offload-refresh")) {
                 if (refreshing) {
                     CircularProgressIndicator(Modifier.size(15.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(7.dp))
@@ -326,18 +326,18 @@ fun OffloadScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             },
             confirmButton = {
                 when {
-                    result != null -> TextButton(onClick = { closeDialog() }) { Text("Done") }
-                    preview != null && !executing -> TextButton(onClick = { execute(profile) }) {
+                    result != null -> TextButton(onClick = { closeDialog() }, modifier = Modifier.mcTag("mc-offload-done")) { Text("Done") }
+                    preview != null && !executing -> TextButton(onClick = { execute(profile) }, modifier = Modifier.mcTag("mc-offload-apply")) {
                         Text("Apply ${DeskOffload.profileLabel(profile)}")
                     }
-                    executing -> TextButton(onClick = {}, enabled = false) { Text("Applying…") }
+                    executing -> TextButton(onClick = {}, enabled = false, modifier = Modifier.mcTag("mc-offload-applying")) { Text("Applying…") }
                     dialogError != null && !previewLoading ->
-                        TextButton(onClick = { startPreview(profile) }) { Text("Retry preview") }
+                        TextButton(onClick = { startPreview(profile) }, modifier = Modifier.mcTag("mc-offload-retry-preview")) { Text("Retry preview") }
                 }
             },
             dismissButton = {
                 if (result == null) {
-                    TextButton(onClick = { closeDialog() }, enabled = !executing) { Text("Cancel") }
+                    TextButton(onClick = { closeDialog() }, enabled = !executing, modifier = Modifier.mcTag("mc-offload-cancel")) { Text("Cancel") }
                 }
             },
         )

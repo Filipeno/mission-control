@@ -294,7 +294,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                             confirmFor = null
                             run(item, confirmed)
                         }, enabled = pendingId == null,
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-palette-auto-confirm"),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
@@ -303,7 +303,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                         OutlinedButton(onClick = {
                             confirmFor = null
                             notice = "Cancelled - pending approvals left untouched."
-                        }, modifier = Modifier.heightIn(min = 48.dp),
+                        }, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-palette-auto-cancel"),
                             shape = RoundedCornerShape(12.dp)) { Text("Cancel", maxLines = 1) }
                     }
                 }
@@ -333,7 +333,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                             })
                         }, enabled = pendingId == null &&
                             (item.actionType != "queue_message" || argsText.isNotBlank()),
-                            modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-palette-args-run"), shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
                             if (pendingId == item.id) CircularProgressIndicator(
@@ -341,7 +341,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                             Text(if (pendingId == item.id) "Running…" else "Run", maxLines = 1)
                         }
                         OutlinedButton(onClick = { argsFor = null },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-palette-args-back"),
                             shape = RoundedCornerShape(12.dp)) { Text("Back", maxLines = 1) }
                     }
                 }
@@ -352,7 +352,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Run /${item.targetId} in…", color = Mc.Text, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { pickChatFor = null }) { Text("Back") }
+                    TextButton(onClick = { pickChatFor = null }, modifier = Modifier.mcTag("mc-palette-pick-back")) { Text("Back") }
                 }
                 val list = chats
                 when {

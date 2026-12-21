@@ -299,9 +299,9 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 LegendDot(kindColor("concept"), "doc / note")
             }
             Row(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
-                TextButton(onClick = { zoom = (zoom * 1.25).coerceAtMost(3.0) }) { Text("+", fontSize = 18.sp) }
-                TextButton(onClick = { zoom = (zoom / 1.25).coerceAtLeast(0.4) }) { Text("−", fontSize = 18.sp) }
-                TextButton(onClick = { spin = !spin }) { Text(if (spin) "Stop" else "Spin", maxLines = 1) }
+                TextButton(onClick = { zoom = (zoom * 1.25).coerceAtMost(3.0) }, modifier = Modifier.mcTag("mc-graphify-zoom-in")) { Text("+", fontSize = 18.sp) }
+                TextButton(onClick = { zoom = (zoom / 1.25).coerceAtLeast(0.4) }, modifier = Modifier.mcTag("mc-graphify-zoom-out")) { Text("−", fontSize = 18.sp) }
+                TextButton(onClick = { spin = !spin }, modifier = Modifier.mcTag("mc-graphify-spin")) { Text(if (spin) "Stop" else "Spin", maxLines = 1) }
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -315,7 +315,7 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { explore(nodeId = sel.id) }, enabled = busy.isEmpty(),
-                    modifier = Modifier.heightIn(min = 44.dp)) {
+                    modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-graphify-expand")) {
                     if (busy == "expand") {
                         CircularProgressIndicator(Modifier.size(15.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
                         Spacer(Modifier.width(7.dp))

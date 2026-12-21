@@ -296,11 +296,11 @@ private fun ClaudeAppCard(claude: JSONObject?, onOpenBitwarden: () -> Unit, onRe
                 }
             }
         }
-        Button(onClick = onRestart, modifier = Modifier.padding(top = 10.dp), shape = RoundedCornerShape(14.dp),
+        Button(onClick = onRestart, modifier = Modifier.padding(top = 10.dp).mcTag("mc-system-restart-claude"), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text)) {
             Text("Restart Claude app", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
-        Button(onClick = onOpenBitwarden, modifier = Modifier.padding(top = 10.dp), shape = RoundedCornerShape(14.dp),
+        Button(onClick = onOpenBitwarden, modifier = Modifier.padding(top = 10.dp).mcTag("mc-system-bitwarden"), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text)) {
             Text("Open Bitwarden on PC", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
@@ -323,7 +323,7 @@ private fun ClaudeAppCard(claude: JSONObject?, onOpenBitwarden: () -> Unit, onRe
                 }
                 if (!chat.optBoolean("queued")) {
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { onEnableRemoteControl(chat.optString("id")) }, shape = RoundedCornerShape(14.dp),
+                    Button(onClick = { onEnableRemoteControl(chat.optString("id")) }, modifier = Modifier.mcTag("mc-system-remote-control"), shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Accent)) {
                         Text("Turn on", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -375,7 +375,7 @@ private fun PcCard(d: JSONObject, shot: ImageBitmap?, shotAt: Double, waiting: B
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Label("Gaming PC") }
             Button(
-                onClick = onShot, enabled = !waiting,
+                onClick = onShot, enabled = !waiting, modifier = Modifier.mcTag("mc-system-screenshot"),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text,
                     disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
                 shape = RoundedCornerShape(14.dp),
@@ -528,7 +528,7 @@ private fun Timeline(arr: JSONArray?, more: Boolean, toggle: () -> Unit) {
             }
             HorizontalDivider(color = Mc.Border)
         }
-        TextButton(onClick = toggle) { Text(if (more) "Show only 24 h" else "Show more (7 days)", color = Mc.Accent) }
+        TextButton(onClick = toggle, modifier = Modifier.mcTag("mc-system-usage-toggle")) { Text(if (more) "Show only 24 h" else "Show more (7 days)", color = Mc.Accent) }
     }
 }
 
@@ -545,7 +545,7 @@ internal fun FullScreenShot(img: ImageBitmap, onClose: () -> Unit) {
         }) {
             Image(img, "PC screenshot", Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = off.x, translationY = off.y),
                 contentScale = ContentScale.Fit)
-            TextButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) { Text("Close", color = Mc.Text) }
+            TextButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).mcTag("mc-system-image-close")) { Text("Close", color = Mc.Text) }
         }
     }
 }
