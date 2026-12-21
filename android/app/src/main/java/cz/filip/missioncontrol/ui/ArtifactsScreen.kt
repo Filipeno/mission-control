@@ -327,7 +327,7 @@ private fun ArtifactPreview(meta0: ArtifactMeta, onBack: () -> Unit,
             }
             Spacer(Modifier.width(8.dp))
             Button(onClick = { shareOrOpen(open = false) }, enabled = busyAction == null,
-                modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-artifact-share"), shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
                 if (busyAction == "share") CircularProgressIndicator(
                     Modifier.size(16.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
@@ -337,13 +337,13 @@ private fun ArtifactPreview(meta0: ArtifactMeta, onBack: () -> Unit,
                 Text(if (busyAction == "share") "Preparing…" else "Share", fontSize = 14.sp, maxLines = 1)
             }
             OutlinedButton(onClick = { download() }, enabled = busyAction == null,
-                modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp)) {
+                modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-artifact-download"), shape = RoundedCornerShape(12.dp)) {
                 if (busyAction == "download") CircularProgressIndicator(
                     Modifier.size(16.dp), color = Mc.Accent, strokeWidth = 2.dp)
                 Text(if (busyAction == "download") "Saving…" else "Download", fontSize = 14.sp, maxLines = 1)
             }
             OutlinedButton(onClick = { shareOrOpen(open = true) }, enabled = busyAction == null,
-                modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp)) {
+                modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-artifact-open"), shape = RoundedCornerShape(12.dp)) {
                 Text(if (busyAction == "open") "Opening…" else "Open with…", fontSize = 14.sp, maxLines = 1)
             }
         }
@@ -372,7 +372,7 @@ private fun ArtifactPreview(meta0: ArtifactMeta, onBack: () -> Unit,
                 error != null -> Column(Modifier.fillMaxSize().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     McCard { Text(error ?: "", color = Mc.Bad, fontSize = 14.sp) }
-                    OutlinedButton(onClick = { scope.launch { fetch(version) } }) { Text("Retry") }
+                    OutlinedButton(onClick = { scope.launch { fetch(version) } }, modifier = Modifier.mcTag("mc-artifact-retry")) { Text("Retry") }
                 }
                 data != null -> key(meta.id, version) {
                     ArtifactBody(meta, data, networkOn)

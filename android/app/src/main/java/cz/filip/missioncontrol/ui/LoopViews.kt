@@ -315,7 +315,7 @@ private fun ResultCard(t: String, error: Boolean, full: Int) {
     Column(Modifier.fillMaxWidth().clip(shape).background(Mc.Bg)
         .border(1.dp, if (error) Mc.Bad.copy(alpha = 0.5f) else Mc.Border, shape).padding(12.dp)) {
         Text(if (long && !more) t.take(600) + "…" else t, color = if (error) Mc.Bad else Mc.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-        if (long) TextButton(onClick = { more = !more }) { Text(if (more) "show less" else "show more", color = Mc.Accent, fontSize = 13.sp) }
+        if (long) TextButton(onClick = { more = !more }, modifier = Modifier.mcTag("mc-loop-more")) { Text(if (more) "show less" else "show more", color = Mc.Accent, fontSize = 13.sp) }
         if (more && full > t.length) Text("cut at ${t.length} of $full chars", color = Mc.Muted, fontSize = 12.sp)
     }
 }
@@ -476,11 +476,11 @@ fun LoopChatScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Accent,
                     disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted)
-                Button(onClick = ::send, enabled = input.isNotBlank() && available && !answering, shape = RoundedCornerShape(14.dp),
+                Button(onClick = ::send, enabled = input.isNotBlank() && available && !answering, modifier = Modifier.mcTag("mc-loop-send"), shape = RoundedCornerShape(14.dp),
                     colors = colors, border = BorderStroke(1.dp, Mc.Border)) { Text("Send", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-                if (answering) Button(onClick = ::stop, shape = RoundedCornerShape(14.dp),
+                if (answering) Button(onClick = ::stop, modifier = Modifier.mcTag("mc-loop-stop"), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Warn), border = BorderStroke(1.dp, Mc.Border)) { Text("Stop", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-                Button(onClick = { messages.clear(); ChatStore.save(ctx, messages) }, enabled = !answering && messages.isNotEmpty(), shape = RoundedCornerShape(14.dp),
+                Button(onClick = { messages.clear(); ChatStore.save(ctx, messages) }, enabled = !answering && messages.isNotEmpty(), modifier = Modifier.mcTag("mc-loop-clear"), shape = RoundedCornerShape(14.dp),
                     colors = colors, border = BorderStroke(1.dp, Mc.Border)) { Text("Clear", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
             }
         }

@@ -261,11 +261,11 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                         TextButton(onClick = {
                             connectorPick = null
                             act(chat, if (turnOn) "connector_on" else "connector_off", c.name, "Asked ${chat.title.take(30)} to turn ${if (turnOn) "on" else "off"} ${c.name}")
-                        }, modifier = Modifier.fillMaxWidth()) { Text(chat.title, color = Mc.Accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()) }
+                        }, modifier = Modifier.fillMaxWidth().mcTag("mc-usage-connector-chat")) { Text(chat.title, color = Mc.Accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()) }
                     }
                 }
             },
-            confirmButton = {}, dismissButton = { TextButton(onClick = { connectorPick = null }) { Text("Cancel", color = Mc.Muted) } },
+            confirmButton = {}, dismissButton = { TextButton(onClick = { connectorPick = null }, modifier = Modifier.mcTag("mc-usage-connector-cancel")) { Text("Cancel", color = Mc.Muted) } },
         )
     }
 }
@@ -291,7 +291,7 @@ private fun SwitchesSection(sw: SwitchesView?, now: Double, busy: List<String>, 
                         Text(SwitchesLogic.lease(s, now), color = if (s.permanent) Mc.Muted else Mc.Warn, fontSize = 12.sp)
                     }
                     val working = "${c.id}|off|${s.name}" in busy
-                    TextButton(onClick = { onOff(c.id, s.name) }, enabled = !working && sw.pcOnline) {
+                    TextButton(onClick = { onOff(c.id, s.name) }, enabled = !working && sw.pcOnline, modifier = Modifier.mcTag("mc-usage-switch-off")) {
                         Text(if (working) "…" else "Off", color = if (sw.pcOnline) Mc.Accent else Mc.Muted, fontWeight = FontWeight.SemiBold)
                     }
                 }

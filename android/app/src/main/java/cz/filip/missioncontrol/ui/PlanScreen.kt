@@ -172,7 +172,7 @@ fun PlanScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         .padding(horizontal = 16.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Box(Modifier.weight(1f)) { Header("Plan") }
-            TextButton(onClick = { reload++ }, modifier = Modifier.heightIn(min = 44.dp)) {
+            TextButton(onClick = { reload++ }, modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-plan-refresh")) {
                 Text("Refresh", color = Mc.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
             IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-plan-settings").padding(bottom = 2.dp)) {
@@ -182,7 +182,7 @@ fun PlanScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         error?.let { msg ->
             McCard {
                 Text(msg, color = Mc.Warn, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = { error = null; reload++ }) { Text("Retry", color = Mc.Accent) }
+                TextButton(onClick = { error = null; reload++ }, modifier = Modifier.mcTag("mc-plan-retry")) { Text("Retry", color = Mc.Accent) }
             }
         }
         val s = snap
@@ -211,7 +211,7 @@ fun PlanScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 Button(onClick = { create() }, enabled = draft.isNotBlank() && !creating,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
-                    modifier = Modifier.heightIn(min = 52.dp)) {
+                    modifier = Modifier.heightIn(min = 52.dp).mcTag("mc-plan-create")) {
                     if (creating) CircularProgressIndicator(color = Mc.OnAccent, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Text("Add", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -262,7 +262,7 @@ fun PlanScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                         modifier = Modifier.padding(top = 4.dp), maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (busy == null && !item.id.startsWith("temp-")) Row {
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { delete(item) }, modifier = Modifier.heightIn(min = 44.dp)) {
+                        TextButton(onClick = { delete(item) }, modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-plan-delete")) {
                             Text("Delete", color = Mc.Muted, fontSize = 13.sp)
                         }
                     }

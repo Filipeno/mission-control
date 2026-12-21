@@ -252,9 +252,10 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
                         val t = renameText.trim(); renameFor = null
                         applyOrg(chat, title = t, verb = "Renaming…", doneText = "Renamed to $t")
                     },
+                    modifier = Modifier.mcTag("mc-chats-rename-confirm"),
                 ) { Text("Rename") }
             },
-            dismissButton = { TextButton(onClick = { renameFor = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renameFor = null }, modifier = Modifier.mcTag("mc-chats-rename-cancel")) { Text("Cancel") } },
         )
     }
 }

@@ -297,7 +297,7 @@ fun AgentsScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     Text(if (on) "Stop agents" else "Allow agents")
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmKill = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmKill = null }, modifier = Modifier.mcTag("mc-agents-kill-cancel")) { Text("Cancel") } },
         )
     }
 }

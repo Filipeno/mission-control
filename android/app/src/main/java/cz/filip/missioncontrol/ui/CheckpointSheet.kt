@@ -297,7 +297,7 @@ fun CheckpointSheet(
                     Text(loadError!!, color = Mc.Bad, fontSize = 14.sp)
                     OutlinedButton(
                         onClick = { retrying = true; load() }, enabled = !retrying,
-                        modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-checkpoint-retry"), shape = RoundedCornerShape(14.dp),
                     ) {
                         if (retrying) {
                             CircularProgressIndicator(Modifier.size(15.dp), color = Mc.Accent, strokeWidth = 2.dp)
@@ -435,12 +435,12 @@ fun CheckpointSheet(
                                 OutlinedButton(
                                     onClick = { selected = null; preview = null; previewError = null },
                                     enabled = !restoring,
-                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp).mcTag("mc-checkpoint-back"),
                                     shape = RoundedCornerShape(14.dp),
                                 ) { Text(t.deny, color = Mc.Bad, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                                 Button(
                                     onClick = { restore() }, enabled = !restoring,
-                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp).mcTag("mc-checkpoint-restore"),
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                                 ) {
