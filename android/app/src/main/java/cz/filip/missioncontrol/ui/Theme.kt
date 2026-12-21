@@ -44,11 +44,11 @@ val LightPalette = McPalette(
     dark = false,
     bg = Color(0xFFEEF1F4), card = Color(0xFFFFFFFF), field2 = Color(0xFFE3E8EE), chip = Color(0xFFE3E8EE),
     border = Color(0xFFD3DAE2), border2 = Color(0xFFB9C6D4),
-    text = Color(0xFF111827), muted = Color(0xFF5B6B7D),
-    accent = Color(0xFF2563EB), onAccent = Color(0xFFFFFFFF),
-    good = Color(0xFF2E7D4F), warn = Color(0xFFB7791F), bad = Color(0xFFB3402E), onBad = Color(0xFFFFFFFF),
+    text = Color(0xFF111827), muted = Color(0xFF546475),
+    accent = Color(0xFF1D4ED8), onAccent = Color(0xFFFFFFFF),
+    good = Color(0xFF276B43), warn = Color(0xFF8A5A00), bad = Color(0xFFB3402E), onBad = Color(0xFFFFFFFF),
     goodBg = Color(0xFFE3E8EE), badBg = Color(0xFFE3E8EE), warnBg = Color(0xFFFDF0CC), warnBorder = Color(0xFFE0B64A),
-    idle = Color(0xFF5B6B7D), accentBg = Color(0xFFDBEAFE),
+    idle = Color(0xFF546475), accentBg = Color(0xFFDBEAFE),
 )
 
 val DarkPalette = McPalette(
