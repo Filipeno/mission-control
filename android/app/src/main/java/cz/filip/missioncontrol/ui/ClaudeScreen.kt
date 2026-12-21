@@ -387,7 +387,7 @@ private fun HelperQuestionCard(q: JSONObject, pendingVerb: String?, onSend: (Str
             FieldLabel("Your answer")
             OutlinedTextField(value = text, onValueChange = { if (it.length <= 1000) text = it }, enabled = pendingVerb == null,
                 minLines = 2, placeholder = { Text("e.g. yes, go ahead") }, supportingText = { Text("Max 1000 characters") },
-                modifier = Modifier.fillMaxWidth())
+                modifier = Modifier.fillMaxWidth().mcTag("mc-claude-answer"))
             // Pending verb + spinner in the button; the typed answer clears only on success,
             // so a failed send never loses it (D09).
             Button(onClick = { onSend(text.trim()) { ok -> if (ok) text = "" } },
@@ -640,14 +640,14 @@ private fun IdeaDock(audioMode: Boolean) {
     Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Idea for Claude's inbox…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            maxLines = 4, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+            maxLines = 4, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).mcTag("mc-claude-inbox-input"))
         val recording = recorder != null
-        IconButton(onClick = { mic() }, modifier = Modifier.size(50.dp).clip(RoundedCornerShape(14.dp))
+        IconButton(onClick = { mic() }, modifier = Modifier.mcTag("mc-claude-inbox-mic").size(50.dp).clip(RoundedCornerShape(14.dp))
             .background(if (recording) Mc.Bad else Mc.ButtonDark)) {
             Icon(MicIcon, contentDescription = if (recording) "Stop and send" else "Speak", tint = Mc.Text)
         }
         IconButton(onClick = { send() }, enabled = !sending && text.isNotBlank() && recorder == null,
-            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(14.dp)).background(Mc.Accent)) {
+            modifier = Modifier.mcTag("mc-claude-inbox-send").size(50.dp).clip(RoundedCornerShape(14.dp)).background(Mc.Accent)) {
             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Mc.OnAccent)
         }
     }

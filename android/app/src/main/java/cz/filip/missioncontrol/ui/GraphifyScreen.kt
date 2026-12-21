@@ -183,9 +183,9 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             OutlinedTextField(value = query, onValueChange = { query = it },
                 placeholder = { Text("Search files, symbols…", maxLines = 1) },
                 singleLine = true, shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f))
+                modifier = Modifier.weight(1f).mcTag("mc-graphify-search"))
             Button(onClick = { explore() }, enabled = busy.isEmpty(),
-                modifier = Modifier.heightIn(min = 48.dp)) {
+                modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-graphify-explore")) {
                 if (busy == "explore") {
                     CircularProgressIndicator(Modifier.size(16.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(7.dp))

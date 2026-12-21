@@ -495,20 +495,20 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                                 color = if (folderProblem != null) Mc.Bad else Mc.Muted)
                         },
                         isError = folderProblem != null,
-                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().mcTag("mc-new-chat-folder"),
                     )
                     OutlinedTextField(
                         value = title,
                         onValueChange = { if (it.length <= MAX_TITLE) title = it },
                         label = { Text("Title (optional)", maxLines = 1) },
-                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().mcTag("mc-new-chat-title"),
                     )
                     OutlinedTextField(
                         value = firstMessage,
                         onValueChange = { if (it.length <= MAX_FIRST_MESSAGE) firstMessage = it },
                         label = { Text("First message (optional)", maxLines = 1) },
                         supportingText = { Text("Empty: the chat starts ready and waits for your first message.", color = Mc.Muted) },
-                        minLines = 4, maxLines = 10, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        minLines = 4, maxLines = 10, enabled = !busy, modifier = Modifier.fillMaxWidth().mcTag("mc-new-chat-first-message"),
                     )
                     // AUTO mode: armed at Start; can be turned off any time inside the chat.
                     Row(

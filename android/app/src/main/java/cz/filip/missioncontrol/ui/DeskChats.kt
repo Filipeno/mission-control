@@ -160,10 +160,10 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
         OutlinedTextField(
             value = query, onValueChange = { query = it }, singleLine = true,
             placeholder = { Text("Search title, folder, engine…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).mcTag("mc-chats-search"),
         )
         if (query.isNotEmpty()) {
-            TextButton(onClick = { query = "" }, modifier = Modifier.heightIn(min = 44.dp)) {
+            TextButton(onClick = { query = "" }, modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-chats-search-clear")) {
                 Text("Clear", maxLines = 1, softWrap = false)
             }
         }
@@ -239,7 +239,7 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
             text = {
                 Column {
                     OutlinedTextField(value = renameText, onValueChange = { renameText = it },
-                        label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().mcTag("mc-rename-chat-input"))
                     if (problem != null && renameText.isNotEmpty()) {
                         Text(problem, color = Mc.Bad, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                     }
