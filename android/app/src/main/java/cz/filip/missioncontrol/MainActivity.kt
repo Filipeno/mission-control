@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Home
@@ -82,14 +84,14 @@ import cz.filip.missioncontrol.ui.RecordClassScreen
 import cz.filip.missioncontrol.ui.TodoCount
 import cz.filip.missioncontrol.widget.McWidget
 
-private data class Tab(val title: String, val icon: ImageVector)
+internal data class Tab(val title: String, val icon: ImageVector)
 
-private val tabs = listOf(
+internal val tabs = listOf(
     Tab(Tabs.titles[Tabs.OVERVIEW], Icons.Filled.Home),
     Tab(Tabs.titles[Tabs.NEEDS], Icons.Filled.Notifications),
-    Tab(Tabs.titles[Tabs.CHATS], Icons.Filled.Star),
+    Tab(Tabs.titles[Tabs.CHATS], Icons.Filled.Email),
     Tab(Tabs.titles[Tabs.BOARD], Icons.Filled.List),
-    Tab(Tabs.titles[Tabs.SYSTEMS], Icons.Filled.Settings),
+    Tab(Tabs.titles[Tabs.SYSTEMS], Icons.Filled.Build),
     Tab(Tabs.titles[Tabs.MORE], Icons.Filled.MoreVert),
 )
 
