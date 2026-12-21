@@ -221,8 +221,8 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             onDismissRequest = { sleepDialog = false },
             title = { Text("Put the PC to sleep?") },
             text = { Text("It sleeps right away, even if something is running.") },
-            confirmButton = { TextButton(onClick = { sleepDialog = false; act("/api/pc/sleep", ok = "Sleep sent", pending = "sleep") }) { Text("Sleep") } },
-            dismissButton = { TextButton(onClick = { sleepDialog = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(modifier = Modifier.mcTag("mc-home-sleep-confirm"), onClick = { sleepDialog = false; act("/api/pc/sleep", ok = "Sleep sent", pending = "sleep") }) { Text("Sleep") } },
+            dismissButton = { TextButton(onClick = { sleepDialog = false }, modifier = Modifier.mcTag("mc-home-sleep-cancel")) { Text("Cancel") } },
             containerColor = Mc.Card,
         )
     }
@@ -250,7 +250,7 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
                 onClick = onWake, enabled = !busy && !online,
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                     disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
-                shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-home-wake"),
             ) {
                 Icon(PowerIcon, contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
@@ -260,7 +260,7 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
                 onClick = onSleep, enabled = !busy && online && pc.optBoolean("helper"),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
-                shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 44.dp),
+                shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-home-sleep"),
             ) { Text("Sleep", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
         }
         if (online && !pc.optBoolean("helper")) {
@@ -339,8 +339,8 @@ private fun AutoSleepTile(a: JSONObject, modifier: Modifier, call: (String, JSON
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { open = false; call("/api/stay-awake", JSONObject().put("minutes", 60)) }) { Text("Stay awake 1 h") } },
-            dismissButton = { TextButton(onClick = { open = false }) { Text("Close") } },
+            confirmButton = { TextButton(modifier = Modifier.mcTag("mc-home-stay-awake"), onClick = { open = false; call("/api/stay-awake", JSONObject().put("minutes", 60)) }) { Text("Stay awake 1 h") } },
+            dismissButton = { TextButton(onClick = { open = false }, modifier = Modifier.mcTag("mc-home-autosleep-close")) { Text("Close") } },
         )
     }
 }

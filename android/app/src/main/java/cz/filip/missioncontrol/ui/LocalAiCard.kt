@@ -181,8 +181,8 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave
             onDismissRequest = { confirm = null }, containerColor = Mc.Card,
             title = { Text("Stop the local AI?") },
             text = { Text("The model server stops and its running jobs end. Switch to ${pcModeLabel(JSONObject().put("mode", mode).put("model", m))}?", color = Mc.Muted) },
-            confirmButton = { TextButton(onClick = { confirm = null; onSwitch(mode, m) }) { Text("Switch") } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { confirm = null; onSwitch(mode, m) }, modifier = Modifier.mcTag("mc-local-ai-switch-confirm")) { Text("Switch") } },
+            dismissButton = { TextButton(onClick = { confirm = null }, modifier = Modifier.mcTag("mc-local-ai-switch-cancel")) { Text("Cancel") } },
         )
     }
 }
@@ -236,7 +236,7 @@ private fun AutoModeSection(pc: JSONObject, onSave: (JSONObject) -> Unit) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
             BasicAddField(newApp, { if (it.length <= 80) newApp = it }, Modifier.weight(1f))
-            TextButton(enabled = newApp.isNotBlank(), onClick = {
+            TextButton(enabled = newApp.isNotBlank(), modifier = Modifier.mcTag("mc-local-ai-app-add"), onClick = {
                 val n = newApp.trim()
                 if (apps.none { it.equals(n, true) }) save(list = apps + n)
                 newApp = ""
@@ -442,7 +442,7 @@ fun LocalAiCard(active: Boolean, onOpenReport: (String) -> Unit, onOpenThinks: (
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (loopViews) {
-                Button(onClick = { onOpenThinks(agent?.optString("id")?.takeIf { it.isNotBlank() }) }, shape = RoundedCornerShape(14.dp),
+                Button(onClick = { onOpenThinks(agent?.optString("id")?.takeIf { it.isNotBlank() }) }, modifier = Modifier.mcTag("mc-local-ai-thinks"), shape = RoundedCornerShape(14.dp),
                     colors = btnColors, border = BorderStroke(1.dp, Mc.Border)) {
                     Text("How it thinks", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -457,10 +457,10 @@ fun LocalAiCard(active: Boolean, onOpenReport: (String) -> Unit, onOpenThinks: (
                             }
                         }
                     },
-                    enabled = wantMorning <= 0, shape = RoundedCornerShape(14.dp), colors = btnColors, border = BorderStroke(1.dp, Mc.Border),
+                    enabled = wantMorning <= 0, modifier = Modifier.mcTag("mc-local-ai-morning"), shape = RoundedCornerShape(14.dp), colors = btnColors, border = BorderStroke(1.dp, Mc.Border),
                 ) { Text(if (wantMorning > 0) "Fetching…" else "Morning summary", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
             }
-            Button(onClick = onOpenChat, enabled = chatOk, shape = RoundedCornerShape(14.dp), colors = btnColors, border = BorderStroke(1.dp, Mc.Border)) {
+            Button(onClick = onOpenChat, enabled = chatOk, modifier = Modifier.mcTag("mc-local-ai-chat"), shape = RoundedCornerShape(14.dp), colors = btnColors, border = BorderStroke(1.dp, Mc.Border)) {
                 Text("Chat", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -487,7 +487,7 @@ fun LocalAiCard(active: Boolean, onOpenReport: (String) -> Unit, onOpenThinks: (
                         catch (e: ApiError) { wantReport = 0.0; Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
                     }
                 },
-                enabled = !waiting, modifier = Modifier.padding(top = 12.dp), shape = RoundedCornerShape(14.dp),
+                enabled = !waiting, modifier = Modifier.padding(top = 12.dp).mcTag("mc-local-ai-report"), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Accent, disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
                 border = BorderStroke(1.dp, Mc.Border),
             ) { Text(if (waiting) "Fetching report…" else "Open trials report", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }

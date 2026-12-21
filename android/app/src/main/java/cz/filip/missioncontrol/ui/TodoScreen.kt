@@ -316,7 +316,7 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
             }
             if (hasChecklist) Button(onClick = { checklist = true }, shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Open the checklist", fontSize = 16.sp) }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).mcTag("mc-todo-checklist")) { Text("Open the checklist", fontSize = 16.sp) }
             if (photos.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 photos.forEach { f -> Box(Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).clickable { viewPhoto = f }) { TodoPhoto(id, f, fill = true) } }
             }
@@ -335,7 +335,7 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
             }, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Warn),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Warn),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 54.dp)) { Text("Can't do it", fontSize = 16.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+                modifier = Modifier.weight(1f).heightIn(min = 54.dp).mcTag("mc-todo-cant")) { Text("Can't do it", fontSize = 16.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             Button(enabled = !closing, onClick = {
                 closing = true
                 send("/api/todos/$id/result", JSONObject().put("status", "done").put("note", note ?: ""))
@@ -343,16 +343,16 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
             }, shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 54.dp)) { Text("Done", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+                modifier = Modifier.weight(1f).heightIn(min = 54.dp).mcTag("mc-todo-done")) { Text("Done", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
         }
     }
 
     if (photoDialog) AlertDialog(modifier = Modifier.mcTag("mc-dialog-add-photo"), onDismissRequest = { photoDialog = false }, containerColor = Mc.Card, title = { Text("Add a photo") },
-        confirmButton = { TextButton(onClick = { camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", camFile)) }) { Text("Camera") } },
-        dismissButton = { TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Gallery") } })
+        confirmButton = { TextButton(modifier = Modifier.mcTag("mc-todo-photo-camera"), onClick = { camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", camFile)) }) { Text("Camera") } },
+        dismissButton = { TextButton(modifier = Modifier.mcTag("mc-todo-photo-gallery"), onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Gallery") } })
     viewPhoto?.let { f ->
         AlertDialog(modifier = Modifier.mcTag("mc-dialog-view-photo"), onDismissRequest = { viewPhoto = null }, containerColor = Mc.Card,
-            confirmButton = { TextButton(onClick = { viewPhoto = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { viewPhoto = null }, modifier = Modifier.mcTag("mc-todo-photo-close")) { Text("Close") } },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) { TodoPhoto(id, f, fill = false) } })
     }
 }

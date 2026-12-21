@@ -258,12 +258,12 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 if (section == ClaudeSection.Chats) {
                     // Two different starts, labelled as such: a chat on the PC (any engine) vs a Claude Code session.
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = { newChatSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp),
+                        Button(onClick = { newChatSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-chat"), shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Mc.Text, contentColor = Mc.Bg)) {
                             Icon(Icons.Filled.Add, contentDescription = null, tint = Mc.Bg)
                             Text("New chat", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
-                        OutlinedButton(onClick = { newSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) {
+                        OutlinedButton(onClick = { newSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-session"), shape = RoundedCornerShape(8.dp)) {
                             Text("New session", fontSize = 13.5.sp, maxLines = 1)
                         }
                     }
@@ -323,8 +323,8 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 onDismissRequest = { replyId = null }, containerColor = Mc.Card,
                 title = { Text("Reply: ${a.optString("title")}") },
                 text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth().mcTag("mc-claude-reply")) },
-                confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { replyId = null; answer(a, "reply", text = text.trim()) }) { Text("Send") } },
-                dismissButton = { TextButton(onClick = { replyId = null }) { Text("Cancel") } },
+                confirmButton = { TextButton(enabled = text.isNotBlank(), modifier = Modifier.mcTag("mc-claude-reply-send"), onClick = { replyId = null; answer(a, "reply", text = text.trim()) }) { Text("Send") } },
+                dismissButton = { TextButton(onClick = { replyId = null }, modifier = Modifier.mcTag("mc-claude-reply-cancel")) { Text("Cancel") } },
             )
         }
     }
@@ -392,7 +392,7 @@ private fun HelperQuestionCard(q: JSONObject, pendingVerb: String?, onSend: (Str
             // so a failed send never loses it (D09).
             Button(onClick = { onSend(text.trim()) { ok -> if (ok) text = "" } },
                 enabled = text.isNotBlank() && pendingVerb == null, shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 50.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 50.dp).mcTag("mc-claude-answer-send"),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                     disabledContainerColor = if (pendingVerb != null) Mc.Accent else Mc.ButtonDark,
                     disabledContentColor = if (pendingVerb != null) Mc.OnAccent else Mc.Muted)) {
