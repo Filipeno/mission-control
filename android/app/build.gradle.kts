@@ -23,8 +23,8 @@ android {
         applicationId = "cz.filip.missioncontrol"
         minSdk = 26
         targetSdk = 36
-        versionCode = 90
-        versionName = "0.27.50"
+        versionCode = 91
+        versionName = "0.27.51"
         // -PpublicBuild (tools/release.ps1): no addresses inside the APK, because it is published on GitHub.
         val publicBuild = project.hasProperty("publicBuild")
         buildConfigField("String", "PI_URL", "\"${if (publicBuild) "" else mcLocal.getProperty("mc.piUrl", "")}\"")
@@ -56,3 +56,4 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
 }
+
