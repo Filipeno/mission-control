@@ -307,3 +307,7 @@ serves the home shape.
   tap against fixture /api/artifacts: opening the list fetches
   once, tapping mc-artifacts-refresh refetches (fixture logs
   two GETs) and the same rows stay; back returns to composer.
+- `42-session-back-fixture.yaml` — Session header back
+  tap against fixture session: idle composer shows mc-session-mic
+  and no mc-session-stop (working-only); tapping mc-session-back
+  returns to the chats list.

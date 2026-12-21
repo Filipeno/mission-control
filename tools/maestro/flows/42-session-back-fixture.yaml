@@ -1,0 +1,37 @@
+# Session header back tap against fixture session: opening the
+# pinned chat shows the header back button (mc-session-back,
+# never tapped before - flows used system back), the idle mic
+# (mc-session-mic, empty composer + nothing running) and no
+# stop chip (mc-session-stop renders only while working);
+# tapping header back returns to the chats list. Fake-pi only.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible: "Fixture user message"
+    timeout: 20000
+- assertVisible:
+    id: "mc-session-back"
+- assertVisible:
+    id: "mc-session-mic"
+- assertNotVisible:
+    id: "mc-session-stop"
+- assertVisible:
+    id: "mc-composer"
+- tapOn:
+    id: "mc-session-back"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- assertVisible: "Fixture recent chat"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
