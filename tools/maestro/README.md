@@ -347,3 +347,8 @@ serves the home shape.
   (mc-new-session-choice-effort-medium), re-pick Low
   (mc-new-session-choice-effort-low), Cancel.
   Start never tapped.
+- `50-new-session-permission-repick-fixture.yaml` — New-session
+  Permission mode re-pick against fixture: tap Auto
+  (mc-new-session-choice-permission-mode-auto), re-pick Default
+  (mc-new-session-choice-permission-mode-default), Cancel.
+  Bypass/Start never tapped.
