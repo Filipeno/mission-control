@@ -1,0 +1,23 @@
+# Needs Allow-once against fixture approval: tap
+# "Allow once" (tier 0, POST
+# /api/needs/approvals/fixture-a1/answer decision=allow,
+# always=false; fake-pi default {}). Card flips to its
+# decided state. Fake-pi only, nothing reaches a real
+# backend. Deny/Always never tapped.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-needs"
+- extendedWaitUntil:
+    visible: "Fixture approval chat.*"
+    timeout: 20000
+- tapOn: "Allow once"
+- extendedWaitUntil:
+    visible: ".*Allowing.*|.*Allowed.*"
+    timeout: 10000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

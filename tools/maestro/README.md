@@ -238,3 +238,10 @@ serves the home shape.
   fake-pi default `{}`); card flips to decided state.
   Fake-pi only, no real backend. Skip never tapped.
   Proven 2026-12-21, flows 00+30 rc 0.
+- `31-needs-allow-once-fixture.yaml` — Needs Allow-once
+  against fixture approval: tap Allow once (tier 0 POST
+  `/api/needs/approvals/fixture-a1/answer`
+  decision=allow, fake-pi default `{}`); card shows
+  decided Allowed state. Fake-pi only, no real backend.
+  Deny/Always never tapped.
+  Proven 2026-12-21, flows 00+31 rc 0.
