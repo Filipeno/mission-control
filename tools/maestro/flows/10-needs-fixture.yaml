@@ -1,0 +1,42 @@
+# Needs tab against fixture /api/needs rows: one approval card
+# (Approvals group, chat title, Add-a-reason expands mc-needs-reason)
+# and one question card (Questions group, option labels, Other field).
+# Rendering only: Allow/Deny/Send are never tapped. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-needs"
+- extendedWaitUntil:
+    visible: "Fixture approval chat.*"
+    timeout: 20000
+- assertVisible: "Approvals.*"
+- assertVisible:
+    id: "mc-needs-add-reason"
+- tapOn:
+    id: "mc-needs-add-reason"
+- extendedWaitUntil:
+    visible:
+      id: "mc-needs-reason"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      text: "Fixture question chat.*"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Questions.*"
+- scrollUntilVisible:
+    element:
+      text: "Fixture option A"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Fixture option B"
+- scrollUntilVisible:
+    element:
+      id: "mc-needs-other"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

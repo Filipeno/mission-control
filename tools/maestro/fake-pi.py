@@ -8,6 +8,7 @@ Android app to log in and render its shells against synthetic data:
   GET/POST /api/settings -> {"settings": {...}} (stateful merge)
   GET  /api/home     -> pc/autosleep/claude/room/lights/pi sections
   GET  /api/desk/chats -> {chats:[pinned, recent, archived]} synthetic rows
+  GET  /api/needs    -> {items:[approval, question]} synthetic rows (health caps needs)
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -43,6 +44,23 @@ CHATS = [
      "pinned": False, "archived": True},
 ]
 
+NEEDS = [
+    {"id": "approval:fixture-a1", "approval_id": "fixture-a1", "kind": "approval",
+     "version": 1, "tool": "Bash", "folder": "D:\\fixture", "chat_id": "fixture-chat-1",
+     "chat_title": "Fixture approval chat", "created_at": "2026-12-21T09:00:00Z",
+     "informational": False, "source": "mc-desk", "input": "echo fixture-approval",
+     "tiers": {"allow": "0", "deny": "0", "deny_text": "0", "always": "0"}},
+    {"id": "approval:fixture-q1", "approval_id": "fixture-q1", "kind": "question",
+     "version": 1, "tool": "AskUserQuestion", "folder": "D:\\fixture", "chat_id": "fixture-chat-2",
+     "chat_title": "Fixture question chat", "created_at": "2026-12-21T09:05:00Z",
+     "informational": False, "source": "mc-desk",
+     "questions": [{"question": "Fixture question?", "header": "Fixture",
+                    "options": [{"label": "Fixture option A", "description": "first"},
+                                {"label": "Fixture option B", "description": "second"}],
+                    "multiSelect": False}],
+     "tiers": {"answer": "0", "other": "0", "skip": "0"}},
+]
+
 
 class Handler(BaseHTTPRequestHandler):
     def _send(self, obj, code=200):
@@ -66,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"error": "password required"}, 400)
             return self._send({"token": "fixture-token"})
         if self.path == "/api/health":
-            return self._send({"ok": True, "fixture": True})
+            return self._send({"ok": True, "fixture": True, "caps": ["needs"]})
         if self.path == "/api/settings":
             if method == "POST":
                 try:
@@ -79,6 +97,11 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         SETTINGS[k] = v
             return self._send({"settings": SETTINGS})
+        if self.path == "/api/needs" and method == "GET":
+            return self._send({"items": NEEDS, "total": len(NEEDS),
+                               "counts": {"approval": 1, "question": 1},
+                               "badge_total": len(NEEDS), "needs_seq": 1,
+                               "mc_online": True, "cached": False, "truncated": False})
         if self.path == "/api/desk/chats" and method == "GET":
             return self._send({"chats": CHATS})
         if self.path == "/api/home":

@@ -35,7 +35,8 @@ serves the home shape.
    `04-clickable-tags.yaml`, `05-settings-tags.yaml`,
    `06-chats-archived.yaml`, `07-more-segments.yaml`,
    `08-board-segments.yaml`,
-   `09-systems-segments.yaml` (state carries over).
+   `09-systems-segments.yaml`,
+   `10-needs-fixture.yaml` (state carries over).
 
 ## Flows
 
@@ -79,3 +80,11 @@ serves the home shape.
   (`mc-quota-refresh`) all reachable by `mc-segment-<label>` id and
   render against the fixture without crashing. Proven 2026-12-21,
   flows 00-09 rc 0.
+- `10-needs-fixture.yaml` — Needs tab against fixture `/api/needs`
+  synthetic approval + question rows (health caps `needs`): Approvals
+  group card, `mc-needs-add-reason` expands `mc-needs-reason`,
+  Questions group with option labels and `mc-needs-other`. Rendering
+  only, Allow/Deny/Send never tapped. Card titles carry a relative-age
+  suffix, so title selectors are regexes. Proven 2026-12-21,
+  flows 00-10 rc 0 (cold boot `-no-snapshot`; snapshot load hung
+  emulator-5554 offline for 60 boot checks that day).
