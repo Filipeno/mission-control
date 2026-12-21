@@ -342,3 +342,8 @@ serves the home shape.
   (mc-new-session-choice-model-sonnet), re-pick Opus
   (mc-new-session-choice-model-opus), Cancel.
   Start never tapped.
+- `49-new-session-effort-repick-fixture.yaml` — New-session
+  Effort re-pick against fixture: tap Medium
+  (mc-new-session-choice-effort-medium), re-pick Low
+  (mc-new-session-choice-effort-low), Cancel.
+  Start never tapped.
