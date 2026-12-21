@@ -164,12 +164,12 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
         title = { Text("Send the comments as changes instead?") },
         text = { Text("You have ${ids.size} open comment${if (ids.size > 1) "s" else ""} on this plan. Approving takes the plan as it is and the comments are not sent.") },
         // D01 grammar: safe action left (dismiss), Approve right (confirm).
-        confirmButton = { TextButton(onClick = { askApprove = false; send("allow", "", "Approve plan: $title".take(60), emptyList()) }) { Text("Approve anyway") } },
+        confirmButton = { TextButton(modifier = Modifier.mcTag("mc-doc-approve-anyway"), onClick = { askApprove = false; send("allow", "", "Approve plan: $title".take(60), emptyList()) }) { Text("Approve anyway") } },
         dismissButton = {
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow {
-                TextButton(onClick = { askApprove = false }) { Text("Cancel") }
-                TextButton(onClick = { askApprove = false; rejectWith("") }) { Text("Send as changes") }
+                TextButton(modifier = Modifier.mcTag("mc-doc-approve-cancel"), onClick = { askApprove = false }) { Text("Cancel") }
+                TextButton(modifier = Modifier.mcTag("mc-doc-send-as-changes"), onClick = { askApprove = false; rejectWith("") }) { Text("Send as changes") }
             }
         })
     reject?.let { note ->
@@ -181,8 +181,8 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
                     OutlinedTextField(value = note, onValueChange = { reject = it }, minLines = 3, modifier = Modifier.fillMaxWidth().mcTag("mc-doc-reject-note"))
                 }
             },
-            confirmButton = { TextButton(enabled = note.isNotBlank() || ids.isNotEmpty(), onClick = { reject = null; rejectWith(note) }) { Text("Reject") } },
-            dismissButton = { TextButton(onClick = { reject = null }) { Text("Cancel") } })
+            confirmButton = { TextButton(modifier = Modifier.mcTag("mc-doc-reject-send"), enabled = note.isNotBlank() || ids.isNotEmpty(), onClick = { reject = null; rejectWith(note) }) { Text("Reject") } },
+            dismissButton = { TextButton(modifier = Modifier.mcTag("mc-doc-reject-cancel"), onClick = { reject = null }) { Text("Cancel") } })
     }
 }
 
@@ -204,7 +204,7 @@ internal fun StartSessionDialog(slug: String, doc: JSONObject, onClose: (started
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && n > 0 && folder.isNotBlank(), onClick = {
+            TextButton(modifier = Modifier.mcTag("mc-doc-start-session"), enabled = !busy && n > 0 && folder.isNotBlank(), onClick = {
                 busy = true
                 signedPostEx(ctx, "Start a session: ${doc.optString("title")}".take(60), "docstart|$slug", "/api/docs/$slug/start-session",
                     JSONObject().put("folder", folder.trim()), true, onSigned = {}, tier = "0") { err ->
@@ -214,7 +214,7 @@ internal fun StartSessionDialog(slug: String, doc: JSONObject, onClose: (started
                 }
             }) { Text(if (busy) "Waiting…" else "Start") }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = { onClose(false) }) { Text("Cancel") } })
+        dismissButton = { TextButton(modifier = Modifier.mcTag("mc-doc-start-session-cancel"), enabled = !busy, onClick = { onClose(false) }) { Text("Cancel") } })
 }
 
 /** A school output's PDF, drawn with Android's own PdfRenderer (no library), plus "open in another app". */
@@ -235,7 +235,7 @@ internal fun PdfViewer(slug: String, title: String, onBack: () -> Unit) {
             Text(title, color = Mc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
             file?.let { f ->
-                TextButton(onClick = {
+                TextButton(modifier = Modifier.mcTag("mc-doc-pdf-open-in"), onClick = {
                     runCatching {
                         ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW)
                             .setDataAndType(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f), "application/pdf")

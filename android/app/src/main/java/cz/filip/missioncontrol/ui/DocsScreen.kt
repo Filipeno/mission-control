@@ -374,21 +374,21 @@ private fun Checklist(slug: String, doc: JSONObject, post: (String, JSONObject, 
             post("/finish", JSONObject(), "Sent to Claude", null).invokeOnCompletion { finishing = false }
         }, shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).heightIn(min = 52.dp)) { Text("Finish and send to Claude", fontSize = 16.sp) }
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).heightIn(min = 52.dp).mcTag("mc-docs-finish-send")) { Text("Finish and send to Claude", fontSize = 16.sp) }
     }
 
     shotFor?.let {
         AlertDialog(modifier = Modifier.mcTag("mc-dialog-add-screenshot"), onDismissRequest = { shotFor = null }, containerColor = Mc.Card, title = { Text("Add a screenshot") },
             confirmButton = {
-                TextButton(onClick = { camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", camFile)) }) { Text("Camera") }
+                TextButton(modifier = Modifier.mcTag("mc-docs-shot-camera"), onClick = { camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", camFile)) }) { Text("Camera") }
             },
             dismissButton = {
-                TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Gallery") }
+                TextButton(modifier = Modifier.mcTag("mc-docs-shot-gallery"), onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Gallery") }
             })
     }
     viewShots?.let { files ->
         AlertDialog(modifier = Modifier.mcTag("mc-dialog-view-screenshots"), onDismissRequest = { viewShots = null }, containerColor = Mc.Card,
-            confirmButton = { TextButton(onClick = { viewShots = null }) { Text("Close") } },
+            confirmButton = { TextButton(modifier = Modifier.mcTag("mc-docs-shots-close"), onClick = { viewShots = null }) { Text("Close") } },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 files.forEach { f -> ShotImage(slug, f) } } })
     }
@@ -427,7 +427,7 @@ private fun ItemRow(id: Int, text: String, it: JSONObject, nComments: Int, setSt
             for ((s, label, fg, bg) in listOf(Quad("pass", "Pass", Mc.Good, Mc.GoodBg), Quad("fail", "Fail", Mc.Bad, Mc.BadBg),
                 Quad("skip", "Skip", Mc.Text, Mc.Chip))) {
                 val on = status == s
-                OutlinedButton(onClick = { setStatus(s); if (s == "fail" && !on) noteOpen = true }, modifier = Modifier.weight(1f).heightIn(min = 46.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                OutlinedButton(onClick = { setStatus(s); if (s == "fail" && !on) noteOpen = true }, modifier = Modifier.weight(1f).heightIn(min = 46.dp).mcTag(keyedTag("mc-docs-item-status", "$id-$s")), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (on) fg else Mc.Border),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = if (on) bg else Mc.ButtonDark, contentColor = if (on) fg else Mc.Text)) {
                     Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -468,15 +468,15 @@ private fun CommentsDialog(list: List<JSONObject>, onDismiss: () -> Unit, onAdd:
                 list.forEach { c ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(c.optString("text"), color = if (c.optBoolean("resolved")) Mc.Muted else Mc.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        if (!c.optBoolean("resolved")) TextButton(onClick = { onResolve(c.optString("id")) }) { Text("Done") }
+                        if (!c.optBoolean("resolved")) TextButton(modifier = Modifier.mcTag(keyedTag("mc-docs-comment-done", c.optString("id"))), onClick = { onResolve(c.optString("id")) }) { Text("Done") }
                     }
                 }
                 FieldLabel("Add a comment")
                 OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("e.g. this step is unclear") }, modifier = Modifier.fillMaxWidth().mcTag("mc-docs-comment"))
             }
         },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onAdd(text.trim()); text = "" }) { Text("Add") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } })
+        confirmButton = { TextButton(modifier = Modifier.mcTag("mc-docs-comment-add"), enabled = text.isNotBlank(), onClick = { onAdd(text.trim()); text = "" }) { Text("Add") } },
+        dismissButton = { TextButton(modifier = Modifier.mcTag("mc-docs-comments-close"), onClick = onDismiss) { Text("Close") } })
 }
 
 @OptIn(ExperimentalFoundationApi::class)

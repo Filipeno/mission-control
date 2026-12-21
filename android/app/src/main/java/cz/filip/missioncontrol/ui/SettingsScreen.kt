@@ -118,11 +118,11 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 if (st.optBoolean("quiet_on")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("From", color = Mc.Muted, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { pickTime("quiet_from", st.getString("quiet_from")) }) {
+                        TextButton(modifier = Modifier.mcTag("mc-settings-quiet-from"), onClick = { pickTime("quiet_from", st.getString("quiet_from")) }) {
                             Text(st.getString("quiet_from"), fontFamily = FontFamily.Monospace, color = Mc.Accent)
                         }
                         Text("to", color = Mc.Muted)
-                        TextButton(onClick = { pickTime("quiet_to", st.getString("quiet_to")) }) {
+                        TextButton(modifier = Modifier.mcTag("mc-settings-quiet-to"), onClick = { pickTime("quiet_to", st.getString("quiet_to")) }) {
                             Text(st.getString("quiet_to"), fontFamily = FontFamily.Monospace, color = Mc.Accent)
                         }
                     }
@@ -140,13 +140,13 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 if (st.optBoolean("digest_on")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Sent at", color = Mc.Muted, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { pickTime("digest_time", st.getString("digest_time")) }) {
+                        TextButton(modifier = Modifier.mcTag("mc-settings-digest-time"), onClick = { pickTime("digest_time", st.getString("digest_time")) }) {
                             Text(st.getString("digest_time"), fontFamily = FontFamily.Monospace, color = Mc.Accent)
                         }
                     }
                 }
                 Text("Tasks done, commits, releases, usage left and what waits for you. Also saved in Docs. Quiet hours make it silent.", color = Mc.Muted, fontSize = 13.sp)
-                TextButton(onClick = {
+                TextButton(modifier = Modifier.mcTag("mc-settings-digest-now"), onClick = {
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) { Api.post(ctx, "/api/digest/now") }
@@ -187,7 +187,7 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 modifier = Modifier.fillMaxWidth().mcTag("mc-settings-notes-token"),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = {
+                TextButton(modifier = Modifier.mcTag("mc-settings-notes-save"), onClick = {
                     val cleaned = notesUrl.trim().trimEnd('/')
                     notesUrl = cleaned
                     Store.setNotesBaseUrl(ctx, cleaned)
@@ -204,7 +204,7 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             Text("Outside home: ${Store.remoteUrl(ctx).ifBlank { "not set" }}", color = Mc.Muted, fontSize = 13.sp)
             val last = Store.lastPushAt(ctx)
             if (last > 0) Text("Last notification: ${clock(last / 1000.0)}", color = Mc.Muted, fontSize = 14.sp)
-            TextButton(enabled = !testing, onClick = {
+            TextButton(modifier = Modifier.mcTag("mc-settings-push-test"), enabled = !testing, onClick = {
                 testing = true
                 scope.launch {
                     try {
@@ -227,10 +227,10 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 modifier = Modifier.padding(top = 6.dp))
             Updater.latest?.takeIf { Updater.updateAvailable && it.notes.isNotBlank() }?.let { Text(it.notes, color = Mc.Text, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
             Row {
-                TextButton(enabled = !Updater.busy, onClick = { kotlin.concurrent.thread { Updater.check(ctx.applicationContext, force = true) } }) {
+                TextButton(modifier = Modifier.mcTag("mc-settings-update-check"), enabled = !Updater.busy, onClick = { kotlin.concurrent.thread { Updater.check(ctx.applicationContext, force = true) } }) {
                     Text("Check for updates", color = Mc.Accent)
                 }
-                if (Updater.updateAvailable) TextButton(enabled = !Updater.busy, onClick = {
+                if (Updater.updateAvailable) TextButton(modifier = Modifier.mcTag("mc-settings-update-install"), enabled = !Updater.busy, onClick = {
                     kotlin.concurrent.thread {
                         val err = Updater.downloadAndInstall(ctx.applicationContext)
                         if (err != null) android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(ctx, err, Toast.LENGTH_LONG).show() }
@@ -241,7 +241,7 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         McCard {
             Label("Account")
             Text("Pi: ${Store.baseUrl(ctx)}", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-            TextButton(onClick = {
+            TextButton(modifier = Modifier.mcTag("mc-settings-logout"), onClick = {
                 // Leave at once; the Pi is told in the background with the token we still hold.
                 val token = Store.token(ctx)
                 val app = ctx.applicationContext
