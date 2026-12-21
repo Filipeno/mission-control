@@ -1,0 +1,40 @@
+# New-chat sheet open/cancel against fixture: Chats header shows
+# New chat (mc-claude-new-chat) and New session
+# (mc-claude-new-session, never tapped here); tapping New chat
+# opens the sheet (mc-sheet-new-chat) with sticky Cancel/Start
+# footer; tapping Cancel (mc-new-chat-cancel) closes it back to
+# the chats list. Start never tapped. Fake-pi only.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- assertVisible:
+    id: "mc-claude-new-chat"
+- assertVisible:
+    id: "mc-claude-new-session"
+- tapOn:
+    id: "mc-claude-new-chat"
+- extendedWaitUntil:
+    visible:
+      id: "mc-sheet-new-chat"
+    timeout: 20000
+- assertVisible:
+    id: "mc-new-chat-cancel"
+- assertVisible:
+    id: "mc-new-chat-start"
+- tapOn:
+    id: "mc-new-chat-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-sheet-new-chat"
+    timeout: 10000
+- assertVisible: "Fixture pinned chat"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

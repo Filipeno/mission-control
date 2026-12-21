@@ -311,3 +311,8 @@ serves the home shape.
   tap against fixture session: idle composer shows mc-session-mic
   and no mc-session-stop (working-only); tapping mc-session-back
   returns to the chats list.
+- `43-new-chat-cancel-fixture.yaml` — New-chat sheet
+  open/cancel against fixture: mc-claude-new-chat opens
+  mc-sheet-new-chat (mc-claude-new-session asserted, never
+  tapped); mc-new-chat-cancel closes back to the chats list.
+  Start never tapped.
