@@ -32,7 +32,7 @@ serves the home shape.
    keeps it quiet.
 3. `maestro test tools/maestro/flows/00-login.yaml` then
    `01-tabs.yaml`, `02-palette-sheet.yaml`, `03-field-tags.yaml`,
-   `04-clickable-tags.yaml` (state carries over).
+   `04-clickable-tags.yaml`, `05-settings-tags.yaml` (state carries over).
 
 ## Flows
 
@@ -48,3 +48,9 @@ serves the home shape.
 - `04-clickable-tags.yaml` — D40 slices 14-20 ids (v0.27.53):
   Systems tab, scroll to `mc-system-shot`, back to Overview FAB.
   Proven 2026-12-21 on the v0.27.53 debug APK, flows 00-04 rc 0.
+- `05-settings-tags.yaml` — Overview gear `mc-home-settings` opens
+  the Settings segment; `mc-settings-muted` + scroll to
+  `mc-settings-update-check`, back via Overview tab. Needs the
+  fixture `/api/settings` shape (`{"settings": {...}}`, stateful
+  POST merge) — before it, the whole notifications block never
+  rendered in fixture runs. Proven 2026-12-21, flows 00-05 rc 0.

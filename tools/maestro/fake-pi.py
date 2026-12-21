@@ -5,7 +5,7 @@ Stdlib only, zero AI. Serves just enough of the mc-pi surface for the
 Android app to log in and render its shells against synthetic data:
   POST /api/login    -> {"token": "fixture-token"} (any non-empty password)
   GET  /api/health   -> {"ok": true, "fixture": true}
-  GET  /api/settings -> {}
+  GET/POST /api/settings -> {"settings": {...}} (stateful merge)
   GET  /api/home     -> pc/autosleep/claude/room/lights/pi sections
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
@@ -18,6 +18,14 @@ Usage: python fake-pi.py [port]   (default 8780)
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+SETTINGS = {
+    "muted": False, "quiet_on": False, "quiet_from": "22:00", "quiet_to": "07:00",
+    "kinds": {"claude": True, "sleep": True, "room": True, "system": True, "host": True},
+    "digest_on": False, "digest_time": "21:00",
+    "wake_on_approve": False, "ideas_audio": False,
+}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -44,7 +52,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/health":
             return self._send({"ok": True, "fixture": True})
         if self.path == "/api/settings":
-            return self._send({})
+            if method == "POST":
+                try:
+                    change = json.loads(raw or b"{}")
+                except ValueError:
+                    change = {}
+                for k, v in change.items():
+                    if k == "kinds" and isinstance(v, dict):
+                        SETTINGS["kinds"].update(v)
+                    else:
+                        SETTINGS[k] = v
+            return self._send({"settings": SETTINGS})
         if self.path == "/api/home":
             return self._send({
                 "pc": {"online": False, "helper": False},

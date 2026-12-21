@@ -1,0 +1,28 @@
+# Settings surface tags: Overview gear (mc-home-settings) opens
+# Settings tab (Shells showBack=false, so mc-settings-back is not
+# rendered on this route), top fields + update-check reachable by
+# D40 id alone, Overview tab returns. Run after 00-login.yaml.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-home-settings"
+- tapOn:
+    id: "mc-home-settings"
+- extendedWaitUntil:
+    visible:
+      id: "mc-settings-muted"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-settings-update-check"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "mc-settings-update-check"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
