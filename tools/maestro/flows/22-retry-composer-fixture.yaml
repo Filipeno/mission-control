@@ -1,0 +1,46 @@
+# Retry chip against fixture session rows: tapping Retry on the
+# user message loads it into the composer (never auto-sends), so
+# the "Message..." placeholder disappears; erasing the draft
+# brings the placeholder back. Fork/Send never tapped, and the
+# fixture log must show no send/fork POST. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible: "Fixture user message"
+    timeout: 20000
+- assertVisible: "Fixture assistant reply"
+- assertVisible:
+    id: "mc-session-retry-1"
+- assertVisible:
+    id: "mc-session-fork-1"
+- assertVisible: "Message.*"
+- tapOn:
+    id: "mc-session-retry-1"
+- extendedWaitUntil:
+    notVisible: "Message.*"
+    timeout: 10000
+- assertVisible:
+    id: "mc-composer"
+- tapOn:
+    id: "mc-composer"
+- eraseText: 25
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Message.*"
+    timeout: 10000
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

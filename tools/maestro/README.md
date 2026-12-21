@@ -166,3 +166,9 @@ serves the home shape.
   "No checkpoints yet." with no rows and no restore action,
   back returns to the session composer.
   Proven 2026-12-21, flows 00+21 rc 0.
+- `22-retry-composer-fixture.yaml` — Retry chip against fixture
+  session rows: tapping `mc-session-retry-1` loads the user
+  message into the composer (never auto-sends), proven by the
+  "Message..." placeholder disappearing and returning after the
+  draft is erased. Fork/Send never tapped.
+  Proven 2026-12-21, flows 00+22 rc 0.
