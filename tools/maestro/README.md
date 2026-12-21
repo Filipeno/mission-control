@@ -186,3 +186,11 @@ serves the home shape.
   also serves remove/move/send_now), second row unchanged.
   Remove/Send now never tapped; run last (fixture queue mutates).
   Proven 2026-12-21, flows 00+24 rc 0.
+- `25-queue-remove-fixture.yaml` — Queue Remove against fixture
+  queue rows: Remove first row
+  (`mc-session-queue-action-remove-queued-message`, index 0);
+  panel drops to Queued 1 with the second row remaining, removed
+  text gone, from the fixture-confirmed queue (stateful POST
+  `/queue/{qid}` action=remove). Edit/Send now never tapped;
+  run last (fixture queue mutates).
+  Proven 2026-12-21, flows 00+25 rc 0.

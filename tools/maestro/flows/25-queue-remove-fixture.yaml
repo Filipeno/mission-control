@@ -1,0 +1,36 @@
+# Queue Remove against fixture queue rows: Remove the first
+# row; the panel then shows one queued row (fixture-confirmed
+# queue from POST /queue/{qid} action=remove), the removed
+# text is gone and the second row remains. Edit/Send now
+# never tapped. Run after 00-login; run last in a sequence,
+# the fixture queue is stateful.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn: "Fixture recent chat"
+- extendedWaitUntil:
+    visible: "Queued.*2"
+    timeout: 20000
+- assertVisible: "Fixture queued first"
+- assertVisible: "Fixture queued second"
+- tapOn:
+    id: "mc-session-queue-action-remove-queued-message"
+    index: 0
+- extendedWaitUntil:
+    visible: "Queued.*1"
+    timeout: 10000
+- assertVisible: "Fixture queued second"
+- assertNotVisible: "Fixture queued first"
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
