@@ -1,0 +1,36 @@
+# Needs question Other-text against fixture question: scroll
+# to Other field, type fixture text, tap Send (tier 0 POST
+# /api/needs/questions/fixture-q1/answer other={...};
+# fake-pi default {}). Card flips to decided Answered state.
+# Fake-pi only, nothing reaches a real backend. Options/Skip
+# never tapped. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-needs"
+- extendedWaitUntil:
+    visible: "Fixture approval chat.*"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-needs-other"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-needs-other"
+- inputText: "Fixture other text"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Send"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*Sending answer.*|.*Answered.*"
+    timeout: 10000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

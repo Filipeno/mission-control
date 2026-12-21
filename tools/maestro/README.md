@@ -260,3 +260,12 @@ serves the home shape.
   Skipped state. Fake-pi only, no real backend.
   Send/options never tapped.
   Proven 2026-12-21, flows 00+33 rc 0.
+- `34-needs-question-other-fixture.yaml` — Needs
+  question Other-text against fixture question: type in
+  Other field, tap Send (tier 0 POST
+  `/api/needs/questions/fixture-q1/answer`
+  other={Fixture question?: Fixture other text},
+  fake-pi default `{}`); card shows decided Answered
+  state. Fake-pi only, no real backend.
+  Options/Skip never tapped.
+  Proven 2026-12-21, flows 00+34 rc 0.
