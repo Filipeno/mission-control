@@ -33,8 +33,8 @@ serves the home shape.
 3. `maestro test tools/maestro/flows/00-login.yaml` then
    `01-tabs.yaml`, `02-palette-sheet.yaml`, `03-field-tags.yaml`,
    `04-clickable-tags.yaml`, `05-settings-tags.yaml`,
-   `06-chats-archived.yaml`, `07-more-segments.yaml`
-   (state carries over).
+   `06-chats-archived.yaml`, `07-more-segments.yaml`,
+   `08-board-segments.yaml` (state carries over).
 
 ## Flows
 
@@ -67,3 +67,8 @@ serves the home shape.
   (`mc-settings-muted`) all reachable by `mc-segment-<label>` id and
   render against the fixture's empty `{}` shapes without crashing.
   Proven 2026-12-21, flows 00-07 rc 0.
+- `08-board-segments.yaml` — Board tab segment bar: Docs
+  (`mc-docs-settings`), To-do (`mc-todo-settings`) and Plan
+  (`mc-plan-refresh`) all reachable by `mc-segment-<label>` id and
+  render against the fixture without crashing. Proven 2026-12-21,
+  flows 00-08 rc 0.

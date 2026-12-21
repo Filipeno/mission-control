@@ -1,0 +1,42 @@
+# Board tab segment bar (Docs|To-do|Plan): every segment reachable by
+# mc-segment-<label> id and renders against the fixture without
+# crashing; header tags asserted (mc-docs-settings, mc-todo-settings,
+# mc-plan-refresh render unconditionally, before any load finishes).
+# Fixture home has no todos section, so TodoCount stays 0 and the
+# segment label is plain "To-do" -> mc-segment-to-do.
+# Run after 00-login.yaml.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-board"
+- extendedWaitUntil:
+    visible:
+      id: "mc-segment-docs"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-settings"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-to-do"
+- extendedWaitUntil:
+    visible:
+      id: "mc-todo-settings"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-plan"
+- extendedWaitUntil:
+    visible:
+      id: "mc-plan-refresh"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-docs"
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-settings"
+    timeout: 15000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
