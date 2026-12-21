@@ -1,0 +1,25 @@
+# Needs Always-for-this-folder against fixture approval
+# (Bash, folder D:\fixture, tiers.always=0 so canAlways):
+# tap "Always for this folder" (tier 0, POST
+# /api/needs/approvals/fixture-a1/answer decision=allow
+# always=true; fake-pi default {}). Card flips to its
+# decided state. Fake-pi only, nothing reaches a real
+# backend, no real rule created. Allow/Deny never tapped.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-needs"
+- extendedWaitUntil:
+    visible: "Fixture approval chat.*"
+    timeout: 20000
+- assertVisible: "Always for this folder"
+- tapOn: "Always for this folder"
+- extendedWaitUntil:
+    visible: ".*Always allowing.*|.*Allowed.*"
+    timeout: 10000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

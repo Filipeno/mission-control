@@ -245,3 +245,11 @@ serves the home shape.
   decided Allowed state. Fake-pi only, no real backend.
   Deny/Always never tapped.
   Proven 2026-12-21, flows 00+31 rc 0.
+- `32-needs-always-folder-fixture.yaml` — Needs
+  Always-for-this-folder against fixture approval
+  (Bash, folder set, tiers.always=0): tap Always
+  (tier 0 POST `/api/needs/approvals/fixture-a1/answer`
+  decision=allow always=true, fake-pi default `{}`);
+  card shows decided Allowed state. Fake-pi only,
+  no real backend or rule. Allow/Deny never tapped.
+  Proven 2026-12-21, flows 00+32 rc 0.
