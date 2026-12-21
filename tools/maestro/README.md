@@ -33,7 +33,8 @@ serves the home shape.
 3. `maestro test tools/maestro/flows/00-login.yaml` then
    `01-tabs.yaml`, `02-palette-sheet.yaml`, `03-field-tags.yaml`,
    `04-clickable-tags.yaml`, `05-settings-tags.yaml`,
-   `06-chats-archived.yaml` (state carries over).
+   `06-chats-archived.yaml`, `07-more-segments.yaml`
+   (state carries over).
 
 ## Flows
 
@@ -60,3 +61,9 @@ serves the home shape.
   `mc-chats-archived-toggle` expands it (scrolls to the row, it
   renders below the fold), toggle again collapses. Proven
   2026-12-21, flows 00-06 rc 0.
+- `07-more-segments.yaml` — More tab segment bar: Usage, Routines,
+  Extras, Graphify (`mc-graphify-search`), Agents
+  (`mc-agents-refresh`), Offload (`mc-offload-refresh`) and Settings
+  (`mc-settings-muted`) all reachable by `mc-segment-<label>` id and
+  render against the fixture's empty `{}` shapes without crashing.
+  Proven 2026-12-21, flows 00-07 rc 0.

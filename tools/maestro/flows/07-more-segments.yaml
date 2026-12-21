@@ -1,0 +1,50 @@
+# More tab segment bar (Usage|Routines|Extras|Settings|Graphify|
+# Agents|Offload): every segment reachable by mc-segment-<label> id
+# and renders against the fixture without crashing; Graphify search,
+# Agents refresh and Offload refresh tags asserted where the screen
+# renders them unconditionally. Run after 00-login.yaml.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-more"
+- extendedWaitUntil:
+    visible:
+      id: "mc-segment-usage"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-routines"
+- assertVisible:
+    id: "mc-segment-usage"
+- tapOn:
+    id: "mc-segment-extras"
+- assertVisible:
+    id: "mc-segment-usage"
+- tapOn:
+    id: "mc-segment-graphify"
+- extendedWaitUntil:
+    visible:
+      id: "mc-graphify-search"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-agents"
+- extendedWaitUntil:
+    visible:
+      id: "mc-agents-refresh"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-offload"
+- extendedWaitUntil:
+    visible:
+      id: "mc-offload-refresh"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-settings"
+- extendedWaitUntil:
+    visible:
+      id: "mc-settings-muted"
+    timeout: 15000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
