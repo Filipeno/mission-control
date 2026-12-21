@@ -102,6 +102,7 @@ fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
         // Deny left outlined / Allow right primary, Always alone below (D01); pending shows
         // spinner + verb in the tapped button, both sides disabled (D09).
         ApprovalFooter(
+            tagKey = n.approvalId,
             denyLabel = "Deny", allowLabel = "Allow once",
             pending = st.pending,
             decidedLabel = decided,
@@ -174,6 +175,7 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
         val ready = NeedsLogic.questionReady(n, picked, other)
         // Skip left outlined / Send right primary (D01), pending verb in the tapped button (D09).
         ApprovalFooter(
+            tagKey = n.approvalId,
             denyLabel = "Skip", allowLabel = "Send",
             pending = st.pending,
             decidedLabel = decided,

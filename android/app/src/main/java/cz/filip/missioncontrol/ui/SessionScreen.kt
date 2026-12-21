@@ -938,11 +938,11 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         placeholder = { Text("Message…", maxLines = 1) },
                         maxLines = 4, shape = RoundedCornerShape(12.dp),
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.sp),
-                        modifier = Modifier.weight(1f))
+                        modifier = Modifier.weight(1f).mcTag("mc-composer"))
                     // Stop merged into the composer row (D02): no separate row eating transcript
                     // height. Sends "/stop" through the message route; the daemon interrupts.
                     if (working && isDeskChat) Row(
-                        Modifier.padding(bottom = 3.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                        Modifier.mcTag("mc-session-stop").padding(bottom = 3.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                             .background(Mc.ButtonDark)
                             .clickable(enabled = !stopBusy && !stopRequested) {
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
@@ -979,7 +979,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "cs-CZ")) }
                             .onFailure { micBusy = false; Toast.makeText(ctx, "No speech recognition on this phone", Toast.LENGTH_LONG).show() }
-                    }, modifier = Modifier.padding(bottom = 3.dp).size(44.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)) {
+                    }, modifier = Modifier.mcTag("mc-session-mic").padding(bottom = 3.dp).size(44.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)) {
                         if (micBusy) CircularProgressIndicator(Modifier.size(18.dp), color = Mc.Accent, strokeWidth = 2.dp)
                         else Icon(MicIconS, contentDescription = "Speak", tint = Mc.Text)
                     }
@@ -988,7 +988,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         // a Queueing… label while the queue add is in flight.
                         val queueEnabled = !sendBusy && !queueAddBusy && text.isNotBlank()
                         Row(
-                            Modifier.padding(bottom = 3.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+                            Modifier.mcTag("mc-session-queue").padding(bottom = 3.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
                                 .background(if (queueEnabled || queueAddBusy) Mc.Accent else Mc.ButtonDark)
                                 .clickable(enabled = queueEnabled) { sendComposer() }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1009,7 +1009,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         }
                     } else {
                         IconButton(enabled = !sendBusy && text.isNotBlank(), onClick = { sendComposer() },
-                            modifier = Modifier.padding(bottom = 3.dp).size(44.dp).clip(RoundedCornerShape(10.dp))
+                            modifier = Modifier.mcTag("mc-session-send").padding(bottom = 3.dp).size(44.dp).clip(RoundedCornerShape(10.dp))
                                 .background(if (sendBusy || text.isNotBlank()) Mc.Text else Mc.ButtonDark)) {
                             if (sendBusy) CircularProgressIndicator(Modifier.size(18.dp), color = Mc.Bg, strokeWidth = 2.dp)
                             else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",

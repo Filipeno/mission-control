@@ -56,6 +56,7 @@ fun ApprovalFooter(
     onAlways: (() -> Unit)? = null,
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
+    tagKey: String? = null,
 ) {
     // While the deciding tap is still in flight the pending spinner wins; the receipt
     // replaces the buttons only once it has landed.
@@ -67,7 +68,7 @@ fun ApprovalFooter(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DarkBtn(
                 text = denyLabel,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).mcTag(approvalTag("deny", tagKey)),
                 outlined = true,
                 enabled = denyEnabled && pending == null,
                 pendingVerb = pending?.takeIf { it.side == PendingSide.Deny }?.verb,
@@ -75,7 +76,7 @@ fun ApprovalFooter(
             )
             PrimaryButton(
                 text = allowLabel,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).mcTag(approvalTag("allow", tagKey)),
                 enabled = allowEnabled && pending == null,
                 pendingVerb = pending?.takeIf { it.side == PendingSide.Allow }?.verb,
                 onClick = onAllow,
@@ -85,7 +86,7 @@ fun ApprovalFooter(
             Spacer(Modifier.height(12.dp))
             DarkBtn(
                 text = alwaysLabel,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().mcTag(approvalTag("always", tagKey)),
                 enabled = pending == null,
                 pendingVerb = pending?.takeIf { it.side == PendingSide.Always }?.verb,
                 onClick = onAlways,
@@ -95,10 +96,20 @@ fun ApprovalFooter(
             TextButton(
                 onClick = onSecondary,
                 enabled = pending == null,
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.heightIn(min = 48.dp).mcTag(approvalTag("secondary", tagKey)),
             ) {
                 Text(secondaryLabel, color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
+}
+
+/**
+ * Stable automation id for one approval action (D40). Keyed by the card's own id
+ * where the caller has one, so several cards on screen never share an id;
+ * unkeyed callers get the plain side id. Ids are sanitised to [a-z0-9-].
+ */
+internal fun approvalTag(side: String, key: String?): String {
+    val clean = key?.lowercase()?.replace(Regex("[^a-z0-9]+"), "-")?.trim('-').orEmpty()
+    return if (clean.isEmpty()) "mc-approval-$side" else "mc-approval-$side-$clean"
 }

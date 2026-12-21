@@ -251,18 +251,18 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                     modifier = Modifier.weight(1f))
                 if (loading) CircularProgressIndicator(
                     Modifier.size(20.dp), color = Mc.Accent, strokeWidth = 2.dp)
-                IconButton(onClick = onClose) {
+                IconButton(onClick = onClose, modifier = Modifier.mcTag("mc-palette-close")) {
                     Icon(Icons.Filled.Close, "Close search", tint = Mc.Muted)
                 }
             }
             OutlinedTextField(
                 value = query, onValueChange = { query = it; notice = null },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier.mcTag("mc-palette-input").fillMaxWidth().focusRequester(focus),
                 singleLine = true,
                 placeholder = { Text("Chats, commands, needs, plans, Graphify…", color = Mc.Muted) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Mc.Muted) },
                 trailingIcon = if (query.isNotEmpty()) {
-                    { IconButton(onClick = { query = "" }) {
+                    { IconButton(onClick = { query = "" }, modifier = Modifier.mcTag("mc-palette-clear")) {
                         Icon(Icons.Filled.Close, "Clear search", tint = Mc.Muted) } }
                 } else null,
                 shape = RoundedCornerShape(14.dp),
