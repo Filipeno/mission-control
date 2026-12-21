@@ -6,6 +6,7 @@ Android app to log in and render its shells against synthetic data:
   POST /api/login    -> {"token": "fixture-token"} (any non-empty password)
   GET  /api/health   -> {"ok": true, "fixture": true}
   GET/POST /api/settings -> {"settings": {...}} (stateful merge)
+  GET  /api/docs     -> {checklists/docs/plans/skola: []} empty states
   GET  /api/home     -> pc/autosleep/claude/room/lights/pi sections
   GET  /api/folders  -> {projects:[fixture-project, fixture-other],
                          skola:[fixture-school], fresh, has_key}
@@ -408,6 +409,10 @@ class Handler(BaseHTTPRequestHandler):
                 body = ARTIFACT_BODIES[(parts[3], meta["version"])].encode()
                 return self._send_bytes(body, meta["mime"])
             return self._send({"artifact": meta})
+        if self.path == "/api/docs" and method == "GET":
+            # Docs tabs: empty lists -> honest empty states.
+            return self._send({"checklists": [], "docs": [],
+                               "plans": [], "skola": []})
         if self.path == "/api/folders":
             return self._send({
                 "projects": ["fixture-project", "fixture-other"],

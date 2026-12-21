@@ -388,3 +388,8 @@ serves the home shape.
   kill_switch=false (3 / 100 today), tapping Refresh twice
   re-fetches the overview, screen stays on Agents, nothing
   flipped. Fake-pi only.
+- `59-docs-tabs-fixture.yaml` — Docs inner tabs
+  against fixture: fake-pi GET /api/docs serves empty
+  checklists/docs/plans/skola, tapping Lists/Docs/Plans/
+  School shows each honest empty state, nothing posted.
+  Fake-pi only.

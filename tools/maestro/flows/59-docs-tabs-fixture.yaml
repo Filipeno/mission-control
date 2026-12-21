@@ -1,0 +1,39 @@
+# Docs inner tabs against fixture: fake-pi GET /api/docs serves
+# empty checklists/docs/plans/skola, so each tab (Lists, Docs,
+# Plans, School) shows its honest empty state. Tapping every
+# mc-docs-tab-* switches tab without crashing or posting.
+# Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-board"
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-settings"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "No checklists yet.*"
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-tab-docs"
+- extendedWaitUntil:
+    visible: "No docs yet.*"
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-tab-plans"
+- extendedWaitUntil:
+    visible: "No plans yet.*"
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-tab-school"
+- extendedWaitUntil:
+    visible: "No school outputs yet.*"
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-tab-lists"
+- extendedWaitUntil:
+    visible: "No checklists yet.*"
+    timeout: 15000
+- assertVisible:
+    id: "mc-docs-settings"
