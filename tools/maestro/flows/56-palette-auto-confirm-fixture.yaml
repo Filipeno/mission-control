@@ -1,0 +1,38 @@
+# Palette AUTO-on confirm against fixture: tapping the toggle_auto
+# row POSTs /api/palette/run, fake-pi answers 409
+# auto_pending_confirm, confirm card shows; tapping
+# mc-palette-auto-confirm re-POSTs with confirm_pending=true,
+# fake-pi answers ok, palette closes. Fake-pi only, nothing real
+# is confirmed. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-palette-fab"
+- assertVisible:
+    id: "mc-sheet-palette"
+- tapOn:
+    id: "mc-palette-input"
+- inputText: "auto toggle"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture palette auto toggle"
+    timeout: 20000
+- tapOn: "Fixture palette auto toggle"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-auto-confirm"
+    timeout: 15000
+- assertVisible: "Turn AUTO on.*"
+- assertVisible:
+    id: "mc-palette-auto-cancel"
+- tapOn:
+    id: "mc-palette-auto-confirm"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-fab"
+    timeout: 15000
+- assertNotVisible:
+    id: "mc-sheet-palette"

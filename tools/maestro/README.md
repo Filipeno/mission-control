@@ -374,3 +374,7 @@ serves the home shape.
 - `55-palette-auto-cancel-fixture.yaml` — palette AUTO-on confirm
   card against fixture (409 auto_pending_confirm): Cancel dismisses
   it with the untouched notice, nothing is confirmed. Fake-pi only.
+- `56-palette-auto-confirm-fixture.yaml` — palette AUTO-on
+  confirm card against fixture (409 auto_pending_confirm): tapping
+  mc-palette-auto-confirm re-POSTs with confirm_pending=true,
+  fake-pi answers ok and the palette closes. Fake-pi only.
