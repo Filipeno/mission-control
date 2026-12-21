@@ -39,7 +39,8 @@ serves the home shape.
    `10-needs-fixture.yaml`,
    `11-chats-search.yaml`,
    `12-palette-fixture.yaml`,
-   `13-session-fixture.yaml`, `14-slash-fixture.yaml`
+   `13-session-fixture.yaml`, `14-slash-fixture.yaml`,
+   `15-queue-fixture.yaml`, `16-checkpoints-fixture.yaml`
    (state carries over).
 
 ## Flows
@@ -124,3 +125,10 @@ serves the home shape.
   both numbered rows, the header toggle collapses to the header
   only and expands back. Edit/Remove/Send now never tapped.
   Proven 2026-12-21, flows 00-15 rc 0.
+- `16-checkpoints-fixture.yaml` — checkpoint sheet against fixture
+  `/api/desk/chats/fixture-pinned/checkpoints` (2 rows, undo id =
+  newest; other chats empty) and `.../checkpoints/{cid}/preview`:
+  actions menu shows the count, sheet lists undo row + both rows,
+  picking the newest loads the preview (file row, Deny/Allow
+  restore), Deny clears to pick-a-checkpoint. Restore never tapped.
+  Proven 2026-12-21, flows 00-16 rc 0.

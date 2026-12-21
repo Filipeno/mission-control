@@ -13,6 +13,8 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/sessions/{id} -> {session, rows:[user, claude], gates, proposals}
   GET  /api/desk/chats/{id}/queue -> {id, state, queue: [2 rows for fixture-recent, else []]}
   GET  /api/desk/commands?engine= -> {commands:[think, help]} engine-filtered
+  GET  /api/desk/chats/{id}/checkpoints -> {id, checkpoints:[2 rows for fixture-pinned, else []], undo_checkpoint_id}
+  GET  /api/desk/chats/{id}/checkpoints/{cid}/preview?mode= -> {id, checkpoint_id, mode, files:[1], counts}
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -95,6 +97,18 @@ QUEUE = [
 ]
 
 
+CHECKPOINTS = [
+    {"id": "fixture-cp-2", "label": "Fixture checkpoint newest",
+     "created_at": "2026-12-21T09:20:00Z", "turn": 3, "message_count": 6,
+     "files_changed": 1, "insertions": 4, "deletions": 1,
+     "summary": "Fixture newest summary"},
+    {"id": "fixture-cp-1", "label": "Fixture checkpoint older",
+     "created_at": "2026-12-21T09:15:00Z", "turn": 2, "message_count": 4,
+     "files_changed": 1, "insertions": 2, "deletions": 0,
+     "summary": "Fixture older summary"},
+]
+
+
 SESSION_ROWS = [
     {"role": "user", "at": 1766307600.0, "text": "Fixture user message"},
     {"role": "claude", "at": 1766307660.0, "text": "Fixture assistant reply"},
@@ -166,6 +180,23 @@ class Handler(BaseHTTPRequestHandler):
             cid = path.split("/")[4]
             rows = QUEUE if cid == "fixture-recent" else []
             return self._send({"id": cid, "state": "idle", "queue": rows})
+        parts = path.split("/")
+        if (len(parts) == 6 and parts[1:4] == ["api", "desk", "chats"]
+                and parts[5] == "checkpoints" and method == "GET"):
+            cid = parts[4]
+            rows = CHECKPOINTS if cid == "fixture-pinned" else []
+            return self._send({"id": cid, "checkpoints": rows,
+                               "undo_checkpoint_id": rows[0]["id"] if rows else ""})
+        if (len(parts) == 8 and parts[1:4] == ["api", "desk", "chats"]
+                and parts[5] == "checkpoints" and parts[7] == "preview"
+                and method == "GET"):
+            mode = (parse_qs(urlparse(self.path).query).get("mode") or ["both"])[0]
+            return self._send({
+                "id": parts[4], "checkpoint_id": parts[6], "mode": mode,
+                "files": [{"path": "fixture-checkpoint-file.txt",
+                           "action": "restore", "insertions": 4, "deletions": 1}],
+                "files_changed": 1, "insertions": 4, "deletions": 1,
+                "messages_removed": 2, "summary": "Fixture preview summary"})
         if self.path == "/api/home":
             return self._send({
                 "pc": {"online": False, "helper": False},
