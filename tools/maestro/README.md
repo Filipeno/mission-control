@@ -179,3 +179,10 @@ serves the home shape.
   Cancel dismisses it and both rows stay unchanged.
   Save/Remove/Send now never tapped.
   Proven 2026-12-21, flows 00+23 rc 0.
+- `24-queue-edit-save-fixture.yaml` — Queue Edit Save against
+  fixture queue rows: Edit first row, replace text, Save; panel
+  shows the edited text from the fixture-confirmed queue
+  (stateful POST `/queue/{qid}` action=edit in fake-pi, which
+  also serves remove/move/send_now), second row unchanged.
+  Remove/Send now never tapped; run last (fixture queue mutates).
+  Proven 2026-12-21, flows 00+24 rc 0.

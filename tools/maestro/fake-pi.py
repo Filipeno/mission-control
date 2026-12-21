@@ -12,6 +12,7 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/palette?q= -> {items:[chat, engine]} synthetic rows, q substring-filtered
   GET  /api/sessions/{id} -> {session, rows:[user, claude], gates, proposals}
   GET  /api/desk/chats/{id}/queue -> {id, state, queue: [2 rows for fixture-recent, else []]}
+  POST /api/desk/chats/{id}/queue/{qid} {action: edit|remove|move|send_now} -> confirmed queue (stateful)
   GET  /api/desk/commands?engine= -> {commands:[think, help]} engine-filtered
   GET  /api/desk/chats/{id}/checkpoints -> {id, checkpoints:[2 rows for fixture-pinned, else []], undo_checkpoint_id}
   GET  /api/desk/chats/{id}/checkpoints/{cid}/preview?mode= -> mode-shaped: files=1 file/0 msgs, conversation=0 files/2 msgs, both=both
@@ -227,6 +228,30 @@ class Handler(BaseHTTPRequestHandler):
             rows = QUEUE if cid == "fixture-recent" else []
             return self._send({"id": cid, "state": "idle", "queue": rows})
         parts = path.split("/")
+        if (len(parts) == 7 and parts[1:4] == ["api", "desk", "chats"]
+                and parts[5] == "queue" and method == "POST"):
+            # Stateful queue action (edit/remove/move/send_now): the
+            # confirmed queue replaces the app's optimistic row.
+            cid, qid = parts[4], parts[6]
+            try:
+                body = json.loads(raw or b"{}")
+            except ValueError:
+                body = {}
+            rows = QUEUE if cid == "fixture-recent" else []
+            row = next((r for r in rows if r["qid"] == qid), None)
+            if row is None:
+                return self._send({"error": "unknown qid"}, 404)
+            action = body.get("action", "")
+            if action == "edit":
+                row["text"] = str(body.get("text", "")).strip() or row["text"]
+            elif action in ("remove", "send_now"):
+                rows.remove(row)
+            elif action == "move":
+                rows.remove(row)
+                rows.insert(max(0, min(int(body.get("to", 0)), len(rows))), row)
+            else:
+                return self._send({"error": "unknown action"}, 400)
+            return self._send({"id": cid, "state": "idle", "queue": rows})
         if (len(parts) == 6 and parts[1:4] == ["api", "desk", "chats"]
                 and parts[5] == "checkpoints" and method == "GET"):
             cid = parts[4]
