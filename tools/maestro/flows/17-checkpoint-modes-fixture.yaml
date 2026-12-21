@@ -1,0 +1,102 @@
+# Checkpoint restore-mode switch against the mode-shaped fixture
+# preview: picking the newest checkpoint previews Both (file row +
+# messages-removed), Files drops the messages line, Conversation
+# drops the file row (and shows no "No file changes" note), Both
+# brings both back. Each switch refetches preview?mode=. Deny
+# clears; Restore itself is never tapped. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible: "Fixture user message"
+    timeout: 20000
+- tapOn:
+    id: "mc-session-actions"
+- extendedWaitUntil:
+    visible: "Checkpoints.*2"
+    timeout: 20000
+- tapOn: "Checkpoints.*2"
+- extendedWaitUntil:
+    visible:
+      id: "mc-sheet-checkpoint"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*Fixture checkpoint newest"
+    timeout: 20000
+- tapOn:
+    id: "mc-checkpoint-row-fixture-cp-2"
+- scrollUntilVisible:
+    element:
+      text: "fixture-checkpoint-file.txt"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: ".*2 messages would leave the conversation.*"
+- scrollUntilVisible:
+    element:
+      id: "mc-checkpoint-mode-files"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "mc-checkpoint-mode-files"
+- scrollUntilVisible:
+    element:
+      text: "fixture-checkpoint-file.txt"
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible: ".*messages would leave the conversation.*"
+- scrollUntilVisible:
+    element:
+      id: "mc-checkpoint-mode-conversation"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "mc-checkpoint-mode-conversation"
+- extendedWaitUntil:
+    visible: ".*2 messages would leave the conversation.*"
+    timeout: 20000
+- assertNotVisible: "fixture-checkpoint-file.txt"
+- assertNotVisible: "No file changes."
+- scrollUntilVisible:
+    element:
+      id: "mc-checkpoint-mode-both"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "mc-checkpoint-mode-both"
+- scrollUntilVisible:
+    element:
+      text: "fixture-checkpoint-file.txt"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: ".*2 messages would leave the conversation.*"
+- scrollUntilVisible:
+    element:
+      id: "mc-checkpoint-back"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-checkpoint-back"
+- extendedWaitUntil:
+    visible: "Pick a checkpoint above.*"
+    timeout: 10000
+- assertNotVisible: "Allow restore"
+- pressKey: back
+- pressKey: back
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

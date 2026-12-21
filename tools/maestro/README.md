@@ -40,7 +40,8 @@ serves the home shape.
    `11-chats-search.yaml`,
    `12-palette-fixture.yaml`,
    `13-session-fixture.yaml`, `14-slash-fixture.yaml`,
-   `15-queue-fixture.yaml`, `16-checkpoints-fixture.yaml`
+   `15-queue-fixture.yaml`, `16-checkpoints-fixture.yaml`,
+   `17-checkpoint-modes-fixture.yaml`
    (state carries over).
 
 ## Flows
@@ -132,3 +133,10 @@ serves the home shape.
   picking the newest loads the preview (file row, Deny/Allow
   restore), Deny clears to pick-a-checkpoint. Restore never tapped.
   Proven 2026-12-21, flows 00-16 rc 0.
+- `17-checkpoint-modes-fixture.yaml` — checkpoint
+  restore-mode switch against the mode-shaped fixture preview
+  (`preview?mode=files|conversation|both`): Both shows file row +
+  messages-removed, Files drops the messages line, Conversation
+  drops the file row with no "No file changes" note, Both restores
+  both; each tap refetches. Deny clears, Restore never tapped.
+  Proven 2026-12-21, flows 00-17 rc 0.

@@ -14,7 +14,7 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/desk/chats/{id}/queue -> {id, state, queue: [2 rows for fixture-recent, else []]}
   GET  /api/desk/commands?engine= -> {commands:[think, help]} engine-filtered
   GET  /api/desk/chats/{id}/checkpoints -> {id, checkpoints:[2 rows for fixture-pinned, else []], undo_checkpoint_id}
-  GET  /api/desk/chats/{id}/checkpoints/{cid}/preview?mode= -> {id, checkpoint_id, mode, files:[1], counts}
+  GET  /api/desk/chats/{id}/checkpoints/{cid}/preview?mode= -> mode-shaped: files=1 file/0 msgs, conversation=0 files/2 msgs, both=both
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -191,12 +191,19 @@ class Handler(BaseHTTPRequestHandler):
                 and parts[5] == "checkpoints" and parts[7] == "preview"
                 and method == "GET"):
             mode = (parse_qs(urlparse(self.path).query).get("mode") or ["both"])[0]
+            if mode not in ("files", "conversation", "both"):
+                mode = "both"
+            show_files = mode in ("files", "both")
             return self._send({
                 "id": parts[4], "checkpoint_id": parts[6], "mode": mode,
-                "files": [{"path": "fixture-checkpoint-file.txt",
-                           "action": "restore", "insertions": 4, "deletions": 1}],
-                "files_changed": 1, "insertions": 4, "deletions": 1,
-                "messages_removed": 2, "summary": "Fixture preview summary"})
+                "files": ([{"path": "fixture-checkpoint-file.txt",
+                            "action": "restore", "insertions": 4, "deletions": 1}]
+                          if show_files else []),
+                "files_changed": 1 if show_files else 0,
+                "insertions": 4 if show_files else 0,
+                "deletions": 1 if show_files else 0,
+                "messages_removed": 0 if mode == "files" else 2,
+                "summary": "Fixture preview summary"})
         if self.path == "/api/home":
             return self._send({
                 "pc": {"online": False, "helper": False},
