@@ -39,7 +39,8 @@ serves the home shape.
    `10-needs-fixture.yaml`,
    `11-chats-search.yaml`,
    `12-palette-fixture.yaml`,
-   `13-session-fixture.yaml` (state carries over).
+   `13-session-fixture.yaml`, `14-slash-fixture.yaml`
+   (state carries over).
 
 ## Flows
 
@@ -109,3 +110,10 @@ serves the home shape.
   renders both rows, Retry/Fork chips and `mc-composer`; back returns
   to the chats list. Rendering only, Retry/Fork/Send never tapped.
   Proven 2026-12-21, flows 00-13 rc 0.
+- `14-slash-fixture.yaml` — composer slash menu against fixture
+  `/api/desk/commands?engine=` (think + help, engine-filtered):
+  typing "/th" in the pinned chat filters to the think row only
+  (`mc-session-slash-think`), tapping it inserts "/think " and
+  closes the menu; erasing and typing "/" shows both commands,
+  then the draft is erased. Send never tapped.
+  Proven 2026-12-21, flows 00-14 rc 0.

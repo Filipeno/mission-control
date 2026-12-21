@@ -12,6 +12,7 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/palette?q= -> {items:[chat, engine]} synthetic rows, q substring-filtered
   GET  /api/sessions/{id} -> {session, rows:[user, claude], gates, proposals}
   GET  /api/desk/chats/{id}/queue -> {id, state, queue: []}
+  GET  /api/desk/commands?engine= -> {commands:[think, help]} engine-filtered
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -78,6 +79,14 @@ PALETTE = [
 ]
 
 
+COMMANDS = [
+    {"name": "think", "args": "<level>", "description": "Fixture think command",
+     "engines": ["claude", "codex"]},
+    {"name": "help", "args": "", "description": "Fixture help command",
+     "engines": ["claude", "codex", "gemini", "local"]},
+]
+
+
 SESSION_ROWS = [
     {"role": "user", "at": 1766307600.0, "text": "Fixture user message"},
     {"role": "claude", "at": 1766307660.0, "text": "Fixture assistant reply"},
@@ -141,6 +150,10 @@ class Handler(BaseHTTPRequestHandler):
                             "state": "idle", "kind": "desktop"},
                 "rows": SESSION_ROWS, "gates": [], "proposals": [],
                 "fresh": True, "gone": False})
+        if path == "/api/desk/commands" and method == "GET":
+            engine = (parse_qs(urlparse(self.path).query).get("engine") or [""])[0]
+            cmds = [c for c in COMMANDS if not engine or engine in c["engines"]]
+            return self._send({"commands": cmds})
         if path.startswith("/api/desk/chats/") and path.endswith("/queue") and method == "GET":
             return self._send({"id": path.split("/")[4], "state": "idle", "queue": []})
         if self.path == "/api/home":

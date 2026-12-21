@@ -1,0 +1,56 @@
+# Composer slash menu against fixture /api/desk/commands: typing
+# "/th" in the pinned chat filters to the think row only, tapping it
+# inserts "/think " and closes the menu; erasing and typing "/"
+# shows both fixture commands. Send never tapped. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- tapOn:
+    id: "mc-composer"
+- inputText: "/th"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture think command"
+    timeout: 20000
+- assertVisible:
+    id: "mc-session-slash-think"
+- assertNotVisible: "Fixture help command"
+- tapOn:
+    id: "mc-session-slash-think"
+- extendedWaitUntil:
+    notVisible: "Fixture think command"
+    timeout: 10000
+- tapOn:
+    id: "mc-composer"
+- eraseText: 10
+- inputText: "/"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture think command"
+    timeout: 20000
+- assertVisible: "Fixture help command"
+- tapOn:
+    id: "mc-composer"
+- eraseText: 5
+- hideKeyboard
+- waitForAnimationToEnd
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
