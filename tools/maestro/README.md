@@ -230,3 +230,11 @@ serves the home shape.
   card flips to decided state. Fake-pi only, no real
   backend. Allow/Always never tapped.
   Proven 2026-12-21, flows 00+29 rc 0.
+- `30-needs-question-send-fixture.yaml` — Needs question
+  Send against fixture question: pick Fixture option A,
+  tap Send (tier 0 POST
+  `/api/needs/questions/fixture-q1/answer`
+  answers={Fixture question?: Fixture option A},
+  fake-pi default `{}`); card flips to decided state.
+  Fake-pi only, no real backend. Skip never tapped.
+  Proven 2026-12-21, flows 00+30 rc 0.
