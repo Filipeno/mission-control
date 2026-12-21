@@ -1,0 +1,38 @@
+# Session AUTO pill against fixture: fake-pi POST
+# /api/desk/chats/{id}/auto is stateful and echoes {id,auto};
+# tapping mc-chats-auto-toggle-fixture-pinned arms AUTO (tier 0,
+# no fingerprint), toast confirms, tapping again disarms.
+# Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible:
+      id: "mc-chats-auto-toggle-fixture-pinned"
+    timeout: 20000
+- tapOn:
+    id: "mc-chats-auto-toggle-fixture-pinned"
+- extendedWaitUntil:
+    visible: ".*AUTO on.*"
+    timeout: 15000
+- tapOn:
+    id: "mc-chats-auto-toggle-fixture-pinned"
+- extendedWaitUntil:
+    visible: ".*AUTO off.*"
+    timeout: 15000
+- assertVisible:
+    id: "mc-composer"
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

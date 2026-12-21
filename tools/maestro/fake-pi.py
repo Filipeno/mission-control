@@ -256,6 +256,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"error": "unknown action"}, 400)
             return self._send({"id": cid, "state": "idle", "queue": rows})
         if (len(parts) == 6 and parts[1:4] == ["api", "desk", "chats"]
+                and parts[5] == "auto" and method == "POST"):
+            # Stateful AUTO toggle: mutate the fixture row and echo
+            # {id,auto} like mc-pi (app re-checks id + state).
+            cid = parts[4]
+            try:
+                body = json.loads(raw or b"{}")
+            except ValueError:
+                body = {}
+            chat = next((c for c in CHATS if c["id"] == cid), None)
+            if chat is None:
+                return self._send({"error": "unknown chat"}, 404)
+            if isinstance(body.get("auto"), bool):
+                chat["auto"] = body["auto"]
+            return self._send({"id": cid, "auto": chat["auto"]})
+        if (len(parts) == 6 and parts[1:4] == ["api", "desk", "chats"]
                 and parts[5] == "org" and method == "POST"):
             # Stateful org (pin/archive/rename): mutate the fixture
             # row and echo {id,pinned,archived,title} like mc-pi.

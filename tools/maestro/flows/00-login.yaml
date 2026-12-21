@@ -10,6 +10,12 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp:
     clearState: true
+# Slow AVD renders (System UI ANR seen 2026-12-21) made the first
+# taps land before the login fields existed; wait for each field.
+- extendedWaitUntil:
+    visible:
+      id: "mc-login-url-clear"
+    timeout: 30000
 - tapOn:
     id: "mc-login-url-clear"
 - tapOn:
@@ -18,6 +24,10 @@ appId: cz.filip.missioncontrol
 - assertVisible: ".*10.0.2.2.*"
 - hideKeyboard
 - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: "mc-login-password"
+    timeout: 20000
 - tapOn:
     id: "mc-login-password"
 - inputText: "fixture"

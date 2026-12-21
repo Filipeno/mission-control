@@ -357,3 +357,8 @@ serves the home shape.
   relay_bad_response (502); type query, tap Explore
   (mc-graphify-explore), honest "mc-pi sent no Graphify graph"
   error, no crash. Fake-pi only.
+- `52-session-auto-toggle-fixture.yaml` — session AUTO pill
+  against fixture: stateful fake-pi POST /api/desk/chats/{id}/auto
+  echoes {id,auto}; tap mc-chats-auto-toggle-fixture-pinned arms
+  AUTO (tier 0, toast confirms), tap again disarms. Fake-pi only.
+  00-login gained extended waits after slow-AVD login flakes.
