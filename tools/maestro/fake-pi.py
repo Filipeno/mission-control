@@ -7,6 +7,8 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/health   -> {"ok": true, "fixture": true}
   GET/POST /api/settings -> {"settings": {...}} (stateful merge)
   GET  /api/home     -> pc/autosleep/claude/room/lights/pi sections
+  GET  /api/folders  -> {projects:[fixture-project, fixture-other],
+                         skola:[fixture-school], fresh, has_key}
   GET  /api/desk/chats -> {chats:[pinned, recent, archived]} synthetic rows
   GET  /api/needs    -> {items:[approval, question]} synthetic rows (health caps needs)
   GET  /api/palette?q= -> {items:[chat, engine]} synthetic rows, q substring-filtered
@@ -341,6 +343,12 @@ class Handler(BaseHTTPRequestHandler):
                 body = ARTIFACT_BODIES[(parts[3], meta["version"])].encode()
                 return self._send_bytes(body, meta["mime"])
             return self._send({"artifact": meta})
+        if self.path == "/api/folders":
+            return self._send({
+                "projects": ["fixture-project", "fixture-other"],
+                "skola": ["fixture-school"],
+                "fresh": True, "has_key": False, "has_mkey": False,
+            })
         if self.path == "/api/home":
             return self._send({
                 "pc": {"online": False, "helper": False},

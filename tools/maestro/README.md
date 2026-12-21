@@ -321,3 +321,9 @@ serves the home shape.
   mc-sheet-new-session; Cancel is at the bottom of the
   scrollable sheet (no sticky footer), scroll to it;
   mc-new-session-cancel closes back to the chats list. Start never tapped.
+- `45-new-session-fields-fixture.yaml` — New-session sheet
+  fields against fixture: fake-pi GET /api/folders serves
+  fixture-project/fixture-other (+ fixture-school); tap
+  mc-new-session-folder-fixture-other, pick Model Haiku
+  (mc-new-session-choice-model-haiku), type into
+  mc-new-session-prompt, Cancel. Start never tapped.
