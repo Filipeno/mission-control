@@ -37,7 +37,8 @@ serves the home shape.
    `08-board-segments.yaml`,
    `09-systems-segments.yaml`,
    `10-needs-fixture.yaml`,
-   `11-chats-search.yaml` (state carries over).
+   `11-chats-search.yaml`,
+   `12-palette-fixture.yaml` (state carries over).
 
 ## Flows
 
@@ -95,3 +96,9 @@ serves the home shape.
   asserting filtered rows, and `hideKeyboard` must not run when the
   keyboard is already hidden — it acts as Back and exits the app
   (both caught 2026-12-21). Proven 2026-12-21, flows 00-11 rc 0.
+- `12-palette-fixture.yaml` — palette search against fixture
+  `/api/palette?q=` (chat + engine rows, q substring-filtered
+  server-side; client `PaletteFuzzy.rank` never drops server items,
+  so the filter proof is the server reply): typing "chat" keeps the
+  chat row and hides the engine row, Clear restores both. Rows never
+  tapped (no run/nav). Proven 2026-12-21, flows 00-12 rc 0.

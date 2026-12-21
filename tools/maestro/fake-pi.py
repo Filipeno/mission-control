@@ -9,6 +9,7 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/home     -> pc/autosleep/claude/room/lights/pi sections
   GET  /api/desk/chats -> {chats:[pinned, recent, archived]} synthetic rows
   GET  /api/needs    -> {items:[approval, question]} synthetic rows (health caps needs)
+  GET  /api/palette?q= -> {items:[chat, engine]} synthetic rows, q substring-filtered
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -20,6 +21,7 @@ Usage: python fake-pi.py [port]   (default 8780)
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlparse
 
 
 SETTINGS = {
@@ -59,6 +61,18 @@ NEEDS = [
                                 {"label": "Fixture option B", "description": "second"}],
                     "multiSelect": False}],
      "tiers": {"answer": "0", "other": "0", "skip": "0"}},
+]
+
+
+PALETTE = [
+    {"id": "palette:fixture-chat", "kind": "chat", "title": "Fixture palette chat",
+     "subtitle": "claude fixture", "tier": "0",
+     "action": {"type": "open_chat", "target_id": "fixture-pinned",
+                "params": {"chat_id": "fixture-pinned"}}},
+    {"id": "palette:fixture-engine", "kind": "engine", "title": "Fixture palette engine",
+     "subtitle": "codex fixture", "tier": "0",
+     "action": {"type": "new_chat", "target_id": "codex",
+                "params": {"engine": "codex", "model": "fixture"}}},
 ]
 
 
@@ -102,6 +116,11 @@ class Handler(BaseHTTPRequestHandler):
                                "counts": {"approval": 1, "question": 1},
                                "badge_total": len(NEEDS), "needs_seq": 1,
                                "mc_online": True, "cached": False, "truncated": False})
+        if urlparse(self.path).path == "/api/palette" and method == "GET":
+            q = (parse_qs(urlparse(self.path).query).get("q") or [""])[0].lower()
+            items = [i for i in PALETTE
+                     if not q or q in i["title"].lower() or q in i["subtitle"].lower()]
+            return self._send({"items": items, "query": q})
         if self.path == "/api/desk/chats" and method == "GET":
             return self._send({"chats": CHATS})
         if self.path == "/api/home":

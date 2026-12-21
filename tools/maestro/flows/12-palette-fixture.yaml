@@ -1,0 +1,43 @@
+# Palette fixture search: fixture /api/palette?q= server-filters rows;
+# typing "chat" keeps the chat row and hides the engine row (client
+# PaletteFuzzy.rank never drops server items, so this proves the
+# server reply), Clear restores both. Rows never tapped (no run/nav).
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-palette-fab"
+- assertVisible:
+    id: "mc-sheet-palette"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture palette chat"
+    timeout: 20000
+- assertVisible: "Fixture palette engine"
+- tapOn:
+    id: "mc-palette-input"
+- inputText: "chat"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    notVisible: "Fixture palette engine"
+    timeout: 20000
+- assertVisible: "Fixture palette chat"
+- tapOn:
+    id: "mc-palette-clear"
+- tapOn:
+    id: "mc-palette-input"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture palette engine"
+    timeout: 20000
+- assertVisible: "Fixture palette chat"
+- tapOn:
+    id: "mc-palette-close"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-fab"
+    timeout: 10000
