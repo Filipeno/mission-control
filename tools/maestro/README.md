@@ -332,3 +332,8 @@ serves the home shape.
   (mc-new-session-choice-area-skola), tap fixture-school folder
   chip, project chips gone, switch back to projects, Cancel.
   Start never tapped.
+- `47-new-session-effort-perm-fixture.yaml` — New-session
+  Effort + Permission mode picks against fixture: tap Effort
+  High (mc-new-session-choice-effort-high), tap Accept edits
+  (mc-new-session-choice-permission-mode-acceptedits), Cancel.
+  Bypass and Start never tapped.

@@ -1,0 +1,50 @@
+# New-session Effort + Permission mode picks against fixture:
+# open sheet, scroll to Effort choices, tap High
+# (mc-new-session-choice-effort-high), scroll to Permission mode,
+# tap Accept edits (mc-new-session-choice-permission-mode-acceptedits),
+# then Cancel. Bypass never tapped, Start never tapped, so no
+# session is created. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-claude-new-session"
+- extendedWaitUntil:
+    visible:
+      id: "mc-sheet-new-session"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-new-session-choice-effort-high"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-new-session-choice-effort-high"
+- scrollUntilVisible:
+    element:
+      id: "mc-new-session-choice-permission-mode-acceptedits"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-new-session-choice-permission-mode-acceptedits"
+- scrollUntilVisible:
+    element:
+      id: "mc-new-session-cancel"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-new-session-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-sheet-new-session"
+    timeout: 10000
+- assertVisible: "Fixture pinned chat"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
