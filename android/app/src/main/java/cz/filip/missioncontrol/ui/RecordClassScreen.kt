@@ -132,7 +132,7 @@ fun RecordClassCard(onOpen: () -> Unit) {
                 }
             }
             if (status == RecordStatus.IDLE) {
-                Button(
+                Button(modifier = Modifier.mcTag("mc-record-card-start"), 
                     onClick = { startWithPerm() },
                     colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                     shape = RoundedCornerShape(14.dp),
@@ -141,7 +141,7 @@ fun RecordClassCard(onOpen: () -> Unit) {
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    OutlinedButton(modifier = Modifier.mcTag("mc-record-card-pause"), 
                         onClick = {
                             if (status == RecordStatus.RECORDING) RecordService.pause(ctx)
                             else RecordService.resume(ctx)
@@ -151,7 +151,7 @@ fun RecordClassCard(onOpen: () -> Unit) {
                     ) {
                         Text(if (status == RecordStatus.RECORDING) "Pause" else "Resume")
                     }
-                    Button(
+                    Button(modifier = Modifier.mcTag("mc-record-card-stop"), 
                         onClick = { RecordService.stop(ctx) },
                         colors = ButtonDefaults.buttonColors(containerColor = Mc.Bad, contentColor = Mc.OnBad),
                         shape = RoundedCornerShape(14.dp),
@@ -314,7 +314,7 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     onClick = { startWithPerm() },
                     colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).mcTag("mc-record-start"),
                 ) {
                     Text("Start recording", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -327,7 +327,7 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         },
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp).mcTag("mc-record-pause"), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         Text(if (status == RecordStatus.RECORDING) "Pause" else "Resume", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
@@ -335,7 +335,7 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         onClick = { RecordService.stop(ctx) },
                         colors = ButtonDefaults.buttonColors(containerColor = Mc.Bad, contentColor = Mc.OnBad),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp).mcTag("mc-record-stop"), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         Text("Stop & queue", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
@@ -346,11 +346,11 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         McCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Label("Upload queue") }
-                TextButton(onClick = { addLauncher.launch(arrayOf("audio/*", "video/*")) }) {
+                TextButton(modifier = Modifier.mcTag("mc-record-add-file"), onClick = { addLauncher.launch(arrayOf("audio/*", "video/*")) }) {
                     Text("Add file", color = Mc.Accent)
                 }
                 if (items.any { it.state == UploadState.QUEUED }) {
-                    TextButton(onClick = { NotesUploadWorker.schedule(ctx) }) {
+                    TextButton(modifier = Modifier.mcTag("mc-record-sync-now"), onClick = { NotesUploadWorker.schedule(ctx) }) {
                         Text("Sync now", color = Mc.Accent)
                     }
                 }
@@ -425,13 +425,13 @@ private fun QueueItemRow(
         if (canPlay || item.state == UploadState.FAILED || item.state == UploadState.SENT) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canPlay) {
-                    TextButton(onClick = onPlay) { Text(if (playing) "Stop" else "Play", color = Mc.Accent) }
+                    TextButton(modifier = Modifier.mcTag(keyedTag("mc-record-queue-play", item.id.toString())), onClick = onPlay) { Text(if (playing) "Stop" else "Play", color = Mc.Accent) }
                 }
                 if (item.state == UploadState.FAILED) {
-                    TextButton(onClick = onRetry) { Text("Retry", color = Mc.Accent) }
+                    TextButton(modifier = Modifier.mcTag(keyedTag("mc-record-queue-retry", item.id.toString())), onClick = onRetry) { Text("Retry", color = Mc.Accent) }
                 }
                 if (item.state == UploadState.FAILED || item.state == UploadState.SENT) {
-                    TextButton(onClick = onRemove) { Text("Remove", color = Mc.Muted) }
+                    TextButton(modifier = Modifier.mcTag(keyedTag("mc-record-queue-remove", item.id.toString())), onClick = onRemove) { Text("Remove", color = Mc.Muted) }
                 }
             }
         }

@@ -229,14 +229,14 @@ fun GateConfigDialog(current: String, hasKey: Boolean, onClose: () -> Unit) {
             if (current == "readonly") "read-only tools (Read, Glob, Grep, LS)" else "nothing") },
         confirmButton = {
             val next = if (current == "readonly") "none" else "readonly"
-            TextButton(onClick = {
+            TextButton(modifier = Modifier.mcTag("mc-session-auto-approve-toggle"), onClick = {
                 signedPostEx(ctx, "Auto-approve: $next", "gate-config|$next|1", "/api/gate/config", JSONObject().put("auto", next).put("enabled", true), hasKey,
                     onSigned = { Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show(); onClose() }, tier = "H") { err ->
                     if (err != null) { Toast.makeText(ctx, "Not saved: $err", Toast.LENGTH_LONG).show(); onClose() }
                 }
             }) { Text(if (current == "readonly") "Ask for everything" else "Allow read-only tools") }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Close") } })
+        dismissButton = { TextButton(modifier = Modifier.mcTag("mc-session-auto-approve-close"), onClick = onClose) { Text("Close") } })
 }
 
 /**
@@ -1033,7 +1033,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     modifier = Modifier.fillMaxWidth().mcTag("mc-session-edit-queued"))
             },
             confirmButton = {
-                TextButton(enabled = editText.isNotBlank(), onClick = {
+                TextButton(modifier = Modifier.mcTag("mc-session-edit-queued-save"), enabled = editText.isNotBlank(), onClick = {
                     val t = editText.trim(); editingQid = null
                     queueAction(item, "edit", "Saving…", text = t) { cur ->
                         cur.map { if (it.qid == item.qid) it.withText(t) else it }
@@ -1042,7 +1042,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     // text stays in editText (saveable) so reopening Edit keeps it.
                 }) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { editingQid = null }) { Text("Cancel") } })
+            dismissButton = { TextButton(modifier = Modifier.mcTag("mc-session-edit-queued-cancel"), onClick = { editingQid = null }) { Text("Cancel") } })
     }
     // Checkpoints: list + undo + restore preview/confirm (tier 0, in-app confirm only).
     checkpointSheet?.let { undo ->
@@ -1660,17 +1660,17 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
         note?.let { n ->
             AlertDialog(modifier = Modifier.mcTag("mc-dialog-deny-note"), onDismissRequest = { note = null }, containerColor = Mc.Card, title = { Text(if (kind == "plan") "Reject the plan" else "Deny with a note") },
                 text = { OutlinedTextField(value = n, onValueChange = { note = it }, minLines = 3, modifier = Modifier.fillMaxWidth().mcTag("mc-session-deny-note")) },
-                confirmButton = { TextButton(enabled = n.isNotBlank(), onClick = { note = null; send("deny", n.trim(), if (kind == "plan") "Reject plan" else "Deny $tool") }) { Text("Send") } },
-                dismissButton = { TextButton(onClick = { note = null }) { Text("Cancel") } })
+                confirmButton = { TextButton(modifier = Modifier.mcTag("mc-session-deny-note-send"), enabled = n.isNotBlank(), onClick = { note = null; send("deny", n.trim(), if (kind == "plan") "Reject plan" else "Deny $tool") }) { Text("Send") } },
+                dismissButton = { TextButton(modifier = Modifier.mcTag("mc-session-deny-note-cancel"), onClick = { note = null }) { Text("Cancel") } })
         }
         if (askComments) AlertDialog(modifier = Modifier.mcTag("mc-dialog-session-comments"), onDismissRequest = { askComments = false }, containerColor = Mc.Card,
             title = { Text("Send the comments as changes instead?") },
             text = { Text("This plan has $openComments open comment${if (openComments > 1) "s" else ""}. Approving takes the plan as it is. Open the plan to reject it with the comments as the changes.") },
             // D01 grammar: safe action left (dismiss), Approve right (confirm).
-            confirmButton = { TextButton(onClick = { askComments = false; send("allow", "", "Approve plan") }) { Text("Approve anyway") } },
+            confirmButton = { TextButton(modifier = Modifier.mcTag("mc-session-comments-approve"), onClick = { askComments = false; send("allow", "", "Approve plan") }) { Text("Approve anyway") } },
             dismissButton = { Row {
-                TextButton(onClick = { askComments = false }) { Text("Cancel") }
-                TextButton(onClick = {
+                TextButton(modifier = Modifier.mcTag("mc-session-comments-cancel"), onClick = { askComments = false }) { Text("Cancel") }
+                TextButton(modifier = Modifier.mcTag("mc-session-comments-open-plan"), onClick = {
                     askComments = false
                     cz.filip.missioncontrol.MainActivity.wantDoc.value = planDoc; cz.filip.missioncontrol.MainActivity.wantTab.intValue = cz.filip.missioncontrol.Tabs.BOARD
                 }) { Text("Open the plan") }
