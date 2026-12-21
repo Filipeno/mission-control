@@ -1,0 +1,62 @@
+# Undo preselect against fixture checkpoints + preview routes:
+# session actions -> "Undo last turn" opens the checkpoint sheet
+# with startWithUndo, so the undo target (fixture-cp-2, named by
+# undo_checkpoint_id) is picked automatically and its restore
+# preview loads with NO checkpoint row tap (fixture log shows
+# checkpoints then preview for fixture-cp-2). Deny clears back to
+# pick-a-checkpoint. Restore itself is never tapped.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible: "Fixture user message"
+    timeout: 20000
+- tapOn:
+    id: "mc-session-actions"
+- extendedWaitUntil:
+    visible: "Undo last turn"
+    timeout: 20000
+- assertVisible: "Checkpoints.*2"
+- assertVisible: "Artifacts"
+- tapOn: "Undo last turn"
+- extendedWaitUntil:
+    visible:
+      id: "mc-sheet-checkpoint"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "fixture-checkpoint-file.txt"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Fixture preview summary"
+- assertVisible: "Allow restore"
+- assertVisible:
+    id: "mc-checkpoint-restore"
+- tapOn:
+    id: "mc-checkpoint-back"
+- extendedWaitUntil:
+    visible: "Pick a checkpoint above.*"
+    timeout: 10000
+- assertNotVisible: "Allow restore"
+# Sheet was scrolled down: first back collapses, second dismisses.
+- pressKey: back
+- pressKey: back
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

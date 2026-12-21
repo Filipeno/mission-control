@@ -153,3 +153,10 @@ serves the home shape.
   rows, refresh refetches (second fixture GET) and stays empty,
   back returns to the session composer.
   Proven 2026-12-21, flows 00+19 rc 0.
+- `20-undo-preselect-fixture.yaml` — undo preselect against
+  fixture checkpoints + preview: session actions shows
+  Checkpoints count / Undo last turn / Artifacts, Undo opens the
+  sheet with the undo target (`undo_checkpoint_id`) already picked
+  and its preview loaded with no row tap, Deny clears to
+  pick-a-checkpoint. Restore never tapped.
+  Proven 2026-12-21, flows 00+20 rc 0.
