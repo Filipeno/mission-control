@@ -294,3 +294,8 @@ serves the home shape.
   archive the recent chat, expand the collapsed Archived
   section, unarchive it from there (menu offers Archive
   again); fixture logs POST org archived true then false.
+- `39-session-actions-artifacts-fixture.yaml` — Session
+  actions menu (mc-session-actions) against fixture chats:
+  menu offers Checkpoints count, Undo last turn, Artifacts;
+  the Artifacts menu entry opens the pinned chat artifacts
+  list, back returns to the composer. Rendering only.

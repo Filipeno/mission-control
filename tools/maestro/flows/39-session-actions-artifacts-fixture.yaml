@@ -1,0 +1,46 @@
+# Session actions menu (mc-session-actions) against fixture
+# chats: menu offers Checkpoints count, Undo last turn and
+# Artifacts; tapping the Artifacts menu entry (not the header
+# icon proven in flow 18) opens the artifacts list for the
+# pinned chat; back returns to the composer. Rendering only,
+# no artifact opened. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible: "Fixture user message"
+    timeout: 20000
+- tapOn:
+    id: "mc-session-actions"
+- extendedWaitUntil:
+    visible: "Checkpoints.*2"
+    timeout: 20000
+- assertVisible: "Undo last turn"
+- assertVisible: "Artifacts"
+- tapOn: "Artifacts"
+- extendedWaitUntil:
+    visible: "Fixture artifact report"
+    timeout: 20000
+- assertVisible: "Fixture artifact notes"
+- assertVisible:
+    id: "mc-artifacts-refresh"
+- tapOn:
+    id: "mc-artifacts-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
