@@ -10,6 +10,8 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/desk/chats -> {chats:[pinned, recent, archived]} synthetic rows
   GET  /api/needs    -> {items:[approval, question]} synthetic rows (health caps needs)
   GET  /api/palette?q= -> {items:[chat, engine]} synthetic rows, q substring-filtered
+  GET  /api/sessions/{id} -> {session, rows:[user, claude], gates, proposals}
+  GET  /api/desk/chats/{id}/queue -> {id, state, queue: []}
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -76,6 +78,12 @@ PALETTE = [
 ]
 
 
+SESSION_ROWS = [
+    {"role": "user", "at": 1766307600.0, "text": "Fixture user message"},
+    {"role": "claude", "at": 1766307660.0, "text": "Fixture assistant reply"},
+]
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, obj, code=200):
         body = json.dumps(obj).encode()
@@ -123,6 +131,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"items": items, "query": q})
         if self.path == "/api/desk/chats" and method == "GET":
             return self._send({"chats": CHATS})
+        path = urlparse(self.path).path
+        if path.startswith("/api/sessions/") and method == "GET":
+            sid = path.rsplit("/", 1)[-1]
+            chat = next((c for c in CHATS if c["id"] == sid), CHATS[0])
+            return self._send({
+                "session": {"id": chat["id"], "title": chat["title"],
+                            "engine": chat["engine"], "model": chat["model"],
+                            "state": "idle", "kind": "desktop"},
+                "rows": SESSION_ROWS, "gates": [], "proposals": [],
+                "fresh": True, "gone": False})
+        if path.startswith("/api/desk/chats/") and path.endswith("/queue") and method == "GET":
+            return self._send({"id": path.split("/")[4], "state": "idle", "queue": []})
         if self.path == "/api/home":
             return self._send({
                 "pc": {"online": False, "helper": False},

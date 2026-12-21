@@ -38,7 +38,8 @@ serves the home shape.
    `09-systems-segments.yaml`,
    `10-needs-fixture.yaml`,
    `11-chats-search.yaml`,
-   `12-palette-fixture.yaml` (state carries over).
+   `12-palette-fixture.yaml`,
+   `13-session-fixture.yaml` (state carries over).
 
 ## Flows
 
@@ -102,3 +103,9 @@ serves the home shape.
   so the filter proof is the server reply): typing "chat" keeps the
   chat row and hides the engine row, Clear restores both. Rows never
   tapped (no run/nav). Proven 2026-12-21, flows 00-12 rc 0.
+- `13-session-fixture.yaml` — session open against fixture
+  `/api/sessions/{id}` (session kind desktop, user + claude rows) and
+  `/api/desk/chats/{id}/queue` (empty): tapping the pinned chat row
+  renders both rows, Retry/Fork chips and `mc-composer`; back returns
+  to the chats list. Rendering only, Retry/Fork/Send never tapped.
+  Proven 2026-12-21, flows 00-13 rc 0.
