@@ -1,0 +1,35 @@
+# Fork chip against fixture chats: tapping Fork on the pinned
+# chat user message POSTs /api/desk/chats/fixture-pinned/fork,
+# fake-pi branches a stateful "Fixture fork chat" and the app
+# lands in the branch; back shows the fork row in the chats
+# list next to the originals. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible: "Fixture user message"
+    timeout: 20000
+- assertVisible:
+    id: "mc-session-fork-1"
+- tapOn:
+    id: "mc-session-fork-1"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- waitForAnimationToEnd
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture fork chat"
+    timeout: 20000
+- assertVisible: "Fixture pinned chat"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

@@ -19,6 +19,7 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/artifacts?chat_id= -> {chat_id, artifacts:[md report v2 + text notes for fixture-pinned, else []]}
   GET  /api/artifacts/{id}?chat_id=&version= -> {artifact: metadata for that version}
   GET  /api/artifacts/{id}/download?chat_id=&version= -> raw version-shaped bytes
+  POST /api/desk/chats/{id}/fork {at_turn,expect,prompt} -> {id,fork_of,at_turn} (stateful branch row)
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -296,6 +297,27 @@ class Handler(BaseHTTPRequestHandler):
                 "deletions": 1 if show_files else 0,
                 "messages_removed": 0 if mode == "files" else 2,
                 "summary": "Fixture preview summary"})
+        if (len(parts) == 6 and parts[1:4] == ["api", "desk", "chats"]
+                and parts[5] == "fork" and method == "POST"):
+            # Stateful fork: branch a new fixture chat row and echo
+            # {id,fork_of,at_turn} like mc-pi; repeat forks reuse it.
+            cid = parts[4]
+            try:
+                body = json.loads(raw or b"{}")
+            except ValueError:
+                body = {}
+            src = next((c for c in CHATS if c["id"] == cid), None)
+            if src is None:
+                return self._send({"error": "unknown chat"}, 404)
+            if not any(c["id"] == "fixture-fork" for c in CHATS):
+                branch = dict(src)
+                branch.update({"id": "fixture-fork",
+                               "title": "Fixture fork chat",
+                               "pinned": False, "archived": False,
+                               "last_activity": "2026-12-21T09:30:00Z"})
+                CHATS.insert(1, branch)
+            return self._send({"id": "fixture-fork", "fork_of": cid,
+                               "at_turn": int(body.get("at_turn") or 1)})
         if path == "/api/artifacts" and method == "GET":
             cid = (parse_qs(urlparse(self.path).query).get("chat_id") or [""])[0]
             rows = ([artifact_meta("fixture-artifact-report"),

@@ -299,3 +299,7 @@ serves the home shape.
   menu offers Checkpoints count, Undo last turn, Artifacts;
   the Artifacts menu entry opens the pinned chat artifacts
   list, back returns to the composer. Rendering only.
+- `40-fork-chip-fixture.yaml` — Fork chip against fixture
+  chats: tapping Fork POSTs the fork route, fake-pi branches a
+  stateful Fixture fork chat row, the app lands in the branch
+  and back shows the fork in the chats list.
