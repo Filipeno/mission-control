@@ -127,7 +127,7 @@ fun QuotaScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             val v = view
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Header(s.title) }
-                RefreshButton(s, refreshing, ::refresh)
+                RefreshButton(s, refreshing, "mc-quota-refresh", ::refresh)
             }
             if (v != null) {
                 val age = v.generatedAt?.let { now - it }
@@ -152,7 +152,7 @@ fun QuotaScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 McCard {
                     Text(e, color = Mc.Bad, fontSize = 14.sp)
                     Spacer(Modifier.height(8.dp))
-                    RefreshButton(s, refreshing, ::refresh, label = s.retry)
+                    RefreshButton(s, refreshing, "mc-quota-retry", ::refresh, label = s.retry)
                 }
             }
             if (v == null) {
@@ -231,10 +231,10 @@ fun QuotaScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RefreshButton(s: QuotaStrings, busy: Boolean, onClick: () -> Unit, label: String = s.refresh) {
+private fun RefreshButton(s: QuotaStrings, busy: Boolean, tag: String, onClick: () -> Unit, label: String = s.refresh) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50))
+        modifier = Modifier.mcTag(tag).heightIn(min = 44.dp).clip(RoundedCornerShape(50))
             .background(if (busy) Mc.ButtonDark else Mc.Chip)
             .clickable(enabled = !busy, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),

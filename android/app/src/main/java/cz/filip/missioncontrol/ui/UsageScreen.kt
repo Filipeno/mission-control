@@ -378,11 +378,11 @@ private fun ChatCard(c: UsageChat, busy: List<String>, act: (UsageChat, String, 
         }
         FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val strong = c.suggest == "handoff" || band == Band.Bad
-            ActionButton("Hand off now", strong, c.canMessage && "${c.id}|handoff" !in busy) { act(c, "handoff", "", "Hand-off asked in ${c.title.take(30)}") }
-            if (UsageLogic.canSwitch(c)) ActionButton("Switch to Sonnet", c.suggest == "switch_model", c.canMessage && "${c.id}|switch_model" !in busy) { act(c, "switch_model", "", "Switch asked in ${c.title.take(30)}") }
+            ActionButton("Hand off now", strong, c.canMessage && "${c.id}|handoff" !in busy, keyedTag("mc-usage-handoff", c.id.toString())) { act(c, "handoff", "", "Hand-off asked in ${c.title.take(30)}") }
+            if (UsageLogic.canSwitch(c)) ActionButton("Switch to Sonnet", c.suggest == "switch_model", c.canMessage && "${c.id}|switch_model" !in busy, keyedTag("mc-usage-switch-sonnet", c.id.toString())) { act(c, "switch_model", "", "Switch asked in ${c.title.take(30)}") }
             if (c.opus) {
-                if (c.opusAllowed) ActionButton("Opus allowed - block", false, "${c.id}|block_opus" !in busy) { act(c, "block_opus", "", "Opus blocked for this chat") }
-                else ActionButton("Allow Opus", false, "${c.id}|allow_opus" !in busy) { act(c, "allow_opus", "", "Opus allowed for this chat") }
+                if (c.opusAllowed) ActionButton("Opus allowed - block", false, "${c.id}|block_opus" !in busy, keyedTag("mc-usage-block-opus", c.id.toString())) { act(c, "block_opus", "", "Opus blocked for this chat") }
+                else ActionButton("Allow Opus", false, "${c.id}|allow_opus" !in busy, keyedTag("mc-usage-allow-opus", c.id.toString())) { act(c, "allow_opus", "", "Opus allowed for this chat") }
             }
         }
         if (!c.canMessage) Text("The phone can only type into Claude Desktop chats on the PC.", color = Mc.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
@@ -390,9 +390,9 @@ private fun ChatCard(c: UsageChat, busy: List<String>, act: (UsageChat, String, 
 }
 
 @Composable
-private fun ActionButton(text: String, primary: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun ActionButton(text: String, primary: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
     Text(text, color = if (!enabled) Mc.Muted else if (primary) Mc.OnAccent else Mc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (primary && enabled) Mc.Accent else Mc.ButtonDark)
+        modifier = Modifier.mcTag(tag).clip(RoundedCornerShape(12.dp)).background(if (primary && enabled) Mc.Accent else Mc.ButtonDark)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp))
 }
 

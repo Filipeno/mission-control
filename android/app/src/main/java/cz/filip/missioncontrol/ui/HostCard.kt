@@ -135,19 +135,19 @@ fun HostCard(h: JSONObject, busy: Boolean, onWake: () -> Unit, onChanged: () -> 
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 10.dp)) {
                 Box {
-                    ActionButton("Open app", canAct && appList.isNotEmpty()) { menu = true }
+                    ActionButton("Open app", canAct && appList.isNotEmpty(), "mc-host-open-app") { menu = true }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Mc.Card) {
                         for (a in appList) DropdownMenuItem(text = { Text(a, color = Mc.Text) }, onClick = {
                             menu = false; send("open", a, "Open $a on the PC", JSONObject().put("app", a))
                         })
                     }
                 }
-                ActionButton("Clipboard", canAct && online) { send("clip", "", "Send PC clipboard to the laptop", JSONObject()) }
+                ActionButton("Clipboard", canAct && online, "mc-host-clipboard") { send("clip", "", "Send PC clipboard to the laptop", JSONObject()) }
             }
             if (appList.isEmpty()) Text("The PC has not listed any apps yet.", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
                 for ((m, label) in listOf("monitor" to "Monitor", "app" to "App", "own" to "Own", "auto" to "Auto")) {
-                    ActionButton(label, canAct) { send("mode", m, "Laptop mode: $label", JSONObject().put("mode", m)) }
+                    ActionButton(label, canAct, keyedTag("mc-host-mode", m)) { send("mode", m, "Laptop mode: $label", JSONObject().put("mode", m)) }
                 }
             }
         }
@@ -171,9 +171,9 @@ private fun Dot(label: String, on: Boolean) {
 }
 
 @Composable
-private fun ActionButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun ActionButton(label: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
     OutlinedButton(
-        onClick = onClick, enabled = enabled,
+        onClick = onClick, enabled = enabled, modifier = Modifier.mcTag(tag),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text, disabledContentColor = Mc.Muted),
         border = BorderStroke(1.dp, Mc.Border), shape = RoundedCornerShape(12.dp),
     ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }

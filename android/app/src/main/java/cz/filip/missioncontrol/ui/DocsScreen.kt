@@ -442,10 +442,10 @@ private fun ItemRow(id: Int, text: String, it: JSONObject, nComments: Int, setSt
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 8.dp)) {
             val nShots = it.optJSONArray("shots")?.length() ?: 0
-            SmallButton(if (nShots > 0) "$nShots screenshot${if (nShots > 1) "s" else ""}" else "+ Screenshot") { if (nShots > 0) onShots() else onShot() }
-            if (nShots > 0) SmallButton("+") { onShot() }
-            SmallButton(if (nComments > 0) "$nComments comment${if (nComments > 1) "s" else ""}" else "Comment", onComments)
-            if (!noteOpen && note.isBlank() && status != "fail") SmallButton("Note") { noteOpen = true }
+            SmallButton(if (nShots > 0) "$nShots screenshot${if (nShots > 1) "s" else ""}" else "+ Screenshot", keyedTag("mc-docs-item-shots", id.toString())) { if (nShots > 0) onShots() else onShot() }
+            if (nShots > 0) SmallButton("+", keyedTag("mc-docs-item-add-shot", id.toString())) { onShot() }
+            SmallButton(if (nComments > 0) "$nComments comment${if (nComments > 1) "s" else ""}" else "Comment", keyedTag("mc-docs-item-comments", id.toString()), onComments)
+            if (!noteOpen && note.isBlank() && status != "fail") SmallButton("Note", keyedTag("mc-docs-item-note", id.toString())) { noteOpen = true }
         }
         HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 10.dp))
     }
@@ -454,8 +454,8 @@ private fun ItemRow(id: Int, text: String, it: JSONObject, nComments: Int, setSt
 private data class Quad(val a: String, val b: String, val c: Color, val d: Color)
 
 @Composable
-private fun SmallButton(text: String, onClick: () -> Unit) =
-    OutlinedButton(onClick = onClick, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
+private fun SmallButton(text: String, tag: String, onClick: () -> Unit) =
+    OutlinedButton(onClick = onClick, modifier = Modifier.mcTag(tag), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text)) { Text(text, fontSize = 14.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
 
@@ -503,22 +503,22 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
     @OptIn(ExperimentalLayoutApi::class)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (editing) {
-            SmallButton("Save") { post("/text", JSONObject().put("text", draft), "Saved") { dd -> dd.put("text", draft) }; editing = false }
-            SmallButton("Cancel") { draft = text; editing = false }
+            SmallButton("Save", "mc-docs-save") { post("/text", JSONObject().put("text", draft), "Saved") { dd -> dd.put("text", draft) }; editing = false }
+            SmallButton("Cancel", "mc-docs-cancel") { draft = text; editing = false }
         } else {
-            if (kind == "skola" && doc.optBoolean("has_pdf")) SmallButton("Open PDF", onPdf)
-            if (kind == "doc") SmallButton("Edit") { editing = true }
+            if (kind == "skola" && doc.optBoolean("has_pdf")) SmallButton("Open PDF", "mc-docs-open-pdf", onPdf)
+            if (kind == "doc") SmallButton("Edit", "mc-docs-edit") { editing = true }
             if (kind == "plan" && doc.optJSONObject("gate") != null) { /* his decision goes through Approve / Reject below; the comments travel with a reject */ }
             else if (ownerReachable(owner)) {
                 val who = owner?.optString("title").orEmpty().take(22)
-                SmallButton(if (unsent > 0) "Send $unsent to $who" else "Send to session") {
+                SmallButton(if (unsent > 0) "Send $unsent to $who" else "Send to session", "mc-docs-send") {
                     if (unsent == 0 && !doc.optBoolean("edited")) Toast.makeText(ctx, "Long-press a line to add a comment first", Toast.LENGTH_SHORT).show()
                     else post("/send", JSONObject(), "Sent to the session: it gets all your new comments as one message") { dd ->
                         dd.put("unsent", 0).put("edited", false)
                         dd.optJSONArray("comments")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { c -> !c.optBoolean("resolved") && c.optDouble("sent", 0.0) == 0.0 }?.put("sent", System.currentTimeMillis() / 1000.0) }
                     }
                 }
-            } else SmallButton(if (unsent > 0) "Start a session ($unsent)" else "Start a session") {
+            } else SmallButton(if (unsent > 0) "Start a session ($unsent)" else "Start a session", "mc-docs-start-session") {
                 if (unsent == 0) Toast.makeText(ctx, "Long-press a line to add a comment first", Toast.LENGTH_SHORT).show() else starting = true
             }
         }

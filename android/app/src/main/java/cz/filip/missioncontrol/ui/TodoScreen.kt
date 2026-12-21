@@ -297,7 +297,7 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
                 val cant = t.optString("status") == "cant"
                 Text(t.optString("summary").ifBlank { if (cant) "Can't do it" else "Done" }, color = if (cant) Mc.Warn else Mc.Good, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 deliveryText(t)?.let { Text(it, color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
-                if (t.isNull("delivery")) SmallBtn("Undo (back to open)") {
+                if (t.isNull("delivery")) SmallBtn("Undo (back to open)", "mc-todo-undo") {
                     d = JSONObject(t.toString()).put("status", "open")
                     send("/api/todos/$id/reopen", JSONObject())
                 }
@@ -321,7 +321,7 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
                 photos.forEach { f -> Box(Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).clickable { viewPhoto = f }) { TodoPhoto(id, f, fill = true) } }
             }
             if (isOpen) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SmallBtn(if (photos.isEmpty()) "+ Photo" else "+ Another photo") { photoDialog = true } }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SmallBtn(if (photos.isEmpty()) "+ Photo" else "+ Another photo", "mc-todo-photo") { photoDialog = true } }
                 FieldLabel("Note (what happened?)")
                 OutlinedTextField(value = note ?: "", onValueChange = { note = it }, placeholder = { Text("e.g. it works, but slowly") },
                     modifier = Modifier.fillMaxWidth().mcTag("mc-todo-note"), minLines = 1, maxLines = 6)
@@ -369,7 +369,7 @@ private fun TodoPhoto(id: String, file: String, fill: Boolean) {
 }
 
 @Composable
-private fun SmallBtn(text: String, onClick: () -> Unit) =
-    OutlinedButton(onClick = onClick, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
+private fun SmallBtn(text: String, tag: String, onClick: () -> Unit) =
+    OutlinedButton(onClick = onClick, modifier = Modifier.mcTag(tag), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text)) { Text(text, fontSize = 14.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
