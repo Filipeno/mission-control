@@ -1,0 +1,39 @@
+# Palette pick-chat step against fixture: tapping the run_command row
+# with no chat_id opens the pick-a-chat step instead of running;
+# Back returns to the rows. No chat tapped, so no palette action is
+# executed. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-palette-fab"
+- assertVisible:
+    id: "mc-sheet-palette"
+- tapOn:
+    id: "mc-palette-input"
+- inputText: "pick command"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture palette pick command"
+    timeout: 20000
+- tapOn: "Fixture palette pick command"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-pick-back"
+    timeout: 15000
+- assertVisible: "Run /fixture-pick in.*"
+- tapOn:
+    id: "mc-palette-pick-back"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture palette pick command"
+    timeout: 15000
+- assertNotVisible:
+    id: "mc-palette-pick-back"
+- tapOn:
+    id: "mc-palette-close"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-fab"
+    timeout: 10000

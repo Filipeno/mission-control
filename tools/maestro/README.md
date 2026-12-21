@@ -366,3 +366,8 @@ serves the home shape.
   against fixture: run_command row (args_required=true) opens
   mc-palette-args card, Back returns to rows; Run never tapped,
   only POST /api/login in fake log. Fake-pi only.
+- `54-palette-pick-back-fixture.yaml` — palette pick-chat step
+  against fixture: run_command row with no chat_id (filtered by
+  query 'pick command') opens pick-a-chat step, Back returns to
+  rows; no chat tapped, only POST /api/login in fake log.
+  Fake-pi only.
