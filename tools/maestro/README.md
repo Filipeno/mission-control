@@ -213,3 +213,11 @@ serves the home shape.
   fake-pi only, no real backend). Edit/Send now never
   tapped; run last (fixture queue mutates).
   Proven 2026-12-21, flows 00+27 rc 0.
+- `28-composer-send-fixture.yaml` — Composer Send against
+  fixture session: type in `mc-composer`, tap
+  `mc-session-send` (tier 0 plain POST
+  `/api/sessions/fixture-pinned/message`, fake-pi default
+  `{}`); composer clears on the tap and the sending pill
+  shows the text. Fake-pi only, no real backend.
+  Retry/Fork/Stop never tapped.
+  Proven 2026-12-21, flows 00+28 rc 0.

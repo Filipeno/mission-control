@@ -1,0 +1,37 @@
+# Composer Send against fixture session: type in mc-composer,
+# tap mc-session-send (tier 0 plain POST
+# /api/sessions/fixture-pinned/message, fake-pi default {});
+# composer clears on the tap and the sending pill shows the
+# text. Fake-pi only, nothing reaches a real backend.
+# Retry/Fork/Stop never tapped. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible: "Fixture user message"
+    timeout: 20000
+- tapOn:
+    id: "mc-composer"
+- inputText: "Fixture composer send"
+- assertVisible: "Fixture composer send"
+- hideKeyboard
+- tapOn:
+    id: "mc-session-send"
+- extendedWaitUntil:
+    visible: "Fixture composer send.*"
+    timeout: 10000
+- assertVisible: "Message.*"
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
