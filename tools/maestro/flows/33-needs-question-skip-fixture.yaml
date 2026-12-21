@@ -1,0 +1,27 @@
+# Needs question Skip against fixture question: scroll to
+# Skip, tap it (tier 0 POST /api/needs/questions/fixture-q1/answer
+# skip=true; fake-pi default {}). Card flips to decided
+# Skipped state. Fake-pi only, nothing reaches a real
+# backend. Send/options never tapped.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-needs"
+- extendedWaitUntil:
+    visible: "Fixture approval chat.*"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "Skip"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: ".*Skipping.*|.*Skipped.*"
+    timeout: 10000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

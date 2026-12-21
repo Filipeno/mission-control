@@ -253,3 +253,10 @@ serves the home shape.
   card shows decided Allowed state. Fake-pi only,
   no real backend or rule. Allow/Deny never tapped.
   Proven 2026-12-21, flows 00+32 rc 0.
+- `33-needs-question-skip-fixture.yaml` — Needs
+  question Skip against fixture question: tap Skip
+  (tier 0 POST `/api/needs/questions/fixture-q1/answer`
+  skip=true, fake-pi default `{}`); card shows decided
+  Skipped state. Fake-pi only, no real backend.
+  Send/options never tapped.
+  Proven 2026-12-21, flows 00+33 rc 0.
