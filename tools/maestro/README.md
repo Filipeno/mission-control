@@ -172,3 +172,10 @@ serves the home shape.
   "Message..." placeholder disappearing and returning after the
   draft is erased. Fork/Send never tapped.
   Proven 2026-12-21, flows 00+22 rc 0.
+- `23-queue-edit-cancel-fixture.yaml` — Queue Edit dialog
+  against fixture queue rows: tapping the first row's Edit
+  (`mc-session-queue-action-edit-queued-message`, index 0)
+  opens `mc-dialog-edit-queued` prefilled with Save/Cancel;
+  Cancel dismisses it and both rows stay unchanged.
+  Save/Remove/Send now never tapped.
+  Proven 2026-12-21, flows 00+23 rc 0.

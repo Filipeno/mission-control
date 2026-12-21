@@ -1,0 +1,51 @@
+# Queue Edit dialog against fixture queue rows: tapping Edit on
+# the first queued row opens mc-dialog-edit-queued prefilled,
+# with Save/Cancel; Cancel dismisses it and the queue still
+# shows both rows unchanged. Save/Remove/Send now never tapped,
+# so the fixture log must show no queue mutation POST.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn: "Fixture recent chat"
+- extendedWaitUntil:
+    visible: "Queued.*2"
+    timeout: 20000
+- assertVisible: "Fixture queued first"
+- assertVisible: "Fixture queued second"
+- tapOn:
+    id: "mc-session-queue-action-edit-queued-message"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "mc-dialog-edit-queued"
+    timeout: 10000
+- assertVisible: "Edit queued message"
+- assertVisible:
+    id: "mc-session-edit-queued"
+- assertVisible:
+    id: "mc-session-edit-queued-save"
+- assertVisible:
+    id: "mc-session-edit-queued-cancel"
+- tapOn:
+    id: "mc-session-edit-queued-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-dialog-edit-queued"
+    timeout: 10000
+- assertVisible: "Queued.*2"
+- assertVisible: "Fixture queued first"
+- assertVisible: "Fixture queued second"
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
