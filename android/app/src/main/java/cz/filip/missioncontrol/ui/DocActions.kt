@@ -178,7 +178,7 @@ internal fun PlanBar(slug: String, doc: JSONObject, modifier: Modifier = Modifie
                 Column {
                     Text(if (ids.isEmpty()) "Tell Claude what to change." else "Your ${ids.size} open comment${if (ids.size > 1) "s" else ""} go with it as the changes. You can add a note.",
                         color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
-                    OutlinedTextField(value = note, onValueChange = { reject = it }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = note, onValueChange = { reject = it }, minLines = 3, modifier = Modifier.fillMaxWidth().mcTag("mc-doc-reject-note"))
                 }
             },
             confirmButton = { TextButton(enabled = note.isNotBlank() || ids.isNotEmpty(), onClick = { reject = null; rejectWith(note) }) { Text("Reject") } },
@@ -200,7 +200,7 @@ internal fun StartSessionDialog(slug: String, doc: JSONObject, onClose: (started
                 Text("No running Claude session owns this file. Your main Claude session is asked (typed into it, as you) to start one with " +
                     "your $n comment${if (n != 1) "s" else ""} as the brief. The PC must be unlocked.", color = Mc.Muted, fontSize = 14.sp)
                 OutlinedTextField(value = folder, onValueChange = { folder = it }, label = { Text("Folder for the new session") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
+                    modifier = Modifier.fillMaxWidth().mcTag("mc-doc-session-folder"))
             }
         },
         confirmButton = {

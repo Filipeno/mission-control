@@ -449,7 +449,7 @@ private fun CreateRoutineForm(rt: Rt, busy: Boolean, onCreate: (DeskRoutineReque
     Label(rt.create)
     McCard {
         FieldLabel(rt.name)
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().mcTag("mc-routine-name"), singleLine = true, enabled = !busy)
         FieldLabel(rt.schedule)
         androidx.compose.foundation.layout.FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -467,13 +467,13 @@ private fun CreateRoutineForm(rt: Rt, busy: Boolean, onCreate: (DeskRoutineReque
                 )
             }
         }
-        OutlinedTextField(schedule, { schedule = it }, Modifier.fillMaxWidth().padding(top = 8.dp),
+        OutlinedTextField(schedule, { schedule = it }, Modifier.fillMaxWidth().padding(top = 8.dp).mcTag("mc-routine-schedule"),
             singleLine = true, enabled = !busy)
         FieldLabel(rt.scriptCmd)
-        OutlinedTextField(command, { command = it }, Modifier.fillMaxWidth(), enabled = !busy,
+        OutlinedTextField(command, { command = it }, Modifier.fillMaxWidth().mcTag("mc-routine-command"), enabled = !busy,
             placeholder = { Text("powershell -File D:\\projekty\\check.ps1", fontSize = 13.sp) })
         FieldLabel(rt.aiPrompt)
-        OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), enabled = !busy)
+        OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth().mcTag("mc-routine-prompt"), enabled = !busy)
         Text(rt.orHint, color = Mc.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         problem?.let { Text(it, color = Mc.Bad, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
         Row(Modifier.padding(top = 12.dp)) {

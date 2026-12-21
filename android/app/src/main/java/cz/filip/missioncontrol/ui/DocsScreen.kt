@@ -437,7 +437,7 @@ private fun ItemRow(id: Int, text: String, it: JSONObject, nComments: Int, setSt
         if (noteOpen || note.isNotBlank() || status == "fail") {
             FieldLabel("Note (what went wrong?)")
             OutlinedTextField(value = note, onValueChange = { v -> note = v }, placeholder = { Text("e.g. the button does nothing") },
-                modifier = Modifier.fillMaxWidth(), minLines = 1, maxLines = 5)
+                modifier = Modifier.fillMaxWidth().mcTag("mc-docs-note"), minLines = 1, maxLines = 5)
         }
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 8.dp)) {
@@ -472,7 +472,7 @@ private fun CommentsDialog(list: List<JSONObject>, onDismiss: () -> Unit, onAdd:
                     }
                 }
                 FieldLabel("Add a comment")
-                OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("e.g. this step is unclear") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("e.g. this step is unclear") }, modifier = Modifier.fillMaxWidth().mcTag("mc-docs-comment"))
             }
         },
         confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onAdd(text.trim()); text = "" }) { Text("Add") } },
@@ -525,7 +525,7 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
     }
     if (editing) {
         OutlinedTextField(value = draft, onValueChange = { draft = it }, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Mc.Text),
-            modifier = Modifier.fillMaxSize().padding(16.dp))
+            modifier = Modifier.fillMaxSize().padding(16.dp).mcTag("mc-docs-editor"))
         return
     }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {

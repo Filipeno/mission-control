@@ -159,7 +159,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         notice?.let { Text(it, color = Mc.Muted, fontSize = 13.sp) }
 
         OutlinedTextField(value = captureText, onValueChange = { captureText = it },
-            label = { Text("Quick capture") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            label = { Text("Quick capture") }, modifier = Modifier.fillMaxWidth().mcTag("mc-extras-capture"), minLines = 2)
         Button(enabled = busy.isEmpty() && captureText.isNotBlank(),
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
             onClick = {
@@ -250,7 +250,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             }
             Text("BRAINSTORM (STAGE 8)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(value = ideaText, onValueChange = { ideaText = it },
-                label = { Text("Idea to draft, critique, merge") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                label = { Text("Idea to draft, critique, merge") }, modifier = Modifier.fillMaxWidth().mcTag("mc-extras-idea"), minLines = 2)
             Button(enabled = busy.isEmpty() && ideaText.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
                 onClick = {
@@ -340,7 +340,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         }
         Text("ADVISOR (STAGE 11)", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(value = projectText, onValueChange = { projectText = it },
-            label = { Text("Project name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            label = { Text("Project name") }, modifier = Modifier.fillMaxWidth().mcTag("mc-extras-project"), singleLine = true)
         Button(enabled = busy.isEmpty() && projectText.isNotBlank(),
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
             onClick = {
@@ -524,7 +524,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             }
             OutlinedTextField(value = siteText, onValueChange = { siteText = it },
                 label = { Text("Login site (example.com)") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true)
+                modifier = Modifier.fillMaxWidth().mcTag("mc-extras-site"), singleLine = true)
             Button(enabled = busy.isEmpty() && siteText.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
                 onClick = {
@@ -666,7 +666,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 color = Mc.Muted, fontSize = 12.sp)
             OutlinedTextField(value = ideaUrl, onValueChange = { ideaUrl = it },
                 label = { Text("TikTok / shared link") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true)
+                modifier = Modifier.fillMaxWidth().mcTag("mc-extras-idea-url"), singleLine = true)
             Button(enabled = busy.isEmpty() && ideaUrl.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
                 onClick = {
@@ -815,7 +815,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             }
             OutlinedTextField(value = proposalTitle, onValueChange = { proposalTitle = it },
                 label = { Text("Caretaker proposal (mc-desk)") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true)
+                modifier = Modifier.fillMaxWidth().mcTag("mc-extras-proposal"), singleLine = true)
             Button(enabled = busy.isEmpty() && proposalTitle.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
                 onClick = {

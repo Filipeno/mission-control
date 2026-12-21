@@ -324,7 +324,7 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SmallBtn(if (photos.isEmpty()) "+ Photo" else "+ Another photo") { photoDialog = true } }
                 FieldLabel("Note (what happened?)")
                 OutlinedTextField(value = note ?: "", onValueChange = { note = it }, placeholder = { Text("e.g. it works, but slowly") },
-                    modifier = Modifier.fillMaxWidth(), minLines = 1, maxLines = 6)
+                    modifier = Modifier.fillMaxWidth().mcTag("mc-todo-note"), minLines = 1, maxLines = 6)
             } else if (!t.optString("note").isNullOrBlank()) McCard { Label("Your note"); Text(t.optString("note"), color = Mc.Text, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp)) }
         }
         if (isOpen) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

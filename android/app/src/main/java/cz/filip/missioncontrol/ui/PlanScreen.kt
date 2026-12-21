@@ -206,7 +206,7 @@ fun PlanScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it.take(300) },
                     placeholder = { Text("What needs doing?") }, singleLine = true,
-                    modifier = Modifier.weight(1f))
+                    modifier = Modifier.weight(1f).mcTag("mc-plan-add"))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { create() }, enabled = draft.isNotBlank() && !creating,
                     shape = RoundedCornerShape(14.dp),
