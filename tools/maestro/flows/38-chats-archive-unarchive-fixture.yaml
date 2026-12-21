@@ -1,0 +1,59 @@
+# Chats row menu Archive/Unarchive round trip against
+# fixture chats: archive the recent chat (it moves under
+# the collapsed Archived section), expand Archived, open
+# its menu (offers Unarchive), unarchive it, then its menu
+# offers Archive again. Fixture logs POST
+# /api/desk/chats/fixture-recent/org archived true then
+# false and echoes state (stateful fake-pi).
+# Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-menu-fixture-recent"
+    direction: DOWN
+- tapOn:
+    id: "mc-chats-row-menu-fixture-recent"
+- extendedWaitUntil:
+    visible: "Archive"
+    timeout: 10000
+- tapOn: "Archive"
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-archived-toggle"
+    direction: DOWN
+- tapOn:
+    id: "mc-chats-archived-toggle"
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-menu-fixture-recent"
+    direction: DOWN
+- tapOn:
+    id: "mc-chats-row-menu-fixture-recent"
+- extendedWaitUntil:
+    visible: "Unarchive"
+    timeout: 10000
+- tapOn: "Unarchive"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-menu-fixture-recent"
+    direction: DOWN
+- tapOn:
+    id: "mc-chats-row-menu-fixture-recent"
+- extendedWaitUntil:
+    visible: "Archive"
+    timeout: 10000
+- pressKey: Back
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

@@ -289,3 +289,8 @@ serves the home shape.
   offers Pin again); fixture logs POST org pinned
   true then false. Recent row starts below the fold,
   so the flow scrolls to its row menu first.
+- `38-chats-archive-unarchive-fixture.yaml` — Chats row menu
+  Archive/Unarchive round trip against fixture chats:
+  archive the recent chat, expand the collapsed Archived
+  section, unarchive it from there (menu offers Archive
+  again); fixture logs POST org archived true then false.
