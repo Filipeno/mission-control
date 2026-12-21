@@ -259,15 +259,20 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var resumed by remember { mutableStateOf(false) }
-    // Composer draft per chat (D03): restored from the phone's store, written back on every
-    // change below, so rotation, a tab switch or process death never loses typed text.
-    var text by rememberSaveable(sid) { mutableStateOf(Store.draft(ctx, sid)) }
+    // Composer state is ONE TextFieldValue: text + selection + IME composition together.
+    // Rebuilding TextFieldValue(text, selection) on every recomposition dropped the
+    // composing region SwiftKey maintains and ate letters while typing fast
+    // (Filip 2026-12-21). The whole value from onValueChange is stored as-is.
+    // Draft per chat (D03): restored from the phone's store, written back debounced
+    // below, so rotation, a tab switch or process death never loses typed text.
+    var composer: TextFieldValue by rememberSaveable(sid, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(Store.draft(ctx, sid).let { TextFieldValue(it, TextRange(it.length)) })
+    }
+    val text = composer.text
     LaunchedEffect(sid, text) { delay(400); Store.setDraft(ctx, sid, text) }   // debounced: not a prefs write per keystroke
-    // Cursor/selection is controlled state: with a plain String value, replacing "/t" with
-    // "/think " left the cursor after the "/" (Filip 2026-12-20). Every programmatic change
-    // goes through setComposer, which puts the cursor at the end of the new text.
-    var sel by remember(sid) { mutableStateOf(TextRange(text.length)) }
-    fun setComposer(newText: String) { text = newText; sel = TextRange(newText.length) }
+    // Every programmatic change goes through setComposer, which puts the cursor at the
+    // end of the new text (replacing "/t" with "/think " left it after "/" - 2026-12-20).
+    fun setComposer(newText: String) { composer = TextFieldValue(newText, TextRange(newText.length)) }
     var sendBusy by remember { mutableStateOf(false) }           // composer send only; gates never block it (D09)
     // Per-card pending (D09): key -> verb/side of the tap in flight on that one card. Answering
     // one gate disables only that card; the composer and every other card stay usable.
@@ -394,10 +399,10 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
         micBusy = false
         r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { spoken ->
             // Insert at the cursor, not blindly at the end; cursor lands after the spoken text.
-            val at = sel.start.coerceIn(0, text.length)
-            val before = text.substring(0, at); val after = text.substring(sel.end.coerceIn(at, text.length))
+            val at = composer.selection.start.coerceIn(0, text.length)
+            val before = text.substring(0, at); val after = text.substring(composer.selection.end.coerceIn(at, text.length))
             val joined = DeskCommands.appended(before, spoken)
-            text = if (after.isBlank()) joined else "$joined $after"; sel = TextRange(joined.length)
+            composer = TextFieldValue(if (after.isBlank()) joined else "$joined $after", TextRange(joined.length))
         }
     }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -932,9 +937,8 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                             }
                         }
                     }
-                    OutlinedTextField(value = TextFieldValue(text, TextRange(
-                            sel.start.coerceIn(0, text.length), sel.end.coerceIn(0, text.length))),
-                        onValueChange = { text = it.text; sel = it.selection },
+                    OutlinedTextField(value = composer,
+                        onValueChange = { composer = it },
                         placeholder = { Text("Message…", maxLines = 1) },
                         maxLines = 4, shape = RoundedCornerShape(12.dp),
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.sp),
