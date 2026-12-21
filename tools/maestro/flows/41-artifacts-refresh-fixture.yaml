@@ -1,0 +1,46 @@
+# Artifacts refresh tap against fixture /api/artifacts: opening
+# the pinned chat artifacts list fetches once, tapping Refresh
+# (mc-artifacts-refresh, only asserted visible in flow 18)
+# refetches and the same rows stay; back returns to composer.
+# Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible: "Fixture user message"
+    timeout: 20000
+- tapOn:
+    id: "mc-session-artifacts"
+- extendedWaitUntil:
+    visible: "Fixture artifact report"
+    timeout: 20000
+- assertVisible: "Fixture artifact notes"
+- tapOn:
+    id: "mc-artifacts-refresh"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture artifact report"
+    timeout: 20000
+- assertVisible: "Fixture artifact notes"
+- assertVisible:
+    id: "mc-artifacts-refresh"
+- tapOn:
+    id: "mc-artifacts-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

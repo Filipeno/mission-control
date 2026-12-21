@@ -303,3 +303,7 @@ serves the home shape.
   chats: tapping Fork POSTs the fork route, fake-pi branches a
   stateful Fixture fork chat row, the app lands in the branch
   and back shows the fork in the chats list.
+- `41-artifacts-refresh-fixture.yaml` — Artifacts refresh
+  tap against fixture /api/artifacts: opening the list fetches
+  once, tapping mc-artifacts-refresh refetches (fixture logs
+  two GETs) and the same rows stay; back returns to composer.
