@@ -16,6 +16,9 @@ object Store {
     private const val KEY_ALIAS = "mc_token_key"
     /** Example only: never used as a default, so no token goes to a host Filip did not set. */
     const val NOTES_URL_HINT = "http://<mc-desk host>:17871"
+    /** Public tunnel for /api/events outside home (domlab.cz replaced the expired hlubocepy.site). */
+    const val DEFAULT_REMOTE_URL = "https://events.domlab.cz"
+    private const val DEAD_REMOTE_DOMAIN = "hlubocepy.site"
 
     private fun sp(c: Context) = c.getSharedPreferences("mc", Context.MODE_PRIVATE)
 
@@ -47,8 +50,22 @@ object Store {
     fun themeMode(c: Context): String = sp(c).getString("theme", "system") ?: "system"
     fun setThemeMode(c: Context, m: String) = sp(c).edit().putString("theme", m).apply()
 
+    /**
+     * hlubocepy.site expired 2026-12-21, so any stored/build remote address on it is dead:
+     * swap it for the domlab.cz events tunnel. Any other custom value is kept as-is.
+     */
+    fun migrateRemoteUrl(url: String): String =
+        if (url.contains(DEAD_REMOTE_DOMAIN, ignoreCase = true)) DEFAULT_REMOTE_URL else url
+
+    /** Stored value wins, then the build's baked-in address, then the domlab.cz default. */
+    fun resolveRemoteUrl(stored: String?, buildConfig: String): String = migrateRemoteUrl(
+        stored?.takeIf { it.isNotBlank() }
+            ?: buildConfig.takeIf { it.isNotBlank() }
+            ?: DEFAULT_REMOTE_URL
+    )
+
     /** Public tunnel address: only /api/events is reachable there (notifications outside home). */
-    fun remoteUrl(c: Context): String = sp(c).getString("remote", null) ?: BuildConfig.REMOTE_URL
+    fun remoteUrl(c: Context): String = resolveRemoteUrl(sp(c).getString("remote", null), BuildConfig.REMOTE_URL)
 
     /**
      * Release builds from GitHub carry no addresses (the repo is public). A build made on the PC does, so keep
@@ -57,7 +74,9 @@ object Store {
     fun keepBuildAddresses(c: Context) {
         val e = sp(c).edit()
         if (!sp(c).contains("base") && BuildConfig.PI_URL.isNotBlank()) e.putString("base", BuildConfig.PI_URL)
-        if (!sp(c).contains("remote") && BuildConfig.REMOTE_URL.isNotBlank()) e.putString("remote", BuildConfig.REMOTE_URL)
+        // Persist the resolved remote address: this also rewrites a stored dead hlubocepy.site value.
+        val remote = resolveRemoteUrl(sp(c).getString("remote", null), BuildConfig.REMOTE_URL)
+        if (sp(c).getString("remote", null) != remote) e.putString("remote", remote)
         e.apply()
     }
 
