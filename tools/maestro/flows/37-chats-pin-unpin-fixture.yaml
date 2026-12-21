@@ -1,0 +1,54 @@
+# Chats row menu Pin/Unpin round trip against fixture chats:
+# pin the recent chat (menu then offers Unpin, proving it
+# moved to Pinned), then unpin it (menu offers Pin again).
+# Fixture logs POST /api/desk/chats/fixture-recent/org with
+# pinned true then false and echoes state (stateful fake-pi).
+# Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-menu-fixture-recent"
+    direction: DOWN
+- tapOn:
+    id: "mc-chats-row-menu-fixture-recent"
+- extendedWaitUntil:
+    visible: "Pin"
+    timeout: 10000
+- tapOn: "Pin"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-menu-fixture-recent"
+    direction: DOWN
+- tapOn:
+    id: "mc-chats-row-menu-fixture-recent"
+- extendedWaitUntil:
+    visible: "Unpin"
+    timeout: 10000
+- tapOn: "Unpin"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-menu-fixture-recent"
+    direction: DOWN
+- tapOn:
+    id: "mc-chats-row-menu-fixture-recent"
+- extendedWaitUntil:
+    visible: "Pin"
+    timeout: 10000
+- pressKey: Back
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

@@ -283,3 +283,9 @@ serves the home shape.
   with the exact title (fake-pi org is stateful and echoes
   {id,pinned,archived,title}). Fake-pi only, no real
   backend. Proven 2026-12-21, flows 00+36 rc 0.
+- `37-chats-pin-unpin-fixture.yaml` — Chats row menu
+  Pin/Unpin round trip against fixture chats: pin the
+  recent chat (menu then offers Unpin), unpin it (menu
+  offers Pin again); fixture logs POST org pinned
+  true then false. Recent row starts below the fold,
+  so the flow scrolls to its row menu first.
