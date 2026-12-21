@@ -1,0 +1,57 @@
+# New-session Area switch against fixture: fake-pi GET
+# /api/folders serves projects fixture-project/fixture-other
+# and skola fixture-school. Open sheet, confirm project chips,
+# tap Area skola (mc-new-session-choice-area-skola), tap the
+# fixture-school folder chip, switch back to projects, then
+# Cancel. Start never tapped, so no session is created.
+# Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-claude-new-session"
+- extendedWaitUntil:
+    visible:
+      id: "mc-sheet-new-session"
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-session-folder-fixture-project"
+    timeout: 20000
+- tapOn:
+    id: "mc-new-session-choice-area-skola"
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-session-folder-fixture-school"
+    timeout: 20000
+- tapOn:
+    id: "mc-new-session-folder-fixture-school"
+- assertNotVisible:
+    id: "mc-new-session-folder-fixture-project"
+- tapOn:
+    id: "mc-new-session-choice-area-projects"
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-session-folder-fixture-other"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-new-session-cancel"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-new-session-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-sheet-new-session"
+    timeout: 10000
+- assertVisible: "Fixture pinned chat"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

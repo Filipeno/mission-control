@@ -327,3 +327,8 @@ serves the home shape.
   mc-new-session-folder-fixture-other, pick Model Haiku
   (mc-new-session-choice-model-haiku), type into
   mc-new-session-prompt, Cancel. Start never tapped.
+- `46-new-session-area-fixture.yaml` — New-session Area
+  switch against fixture: project chips shown, tap Area skola
+  (mc-new-session-choice-area-skola), tap fixture-school folder
+  chip, project chips gone, switch back to projects, Cancel.
+  Start never tapped.
