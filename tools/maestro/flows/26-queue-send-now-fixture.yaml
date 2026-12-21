@@ -1,0 +1,37 @@
+# Queue Send now against fixture queue rows: Send now the
+# first row; the panel then shows one queued row (fixture-
+# confirmed queue from POST /queue/{qid} action=send_now),
+# the sent text is gone and the second row remains. Fake-pi
+# only, nothing reaches a real backend. Edit/Remove/Move
+# never tapped. Run after 00-login; run last in a sequence,
+# the fixture queue is stateful.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn: "Fixture recent chat"
+- extendedWaitUntil:
+    visible: "Queued.*2"
+    timeout: 20000
+- assertVisible: "Fixture queued first"
+- assertVisible: "Fixture queued second"
+- tapOn:
+    id: "mc-session-queue-action-send-queued-message-now"
+    index: 0
+- extendedWaitUntil:
+    visible: "Queued.*1"
+    timeout: 10000
+- assertVisible: "Fixture queued second"
+- assertNotVisible: "Fixture queued first"
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

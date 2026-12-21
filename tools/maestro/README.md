@@ -194,3 +194,12 @@ serves the home shape.
   `/queue/{qid}` action=remove). Edit/Send now never tapped;
   run last (fixture queue mutates).
   Proven 2026-12-21, flows 00+25 rc 0.
+- `26-queue-send-now-fixture.yaml` — Queue Send now against
+  fixture queue rows: Send now first row
+  (`mc-session-queue-action-send-queued-message-now`, index 0);
+  panel drops to Queued 1 with the second row remaining, sent
+  text gone, from the fixture-confirmed queue (stateful POST
+  `/queue/{qid}` action=send_now; fake-pi only, no real
+  backend). Edit/Remove/Move never tapped; run last (fixture
+  queue mutates).
+  Proven 2026-12-21, flows 00+26 rc 0.
