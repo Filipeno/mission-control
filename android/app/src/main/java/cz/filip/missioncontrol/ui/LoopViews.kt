@@ -234,7 +234,7 @@ fun LoopTaskScreen(id: String, onBack: () -> Unit, onLoggedOut: () -> Unit, modi
                         val ok = r.optInt("check_exit", -1) == 0
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mc.Card).border(1.dp, Mc.Border, RoundedCornerShape(14.dp))
-                                .clickable { if (open) expanded.remove(n) else expanded.add(n) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                                .mcTag(keyedTag("mc-loop-history", "$n")).clickable { if (open) expanded.remove(n) else expanded.add(n) }.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.size(10.dp).clip(CircleShape).background(if (ok) Mc.Good else Mc.Bad))

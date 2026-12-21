@@ -152,7 +152,7 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             val waitingPlans = list?.optJSONArray("plans").objs().count { it.optBoolean("waiting") }
             listOf("Lists", "Docs", if (waitingPlans > 0) "Plans · $waitingPlans" else "Plans", "School").forEachIndexed { i, t ->
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (tab == i) Mc.ButtonDark else Color.Transparent)
-                    .clickable { tab = i }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    .mcTag(keyedTag("mc-docs-tab", t)).clickable { tab = i }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                     CapFontScale {
                         Text(t, color = if (tab == i) Mc.Text else if (i == 2 && waitingPlans > 0) Mc.Warn else Mc.Muted, fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
@@ -202,7 +202,7 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 Label(subject, Mc.Accent)
                 McCard {
                     rows.forEachIndexed { i, d ->
-                        Column(Modifier.fillMaxWidth().clickable { open = d.getString("slug") }.padding(vertical = 10.dp)) {
+                        Column(Modifier.fillMaxWidth().mcTag(keyedTag("mc-docs-school-row", d.optString("slug"))).clickable { open = d.getString("slug") }.padding(vertical = 10.dp)) {
                             Text(d.optString("title"), color = Mc.Text, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val oc = d.optInt("open_comments")
                             val note = when {
@@ -223,7 +223,7 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
 @Composable
 private fun DocRows(docs: List<JSONObject>, onOpen: (String) -> Unit) {
     docs.forEachIndexed { i, d ->
-        Row(Modifier.fillMaxWidth().clickable { onOpen(d.getString("slug")) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().mcTag(keyedTag("mc-docs-row", d.optString("slug"))).clickable { onOpen(d.getString("slug")) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.List, null, tint = Mc.Text, modifier = Modifier.size(26.dp))
             Spacer(Modifier.width(16.dp))
             Column {
@@ -537,11 +537,11 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
             Text(shown.ifEmpty { " " }, color = Mc.Text,
                 fontSize = when (h?.groupValues?.get(1)?.length) { 1 -> 22.sp; 2 -> 19.sp; null -> 15.sp; else -> 16.sp },
                 fontWeight = if (h != null) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { lineFor = i }).padding(vertical = 2.dp))
+                modifier = Modifier.fillMaxWidth().mcTag(keyedTag("mc-docs-line", "$i")).combinedClickable(onClick = {}, onLongClick = { lineFor = i }).padding(vertical = 2.dp))
             comments.filter { it.optInt("line", -1) == i && !it.optBoolean("resolved") }.forEach { c ->
                 val sent = c.optDouble("sent", 0.0) > 0
                 Text("💬 ${c.optString("text")}" + if (sent) "  · sent" else "", color = if (sent) Mc.Muted else Mc.Warn, fontSize = 13.sp,
-                    modifier = Modifier.padding(start = 12.dp, bottom = 4.dp).clickable { lineFor = i })
+                    modifier = Modifier.padding(start = 12.dp, bottom = 4.dp).mcTag(keyedTag("mc-docs-comment", "$i")).clickable { lineFor = i })
             }
         }
     }

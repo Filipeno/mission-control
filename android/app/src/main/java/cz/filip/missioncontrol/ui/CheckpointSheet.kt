@@ -129,7 +129,7 @@ fun CheckpointChip(count: Int?, pending: Boolean, onClick: () -> Unit) {
     val t = checkpointStrings(Locale.getDefault().language)
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+            .mcTag("mc-checkpoint-chip").clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (pending) {
@@ -152,7 +152,7 @@ fun UndoTurnChip(onClick: () -> Unit) {
         "↩ ${t.undoChip}", color = Mc.Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
         maxLines = 1, softWrap = false,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+            .mcTag("mc-checkpoint-undo-chip").clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
 
@@ -314,7 +314,7 @@ fun CheckpointSheet(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(if (undo != null && selected?.id == undo.id) Mc.Chip else Mc.Card)
                             .border(1.dp, if (undo != null && selected?.id == undo.id) Mc.Accent else Mc.Border, RoundedCornerShape(14.dp))
-                            .then(if (undo != null && !restoring) Modifier.clickable { pick(undo) } else Modifier)
+                            .mcTag(keyedTag("mc-checkpoint-undo-row", undo?.id)).then(if (undo != null && !restoring) Modifier.clickable { pick(undo) } else Modifier)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -336,7 +336,7 @@ fun CheckpointSheet(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(if (isSel) Mc.Chip else Mc.Card)
                                 .border(1.dp, if (isSel) Mc.Accent else Mc.Border, RoundedCornerShape(14.dp))
-                                .then(if (!restoring) Modifier.clickable { pick(cp) } else Modifier)
+                                .mcTag(keyedTag("mc-checkpoint-row", cp.id)).then(if (!restoring) Modifier.clickable { pick(cp) } else Modifier)
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
@@ -375,7 +375,7 @@ fun CheckpointSheet(
                             Box(
                                 Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                                     .background(if (isSel) Mc.Accent else Mc.ButtonDark)
-                                    .clickable(enabled = !restoring && !isSel) {
+                                    .mcTag(keyedTag("mc-checkpoint-mode", m.name)).clickable(enabled = !restoring && !isSel) {
                                         mode = m
                                         selected?.let { loadPreview(it, m) }
                                     }

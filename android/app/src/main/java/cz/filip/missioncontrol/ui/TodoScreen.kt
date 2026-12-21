@@ -206,7 +206,7 @@ fun TodoScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         if (dones.isNotEmpty()) {
             Label("Done recently")
             dones.forEachIndexed { i, t ->
-                Column(Modifier.fillMaxWidth().clickable { open = t.getString("id") }.padding(vertical = 10.dp)) {
+                Column(Modifier.fillMaxWidth().mcTag(keyedTag("mc-todo-done-item", t.optString("id"))).clickable { open = t.getString("id") }.padding(vertical = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t.optString("title"), color = Mc.Muted, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.width(8.dp))
@@ -318,7 +318,7 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).mcTag("mc-todo-checklist")) { Text("Open the checklist", fontSize = 16.sp) }
             if (photos.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                photos.forEach { f -> Box(Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).clickable { viewPhoto = f }) { TodoPhoto(id, f, fill = true) } }
+                photos.forEach { f -> Box(Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).mcTag(keyedTag("mc-todo-photo-thumb", f)).clickable { viewPhoto = f }) { TodoPhoto(id, f, fill = true) } }
             }
             if (isOpen) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SmallBtn(if (photos.isEmpty()) "+ Photo" else "+ Another photo", "mc-todo-photo") { photoDialog = true } }

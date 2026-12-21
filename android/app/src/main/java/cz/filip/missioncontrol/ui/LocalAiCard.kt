@@ -117,7 +117,7 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave
             Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
                     .background(if (selected) Mc.NavSelected else Color.Transparent)
-                    .clickable(enabled = !switching && !selected) { pick(mode, if (mode == "ai") model else "") }
+                    .mcTag(keyedTag("mc-localai-mode", mode)).clickable(enabled = !switching && !selected) { pick(mode, if (mode == "ai") model else "") }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -140,7 +140,7 @@ fun PcModeSwitch(pc: JSONObject?, onSwitch: (String, String) -> Unit, onAutoSave
             val cur = models.firstOrNull { it.first == model }
             Text(
                 (cur?.first ?: model) + if (cur != null && !cur.third) " (untuned)" else "", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.NavSelected).clickable(enabled = !switching) { menuOpen = true }
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.NavSelected).mcTag("mc-localai-model").clickable(enabled = !switching) { menuOpen = true }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Mc.Card) {
@@ -219,19 +219,19 @@ private fun AutoModeSection(pc: JSONObject, onSave: (JSONObject) -> Unit) {
             val on = idle == m
             Text("$m", color = if (on) Mc.Accent else Mc.Muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Mc.NavSelected else Mc.ButtonDark)
-                    .clickable { if (!on) save(mins = m) }.padding(horizontal = 9.dp, vertical = 4.dp))
+                    .mcTag(keyedTag("mc-localai-idle-mins", "$m")).clickable { if (!on) save(mins = m) }.padding(horizontal = 9.dp, vertical = 4.dp))
         }
         if (am != null) Text("min", color = Mc.Muted, fontSize = 12.sp)
     }
     if (am == null) { Text("Waiting for the PC to report its auto mode…", color = Mc.Muted, fontSize = 13.sp); return }
     Text("Idle PC + only AI-friendly apps open: AI on; game: Gaming.", color = Mc.Muted, fontSize = 12.sp)
     Text("AI-friendly apps (${apps.size})  ${if (appsOpen) "^" else "v"}", color = Mc.Muted, fontSize = 13.sp,
-        modifier = Modifier.fillMaxWidth().clickable { appsOpen = !appsOpen }.padding(top = 6.dp, bottom = 2.dp))
+        modifier = Modifier.fillMaxWidth().mcTag("mc-localai-apps-toggle").clickable { appsOpen = !appsOpen }.padding(top = 6.dp, bottom = 2.dp))
     if (appsOpen) {
         FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             apps.forEach { app ->
                 Text("$app  ✕", color = Mc.Text, fontSize = 12.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).clickable { save(list = apps - app) }.padding(horizontal = 10.dp, vertical = 4.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).mcTag(keyedTag("mc-localai-app-remove", app)).clickable { save(list = apps - app) }.padding(horizontal = 10.dp, vertical = 4.dp))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {

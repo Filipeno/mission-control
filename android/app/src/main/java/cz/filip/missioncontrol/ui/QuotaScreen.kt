@@ -379,7 +379,7 @@ private fun PeriodPicker(s: QuotaStrings, selected: Int, onSelect: (Int) -> Unit
                 textAlign = TextAlign.Center, maxLines = 1,
                 modifier = Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (on) Mc.Accent else Mc.ButtonDark)
-                    .clickable { onSelect(i) }.padding(horizontal = 8.dp, vertical = 12.dp))
+                    .mcTag(keyedTag("mc-quota-range", label)).clickable { onSelect(i) }.padding(horizontal = 8.dp, vertical = 12.dp))
         }
     }
 }

@@ -124,7 +124,7 @@ fun HostCard(h: JSONObject, busy: Boolean, onWake: () -> Unit, onChanged: () -> 
             onClick = onWake, enabled = !busy && !online && state != "waking" && h.optBoolean("wake_configured", true),
             colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                 disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
-            shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 48.dp),
+            shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-host-wake"),
         ) {
             Text(if (online) "Laptop is on" else if (h.optBoolean("wake_configured", true)) "Wake laptop" else "Wake not set up", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }

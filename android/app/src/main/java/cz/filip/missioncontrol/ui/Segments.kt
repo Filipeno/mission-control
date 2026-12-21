@@ -35,7 +35,7 @@ fun SegmentBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mo
                 Box(
                     Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
                         .background(if (i == selected) Mc.ButtonDark else Color.Transparent)
-                        .clickable { onSelect(i) }
+                        .mcTag(keyedTag("mc-segment", t)).clickable { onSelect(i) }
                         .semantics { role = Role.Tab; this.selected = i == selected }.padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {

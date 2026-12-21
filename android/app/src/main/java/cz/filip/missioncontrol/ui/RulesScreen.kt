@@ -114,13 +114,13 @@ fun RulesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     if (confirm.value == r.id) {
                         Text("Remove this rule? The next call asks again.", color = Mc.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            DarkBtn("Cancel", Modifier.weight(1f), outlined = true) { confirm.value = null }
+                            DarkBtn("Cancel", Modifier.weight(1f).mcTag(keyedTag("mc-rule-remove-cancel", r.id)), outlined = true) { confirm.value = null }
                             androidx.compose.foundation.layout.Spacer(Modifier.weight(0.35f))
-                            PrimaryButton("Remove", Modifier.weight(1f)) { remove(r) }
+                            PrimaryButton("Remove", Modifier.weight(1f).mcTag(keyedTag("mc-rule-remove-confirm", r.id))) { remove(r) }
                         }
                     } else OutlinedButton(onClick = { confirm.value = r.id; notes.remove(r.id) }, shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, Mc.Border), colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Bad),
-                        modifier = Modifier.padding(top = 10.dp).heightIn(min = 48.dp)) { Text("Remove", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                        modifier = Modifier.padding(top = 10.dp).heightIn(min = 48.dp).mcTag(keyedTag("mc-rule-remove", r.id))) { Text("Remove", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }

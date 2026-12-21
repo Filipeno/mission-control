@@ -216,7 +216,7 @@ fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit) {
     }
     val cfg = s.optJSONObject("gate_config") ?: JSONObject()
     Text("Auto-approve: " + (if (cfg.optString("auto") == "readonly") "read-only tools" else "nothing") + " · change",
-        color = Mc.Accent, fontSize = 13.sp, modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onConfig).padding(vertical = 12.dp))
+        color = Mc.Accent, fontSize = 13.sp, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-session-auto-approve-change").clickable(onClick = onConfig).padding(vertical = 12.dp))
 }
 
 /** Dialog to change what the phone gate auto-approves (needs the fingerprint). */
@@ -549,7 +549,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     Spacer(Modifier.weight(1f))
                     val rc = s?.optString("rc_id") ?: ""
                     if (rc.isNotBlank()) Text("Claude app ↗", color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).mcTag("mc-session-claude-app").clickable {
                             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/code/$rc"))) }
                         }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
@@ -567,7 +567,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     Text(e, color = Mc.Bad, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     Text("Retry", color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp))
-                            .clickable { scope.launch { load(); loadQueue() } }
+                            .mcTag("mc-session-error-retry").clickable { scope.launch { load(); loadQueue() } }
                             .semantics { role = Role.Button; contentDescription = "Retry loading" }
                             .padding(horizontal = 10.dp, vertical = 12.dp))
                 }
@@ -896,7 +896,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     Text("Stopped \u2014 nothing is running in this chat.", color = Mc.Text, fontSize = 14.sp,
                         modifier = Modifier.weight(1f))
                     Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)
-                        .clickable(enabled = !sendBusy) {
+                        .mcTag("mc-session-continue").clickable(enabled = !sendBusy) {
                             if (text.isNotBlank()) {
                                 Toast.makeText(ctx, "Composer has a draft \u2014 send or clear it first.",
                                     Toast.LENGTH_LONG).show()
@@ -911,7 +911,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                             fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                     Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)
-                        .clickable { stoppedNotice = false }
+                        .mcTag("mc-session-stopped-dismiss").clickable { stoppedNotice = false }
                         .semantics { role = Role.Button; contentDescription = "Dismiss stopped notice" }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -1080,7 +1080,7 @@ private fun QueuePanel(
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onToggleCollapsed)
+                .mcTag("mc-session-queue-toggle").clickable(onClick = onToggleCollapsed)
                 .semantics { role = Role.Button; contentDescription = if (collapsed) "Show queued messages" else "Hide queued messages" }
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1119,7 +1119,7 @@ private fun QueuePanel(
                                 maxLines = if (expanded) Int.MAX_VALUE else 3,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
-                                    .clickable { expanded = !expanded }
+                                    .mcTag(keyedTag("mc-session-queue-expand", item.qid)).clickable { expanded = !expanded }
                                     .semantics { contentDescription = if (expanded) "Collapse queued message" else "Expand queued message" })
                         }
                         // Line two wraps instead of clipping: origin/pending first, then the
@@ -1163,7 +1163,7 @@ private fun QueueActionText(
     Text(label, color = if (enabled) color else Mc.Idle, fontSize = 13.sp,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false,
         modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .mcTag(keyedTag("mc-session-queue-action", description)).then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .semantics { role = Role.Button; contentDescription = description }
             .padding(horizontal = 10.dp, vertical = 14.dp))
 }
@@ -1192,7 +1192,7 @@ private fun SlashMenu(commands: List<DeskCommand>, loaded: Boolean, maxDp: Int, 
                 else -> commands.forEachIndexed { i, c ->
                     if (i > 0) HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(horizontal = 14.dp))
                     Column(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onPick(c) }
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).mcTag(keyedTag("mc-session-slash", c.name)).clickable { onPick(c) }
                             .padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
@@ -1431,14 +1431,14 @@ private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String,
                 if (onRetry != null) Text("Retry",
                     color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable { onRetry(t) }
+                        .mcTag(keyedTag("mc-session-retry", forkTurn?.toString())).clickable { onRetry(t) }
                         .semantics { this.role = Role.Button
                             contentDescription = "Load this message into the composer to retry" }
                         .padding(horizontal = 10.dp, vertical = 14.dp))
                 if (forkTurn != null) Text(if (forkBusy) "Forking\u2026" else "Fork",
                     color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = !forkBusy) { onFork(forkTurn, t) }
+                        .mcTag(keyedTag("mc-session-fork", forkTurn.toString())).clickable(enabled = !forkBusy) { onFork(forkTurn, t) }
                         .semantics { this.role = Role.Button
                             contentDescription = "Fork a new chat before message $forkTurn" }
                         .padding(horizontal = 10.dp, vertical = 14.dp))
@@ -1456,7 +1456,7 @@ private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String,
                 }
                 if (long) Text(if (open) "Show less" else "Show more", color = Mc.Accent, fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).clickable { open = !open }
+                    modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).mcTag("mc-session-show-more").clickable { open = !open }
                         .semantics { this.role = Role.Button; contentDescription = if (open) "Show less" else "Show more" }
                         .padding(vertical = 12.dp, horizontal = 2.dp))
                 turnFooter(r)?.let { Text(it, color = Mc.Idle, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
@@ -1568,7 +1568,7 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
                     Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp))
                         .background(if (sel) Mc.Chip else Color.Transparent)
                         .border(1.dp, if (sel) Mc.Accent else Mc.Border, RoundedCornerShape(12.dp))
-                        .clickable(enabled = !locked) {
+                        .mcTag(keyedTag("mc-session-question-option", label)).clickable(enabled = !locked) {
                             val cur = picked[qt] ?: emptySet()
                             setPicked(qt, if (multi) (if (sel) cur - label else cur + label) else setOf(label))
                             if (!multi) setOther(qt, null)

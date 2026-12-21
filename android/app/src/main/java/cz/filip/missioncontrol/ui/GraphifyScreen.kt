@@ -358,7 +358,7 @@ fun GraphifyScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
 private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(999.dp))
         .background(if (selected) Mc.Accent else Mc.ButtonDark)
-        .clickable { onClick() }
+        .mcTag(keyedTag("mc-graphify-chip", text)).clickable { onClick() }
         .heightIn(min = 40.dp)
         .padding(horizontal = 13.dp, vertical = 9.dp)) {
         Text(text, color = if (selected) Mc.OnAccent else Mc.Text, fontSize = 13.sp, maxLines = 1)
@@ -379,7 +379,7 @@ private fun NodeRow(n: GraphifyNode, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp))
         .background(if (selected) Mc.AccentBg else Mc.Card)
         .border(1.dp, if (selected) Mc.Accent else Mc.Border, RoundedCornerShape(12.dp))
-        .clickable { onClick() }
+        .mcTag(keyedTag("mc-graphify-node", n.id)).clickable { onClick() }
         .heightIn(min = 48.dp)
         .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {

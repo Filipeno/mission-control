@@ -28,6 +28,8 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.semantics.semantics
+import androidx.glance.semantics.testTag
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -37,6 +39,7 @@ import cz.filip.missioncontrol.Tabs
 import cz.filip.missioncontrol.R
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.Store
+import cz.filip.missioncontrol.ui.keyedTag
 import cz.filip.missioncontrol.push.GateAnswerActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +117,7 @@ class SessionWidget : GlanceAppWidget() {
                 Text(
                     if (!loggedIn) "Open the app and log in" else if (live) "No Claude session is running" else "Pi not reachable",
                     style = TextStyle(color = cMuted, fontSize = 14.sp),
-                    modifier = GlanceModifier.padding(top = 6.dp).clickable(open(c, "")),
+                    modifier = GlanceModifier.padding(top = 6.dp).mcTag("mc-session-widget-open").clickable(open(c, "")),
                 )
                 return@Column
             }
@@ -135,7 +138,7 @@ class SessionWidget : GlanceAppWidget() {
                 )
                 if (stale) Text("as of " + SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(at)), style = TextStyle(color = cWarn, fontSize = 11.sp))
             }
-            Column(GlanceModifier.fillMaxWidth().padding(top = 4.dp).clickable(open(c, s.optString("id")))) {
+            Column(GlanceModifier.fillMaxWidth().padding(top = 4.dp).mcTag(keyedTag("mc-session-widget-session", s.optString("id"))).clickable(open(c, s.optString("id")))) {
                 Text(s.optString("title"), maxLines = 1, style = TextStyle(color = cText, fontSize = 17.sp, fontWeight = FontWeight.Bold))
                 val last = s.optString("last")
                 if (last.isNotBlank()) Text(last, maxLines = 2, style = TextStyle(color = cMuted, fontSize = 12.sp))
@@ -147,12 +150,12 @@ class SessionWidget : GlanceAppWidget() {
                 Row(GlanceModifier.fillMaxWidth()) {
                     Box(
                         GlanceModifier.defaultWeight().background(ImageProvider(R.drawable.w_btn_dark)).padding(vertical = 9.dp)
-                            .clickable(answer(c, gate, "deny")), contentAlignment = Alignment.Center,
+                            .mcTag(keyedTag("mc-session-widget-deny", gate.optString("id"))).clickable(answer(c, gate, "deny")), contentAlignment = Alignment.Center,
                     ) { Text("Deny", maxLines = 1, style = TextStyle(color = cText, fontSize = 14.sp, fontWeight = FontWeight.Bold)) }
                     Spacer(GlanceModifier.width(8.dp))
                     Box(
                         GlanceModifier.defaultWeight().background(ImageProvider(R.drawable.w_btn_accent)).padding(vertical = 9.dp)
-                            .clickable(answer(c, gate, "allow")), contentAlignment = Alignment.Center,
+                            .mcTag(keyedTag("mc-session-widget-allow", gate.optString("id"))).clickable(answer(c, gate, "allow")), contentAlignment = Alignment.Center,
                     ) { Text("Allow", maxLines = 1, style = TextStyle(color = cOnAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)) }
                 }
             } else if (asks != null) {
@@ -160,7 +163,7 @@ class SessionWidget : GlanceAppWidget() {
                 Text(
                     (if (asks.optString("kind") == "question") "Asks a question" else "Plan ready") + ": " + asks.optString("summary"),
                     maxLines = 2, style = TextStyle(color = cWarn, fontSize = 12.sp),
-                    modifier = GlanceModifier.clickable(open(c, s.optString("id"))),
+                    modifier = GlanceModifier.mcTag(keyedTag("mc-session-widget-asks", s.optString("id"))).clickable(open(c, s.optString("id"))),
                 )
             }
         }
@@ -170,3 +173,6 @@ class SessionWidget : GlanceAppWidget() {
 class SessionWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = SessionWidget()
 }
+
+/** Test tag for Glance nodes (D40); mirrors ui.mcTag for in-app Compose. */
+private fun GlanceModifier.mcTag(tag: String): GlanceModifier = semantics { testTag = tag }

@@ -378,7 +378,7 @@ private fun HelperQuestionCard(q: JSONObject, pendingVerb: String?, onSend: (Str
         val task = q.optString("task")
         if (task.isNotBlank()) {
             Text(if (showTask) task else task.take(90) + if (task.length > 90) "…" else "", color = Mc.Muted, fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp).clickable { showTask = !showTask })
+                modifier = Modifier.padding(top = 4.dp).mcTag("mc-claude-task-toggle").clickable { showTask = !showTask })
         }
         q.optString("error").takeIf { it.isNotBlank() && state == "open" }?.let {
             Text("Last try failed: $it", color = Mc.Bad, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
@@ -422,7 +422,7 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                 for (n in 0 until pics) {
                     val img = rememberPicture(a.getString("id"), n)
-                    Box(Modifier.weight(1f).aspectRatio(1.4f).clip(RoundedCornerShape(12.dp)).background(Mc.ButtonDark).clickable { onPicture(n) }) {
+                    Box(Modifier.weight(1f).aspectRatio(1.4f).clip(RoundedCornerShape(12.dp)).background(Mc.ButtonDark).mcTag(keyedTag("mc-claude-picture", "$n")).clickable { onPicture(n) }) {
                         if (img != null) Image(img, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         if (type == "design-pick" && n < options.size) {
                             Text(options[n], color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,

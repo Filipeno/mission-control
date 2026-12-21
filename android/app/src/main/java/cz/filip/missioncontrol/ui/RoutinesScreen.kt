@@ -321,7 +321,7 @@ fun RoutinesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             onDismissRequest = { if (!busy) confirmDelete = null },
             title = { Text(rt.deleteAsk(r.name.ifBlank { r.id })) },
             confirmButton = {
-                TextButton(enabled = !busy, onClick = {
+                TextButton(enabled = !busy, modifier = Modifier.mcTag("mc-routine-delete-confirm"), onClick = {
                     act("${r.id}|delete") { a ->
                         handle(Desk.deleteRoutine(a, r.id)) {
                             routines = routines?.filter { it.id != r.id }
@@ -331,7 +331,7 @@ fun RoutinesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 }) { Text(if (busy) rt.deleting else rt.delete, color = Mc.Bad) }
             },
             dismissButton = {
-                TextButton(enabled = !busy, onClick = { confirmDelete = null }) { Text(rt.cancel) }
+                TextButton(enabled = !busy, onClick = { confirmDelete = null }, modifier = Modifier.mcTag("mc-routine-delete-cancel")) { Text(rt.cancel) }
             },
         )
     }
@@ -462,7 +462,7 @@ private fun CreateRoutineForm(rt: Rt, busy: Boolean, onCreate: (DeskRoutineReque
                     fontWeight = FontWeight.SemiBold, maxLines = 1,
                     modifier = Modifier.clip(RoundedCornerShape(50))
                         .background(if (selected) Mc.Accent else Mc.ButtonDark)
-                        .clickable(enabled = !busy) { schedule = cron }
+                        .mcTag(keyedTag("mc-routine-preset", key)).clickable(enabled = !busy) { schedule = cron }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                 )
             }
@@ -506,7 +506,7 @@ private fun PendingPill(
     }
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(bg)
-            .clickable(enabled = enabled) { onClick() }
+            .mcTag(keyedTag("mc-routine-pill", label)).clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

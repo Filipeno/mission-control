@@ -93,7 +93,7 @@ private fun EngineCard(e: DeskEngine, selected: Boolean, onPick: () -> Unit) {
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
             .background(if (selected) Mc.Chip else Mc.Card)
             .border(if (selected) 2.dp else 1.dp, if (selected) Mc.Accent else Mc.Border, shape)
-            .clickable { onPick() }
+            .mcTag(keyedTag("mc-new-chat-engine", e.id)).clickable { onPick() }
             .semantics { role = Role.RadioButton; this.selected = selected; contentDescription = e.label }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -413,7 +413,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = 280.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                                         .background(if (sel) Mc.Accent else Mc.Card)
-                                        .clickable(enabled = !anyBusy) {
+                                        .mcTag(keyedTag("mc-new-chat-model", m.id)).clickable(enabled = !anyBusy) {
                                             if (!busy && loadingModel == null) { model = m.id; modelLoadError = null }
                                         }
                                         .semantics { role = Role.RadioButton; selected = sel }
@@ -477,7 +477,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = 260.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                                         .background(if (sel) Mc.Accent else Mc.Card)
-                                        .clickable(enabled = !anyBusy) { folder = root; folderTouched = true }
+                                        .mcTag(keyedTag("mc-new-chat-folder-root", root)).clickable(enabled = !anyBusy) { folder = root; folderTouched = true }
                                         .semantics { role = Role.RadioButton; selected = sel }
                                         .padding(horizontal = 12.dp, vertical = 12.dp))
                             }

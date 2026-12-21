@@ -66,7 +66,7 @@ private fun StateLine(st: CardState, onRetry: () -> Unit) {
     if (st.waiting) {
         Text("Waiting to send: kept on this phone, sent once only.", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
         OutlinedButton(onClick = onRetry, enabled = st.busy == null, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Mc.NavIdle),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Mc.Text), modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Mc.Text), modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp).mcTag("mc-needs-retry")) {
             if (st.busy != null) {
                 androidx.compose.material3.CircularProgressIndicator(
                     Modifier.padding(end = 8.dp).size(16.dp), color = Mc.Accent, strokeWidth = 2.dp)
@@ -95,7 +95,7 @@ fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
                 label = { Text("Reason for Claude (optional)") },
                 minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp).mcTag("mc-needs-reason"))
         } else TextButton(onClick = { reasonOpen = true }, enabled = !locked && decided == null,
-            modifier = Modifier.heightIn(min = 48.dp).padding(top = 4.dp)) {
+            modifier = Modifier.heightIn(min = 48.dp).padding(top = 4.dp).mcTag("mc-needs-add-reason")) {
             Text("Add a reason to deny", color = Mc.Muted, fontSize = 14.sp)
         }
         Spacer(Modifier.padding(top = 6.dp))

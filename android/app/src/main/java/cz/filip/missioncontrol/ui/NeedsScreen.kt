@@ -159,7 +159,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
         McCard {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(t, color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { notices.remove(t) }) { Text("OK", color = Mc.Accent) }
+                TextButton(onClick = { notices.remove(t) }, modifier = Modifier.mcTag("mc-needs-notice-ok")) { Text("OK", color = Mc.Accent) }
             }
         }
     }

@@ -209,7 +209,7 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = !searching) { archivedOpen = !archivedOpen }
+                        .mcTag("mc-chats-archived-toggle").clickable(enabled = !searching) { archivedOpen = !archivedOpen }
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -324,7 +324,7 @@ private fun DeskChatRow(
             Box {
                 Box(
                     Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = pendingVerb == null) { menuOpen = true },
+                        .mcTag(keyedTag("mc-chats-row-menu", chat.id)).clickable(enabled = pendingVerb == null) { menuOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("⋮", color = if (pendingVerb == null) Mc.Muted else Mc.ButtonDark,
@@ -416,7 +416,7 @@ fun DeskAutoToggle(chatId: String, initial: DeskChatSummary?) {
         Row(
             Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(5.dp))
                 .background(if (shownAuto) Mc.Accent else Mc.ButtonDark)
-                .clickable(enabled = target == null) { toggle(!shownAuto) }
+                .mcTag(keyedTag("mc-chats-auto-toggle", chatId)).clickable(enabled = target == null) { toggle(!shownAuto) }
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

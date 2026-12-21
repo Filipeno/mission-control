@@ -74,7 +74,7 @@ internal fun Choice(label: String, options: List<Pair<String, String>>, value: S
             val sel = id == value
             Text(if (sel) "✓ $text" else text, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 280.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (sel) Mc.Accent else Mc.Card).clickable { onPick(id) }
+                    .background(if (sel) Mc.Accent else Mc.Card).mcTag(keyedTag("mc-new-session-choice", "$label-$id")).clickable { onPick(id) }
                     .semantics { role = Role.RadioButton; selected = sel }
                     .padding(horizontal = 12.dp, vertical = 12.dp))
         }
@@ -114,7 +114,7 @@ fun NewSessionSheet(onClose: () -> Unit) {
                     Text(if (sel) "✓ $n" else n, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 14.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 260.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) Mc.Accent else Mc.Card).clickable { pick(area, n) }
+                            .background(if (sel) Mc.Accent else Mc.Card).mcTag(keyedTag("mc-new-session-folder", n)).clickable { pick(area, n) }
                             .semantics { role = Role.RadioButton; selected = sel }
                             .padding(horizontal = 12.dp, vertical = 12.dp))
                 }
@@ -127,7 +127,7 @@ fun NewSessionSheet(onClose: () -> Unit) {
                 color = Mc.Muted, fontSize = 13.sp)
             OutlinedTextField(value = prompt, onValueChange = { if (it.length <= MAX_PROMPT) prompt = it }, label = { Text("First prompt") },
                 minLines = 4, maxLines = 10, modifier = Modifier.fillMaxWidth().mcTag("mc-new-session-prompt"))
-            Button(enabled = !busy && name.isNotBlank() && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+            Button(enabled = !busy && name.isNotBlank() && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth().mcTag("mc-new-session-start"), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent), onClick = {
                     busy = true
                     val body = JSONObject().put("area", area).put("name", name).put("model", p.model).put("effort", p.effort)
@@ -140,7 +140,7 @@ fun NewSessionSheet(onClose: () -> Unit) {
                         else { saveNewPrefs(ctx, area, name, p); prompt = ""; Toast.makeText(ctx, "Asked your main session to start it", Toast.LENGTH_LONG).show(); onClose() }
                     }
                 }) { Text(if (busy) "Waiting…" else "Start", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-            TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") }
+            TextButton(enabled = !busy, onClick = onClose, modifier = Modifier.mcTag("mc-new-session-cancel")) { Text("Cancel") }
         }
     }
 }

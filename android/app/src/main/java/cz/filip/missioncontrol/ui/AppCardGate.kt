@@ -60,7 +60,7 @@ internal fun GateDetail(g: JSONObject, tool: String, inp: JSONObject, body: @Com
     val preview = gatePreview(tool, inp)
     val folder = g.optString("cwd").substringAfterLast('\\').substringAfterLast('/')
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { open = !open }
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).mcTag(keyedTag("mc-gate-detail-toggle", g.optString("id"))).clickable { open = !open }
             .padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(if (open) "▾" else "▸", color = Mc.Idle, fontSize = 13.sp, modifier = Modifier.width(16.dp))
             Text("⚙ ${toolShort(tool)}", color = Mc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
@@ -156,7 +156,7 @@ fun GateShot(g: JSONObject) {
     when {
         shot != null -> Row(Modifier.padding(top = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Image(shot!!, "PC screenshot", Modifier.width(120.dp).heightIn(max = 80.dp).clip(RoundedCornerShape(8.dp))
-                .border(1.dp, Mc.Border, RoundedCornerShape(8.dp)).clickable { full = true }, contentScale = ContentScale.Crop)
+                .border(1.dp, Mc.Border, RoundedCornerShape(8.dp)).mcTag(keyedTag("mc-gate-shot", gid)).clickable { full = true }, contentScale = ContentScale.Crop)
             Text("PC screen when this was asked · tap to open", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp))
             if (full) FullScreenShot(shot!!) { full = false }
         }

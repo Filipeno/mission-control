@@ -82,6 +82,7 @@ import cz.filip.missioncontrol.ui.Mc
 import cz.filip.missioncontrol.ui.McTheme
 import cz.filip.missioncontrol.ui.RecordClassScreen
 import cz.filip.missioncontrol.ui.TodoCount
+import cz.filip.missioncontrol.ui.mcTag
 import cz.filip.missioncontrol.widget.McWidget
 
 internal data class Tab(val title: String, val icon: ImageVector)
@@ -282,7 +283,7 @@ private fun App(onLoggedIn: () -> Unit) {
         Column(Modifier.padding(inner)) {
             if (loggedIn && Updater.updateAvailable && !(selected == Tabs.MORE && moreSeg == MORE_SETTINGS)) {
                 Text("Update ${Updater.latest?.name} available · tap to install", color = Mc.OnAccent, fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Mc.Warn).clickable { openSettings() }
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Mc.Warn).mcTag("mc-main-open-settings").clickable { openSettings() }
                         .padding(horizontal = 16.dp, vertical = 12.dp))
             }
             val m = Modifier.weight(1f)

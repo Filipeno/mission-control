@@ -321,7 +321,7 @@ private fun ArtifactPreview(meta0: ArtifactMeta, onBack: () -> Unit,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(50))
                         .background(if (picked) Mc.Accent else Mc.Chip)
-                        .clickable(enabled = !loading && v != version) { version = v }
+                        .mcTag(keyedTag("mc-artifact-version", "$v")).clickable(enabled = !loading && v != version) { version = v }
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                         .semantics { contentDescription = "Version $v" })
             }

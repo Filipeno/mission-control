@@ -32,6 +32,8 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.semantics.semantics
+import androidx.glance.semantics.testTag
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -41,6 +43,7 @@ import cz.filip.missioncontrol.Tabs
 import cz.filip.missioncontrol.R
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.Store
+import cz.filip.missioncontrol.ui.keyedTag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -131,7 +134,7 @@ class McWidget : GlanceAppWidget() {
                 Text(
                     if (!st.loggedIn) "Open the app and log in" else "Pi not reachable",
                     style = TextStyle(color = cMuted, fontSize = 14.sp),
-                    modifier = GlanceModifier.padding(top = 6.dp).clickable(open(c, Tabs.OVERVIEW)),
+                    modifier = GlanceModifier.padding(top = 6.dp).mcTag("mc-widget-open").clickable(open(c, Tabs.OVERVIEW)),
                 )
                 return@Column
             }
@@ -146,7 +149,7 @@ class McWidget : GlanceAppWidget() {
                 Spacer(GlanceModifier.height(6.dp))
             }
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(GlanceModifier.defaultWeight().clickable(open(c, Tabs.OVERVIEW))) {
+                Column(GlanceModifier.defaultWeight().mcTag("mc-widget-pc").clickable(open(c, Tabs.OVERVIEW))) {
                     Text("PC", style = TextStyle(color = cMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold))
                     Text(
                         if (online) "Awake" else if (st.waking) "Waking…" else "Asleep",
@@ -156,6 +159,7 @@ class McWidget : GlanceAppWidget() {
                 Box(
                     GlanceModifier.background(ImageProvider(if (online) R.drawable.w_btn_dark else R.drawable.w_btn_accent))
                         .padding(horizontal = if (large) 16.dp else 12.dp, vertical = 10.dp)
+                        .mcTag(keyedTag("mc-widget-power", if (online) "sleep" else "wake"))
                         .clickable(if (online) open(c, Tabs.OVERVIEW, sleep = true) else actionRunCallback<WakeAction>()),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -202,7 +206,7 @@ class McWidget : GlanceAppWidget() {
         c: Context, label: String, value: String, sub: String, color: ColorProvider, tab: Int,
         mod: GlanceModifier = GlanceModifier,
     ) {
-        Column(mod.background(ImageProvider(R.drawable.w_tile)).padding(10.dp).clickable(open(c, tab))) {
+        Column(mod.background(ImageProvider(R.drawable.w_tile)).padding(10.dp).mcTag(keyedTag("mc-widget-tile", label)).clickable(open(c, tab))) {
             Text(label, style = TextStyle(color = cMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold), maxLines = 1)
             Text(value, style = TextStyle(color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold), maxLines = 1)
             Text(sub, style = TextStyle(color = cMuted, fontSize = 11.sp), maxLines = 2)
@@ -225,3 +229,6 @@ class WakeAction : ActionCallback {
 class McWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = McWidget()
 }
+
+/** Test tag for Glance nodes (D40); mirrors ui.mcTag for in-app Compose. */
+private fun GlanceModifier.mcTag(tag: String): GlanceModifier = semantics { testTag = tag }

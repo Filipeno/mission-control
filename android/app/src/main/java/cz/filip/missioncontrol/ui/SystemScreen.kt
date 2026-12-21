@@ -385,7 +385,7 @@ private fun PcCard(d: JSONObject, shot: ImageBitmap?, shotAt: Double, waiting: B
         Spacer(Modifier.height(12.dp))
         Box(
             Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(12.dp)).background(Mc.Bg)
-                .then(if (shot != null) Modifier.clickable { onOpen() } else Modifier),
+                .mcTag("mc-system-shot").then(if (shot != null) Modifier.clickable { onOpen() } else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             if (shot != null) Image(shot, "PC screenshot", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)

@@ -239,7 +239,7 @@ fun PlanScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                         // The status chip is the tap target: it cycles, and spins while saving.
                         Row(verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark)
-                                .clickable(enabled = busy == null && !item.id.startsWith("temp-")) { cycle(item) }
+                                .mcTag(keyedTag("mc-plan-cycle", item.id)).clickable(enabled = busy == null && !item.id.startsWith("temp-")) { cycle(item) }
                                 .heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 8.dp)) {
                             if (busy != null) {
                                 CircularProgressIndicator(color = statusColor(status),
@@ -279,4 +279,4 @@ private fun PlanChip(text: String, selected: Boolean, onClick: () -> Unit) =
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.clip(RoundedCornerShape(50))
             .background(if (selected) Mc.ButtonDark else Mc.Card)
-            .clickable { onClick() }.heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 12.dp))
+            .mcTag(keyedTag("mc-plan-chip", text)).clickable { onClick() }.heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 12.dp))

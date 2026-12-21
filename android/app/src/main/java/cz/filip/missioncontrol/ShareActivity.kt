@@ -47,6 +47,8 @@ import cz.filip.missioncontrol.notes.NotesTime
 import cz.filip.missioncontrol.ui.Mc
 import cz.filip.missioncontrol.ui.McTheme
 import cz.filip.missioncontrol.ui.signedPostEx
+import cz.filip.missioncontrol.ui.keyedTag
+import cz.filip.missioncontrol.ui.mcTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,7 +129,7 @@ class ShareActivity : FragmentActivity() {
             Text("…or type it into a session:", color = Mc.Muted, fontSize = 13.sp)
             if (data == null) Text("Loading sessions…", color = Mc.Muted, fontSize = 13.sp)
             sessions.take(8).forEach { s ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Mc.Card).clickable(enabled = !busy && text.isNotBlank()) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Mc.Card).mcTag(keyedTag("mc-share-session", s.optString("id"))).clickable(enabled = !busy && text.isNotBlank()) {
                     busy = true
                     val t = text.trim(); val sid = s.optString("id")
                     val app = applicationContext
@@ -184,7 +186,7 @@ class ShareActivity : FragmentActivity() {
             subjects.forEach { sj ->
                 val sel = sj == subject
                 Text(sj, color = if (sel) Mc.OnAccent else Mc.Text, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(if (sel) Mc.Accent else Mc.Card).clickable(enabled = !busy) { subject = sj }.padding(14.dp))
+                    .background(if (sel) Mc.Accent else Mc.Card).mcTag(keyedTag("mc-share-subject", sj)).clickable(enabled = !busy) { subject = sj }.padding(14.dp))
             }
             OutlinedTextField(value = note, onValueChange = { if (it.length <= 400) note = it }, label = { Text("Note (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             Text("Your main session starts a Czech homework session in that subject folder. The PC must be awake and unlocked.", color = Mc.Muted, fontSize = 13.sp)
@@ -257,7 +259,7 @@ class ShareActivity : FragmentActivity() {
                         fontSize = 15.sp,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(if (sel) Mc.Accent else Mc.Card)
-                            .clickable(enabled = !busy) { subject = if (sel) "" else sj }
+                            .mcTag(keyedTag("mc-share-quick-subject", sj)).clickable(enabled = !busy) { subject = if (sel) "" else sj }
                             .padding(14.dp),
                     )
                 }
