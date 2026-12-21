@@ -1,0 +1,49 @@
+# Systems tab segment bar (Devices|Hardware|Rules|Usage|Quota):
+# every segment reachable by mc-segment-<label> id and renders
+# against the fixture without crashing; header tags asserted where
+# unconditional (mc-home-settings, mc-system-settings,
+# mc-quota-refresh). Rules/Usage have no unconditional tag, so the
+# segment bar itself is asserted there. Run after 00-login.yaml.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-systems"
+- extendedWaitUntil:
+    visible:
+      id: "mc-segment-devices"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-settings"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-hardware"
+- extendedWaitUntil:
+    visible:
+      id: "mc-system-settings"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-rules"
+- assertVisible:
+    id: "mc-segment-devices"
+- tapOn:
+    id: "mc-segment-usage"
+- assertVisible:
+    id: "mc-segment-devices"
+- tapOn:
+    id: "mc-segment-quota"
+- extendedWaitUntil:
+    visible:
+      id: "mc-quota-refresh"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-devices"
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-settings"
+    timeout: 15000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

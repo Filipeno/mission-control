@@ -34,7 +34,8 @@ serves the home shape.
    `01-tabs.yaml`, `02-palette-sheet.yaml`, `03-field-tags.yaml`,
    `04-clickable-tags.yaml`, `05-settings-tags.yaml`,
    `06-chats-archived.yaml`, `07-more-segments.yaml`,
-   `08-board-segments.yaml` (state carries over).
+   `08-board-segments.yaml`,
+   `09-systems-segments.yaml` (state carries over).
 
 ## Flows
 
@@ -72,3 +73,9 @@ serves the home shape.
   (`mc-plan-refresh`) all reachable by `mc-segment-<label>` id and
   render against the fixture without crashing. Proven 2026-12-21,
   flows 00-08 rc 0.
+- `09-systems-segments.yaml` — Systems tab segment bar: Devices
+  (`mc-home-settings`), Hardware (`mc-system-settings`), Rules and
+  Usage (segment bar asserted; no unconditional tag) and Quota
+  (`mc-quota-refresh`) all reachable by `mc-segment-<label>` id and
+  render against the fixture without crashing. Proven 2026-12-21,
+  flows 00-09 rc 0.
