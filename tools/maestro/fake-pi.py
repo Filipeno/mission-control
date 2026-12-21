@@ -10,6 +10,7 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/folders  -> {projects:[fixture-project, fixture-other],
                          skola:[fixture-school], fresh, has_key}
   GET  /api/desk/chats -> {chats:[pinned, recent, archived]} synthetic rows
+  GET  /api/desk/agents -> {kill_switch:false, queue:[1 row], counts, caps}
   GET  /api/needs    -> {items:[approval, question]} synthetic rows (health caps needs)
   GET  /api/palette?q= -> {items:[chat, engine]} synthetic rows, q substring-filtered
   GET  /api/sessions/{id} -> {session, rows:[user, claude], gates, proposals}
@@ -244,6 +245,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": True, "action": body.get("action", ""),
                                "target_id": body.get("target_id", ""),
                                "detail": "Fixture palette run ok"})
+        if self.path == "/api/desk/agents" and method == "GET":
+            # Agents overview: kill switch off, one queued fixture
+            # row; the kill-cancel flow never confirms a flip.
+            return self._send({
+                "kill_switch": False,
+                "queue": [{"id": "fixture-q1", "agent": "fixture-agent",
+                           "title": "Fixture queued job", "state": "queued",
+                           "reason": "waiting_for_slot",
+                           "reason_detail": "Fixture: waiting for a slot",
+                           "created_at": "2026-12-21T09:00:00Z"}],
+                "running": [], "sessions": [],
+                "counts": {"used_today": 3, "queued": 1, "running": 0},
+                "caps": {"daily_cap": 100},
+                "generated_at": "2026-12-21T09:05:00Z",
+            })
         if self.path == "/api/desk/chats" and method == "GET":
             return self._send({"chats": CHATS})
         path = urlparse(self.path).path

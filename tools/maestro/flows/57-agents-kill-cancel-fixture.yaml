@@ -1,0 +1,42 @@
+# Agents kill-switch cancel against fixture: fake-pi
+# GET /api/desk/agents serves kill_switch=false with one queued
+# fixture row, so the switch is enabled; tapping it opens the
+# tier-H confirm dialog, Cancel dismisses it and the switch stays
+# off. Confirm (fingerprint) is never tapped, nothing is flipped.
+# Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-more"
+- extendedWaitUntil:
+    visible:
+      id: "mc-segment-agents"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-agents"
+- extendedWaitUntil:
+    visible:
+      id: "mc-agents-refresh"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Off.*agents may run"
+    timeout: 15000
+- assertVisible: "3 / 100 today"
+- assertVisible:
+    id: "mc-agents-kill-switch"
+- tapOn:
+    id: "mc-agents-kill-switch"
+- extendedWaitUntil:
+    visible:
+      id: "mc-agents-kill-cancel"
+    timeout: 15000
+- assertVisible: "Turn the kill switch on.*"
+- assertVisible:
+    id: "mc-agents-kill-confirm"
+- tapOn:
+    id: "mc-agents-kill-cancel"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "mc-dialog-kill-switch"
+- assertVisible: "Off.*agents may run"

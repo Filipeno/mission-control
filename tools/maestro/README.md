@@ -378,3 +378,8 @@ serves the home shape.
   confirm card against fixture (409 auto_pending_confirm): tapping
   mc-palette-auto-confirm re-POSTs with confirm_pending=true,
   fake-pi answers ok and the palette closes. Fake-pi only.
+- `57-agents-kill-cancel-fixture.yaml` — Agents kill-switch
+  cancel against fixture: fake-pi GET /api/desk/agents serves
+  kill_switch=false (3 / 100 today), tapping the switch opens
+  the tier-H confirm dialog, Cancel dismisses it, switch stays
+  off. Confirm/fingerprint never tapped. Fake-pi only.
