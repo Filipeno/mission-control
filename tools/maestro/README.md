@@ -275,3 +275,11 @@ serves the home shape.
   Cancel (`mc-chats-rename-cancel`); dialog closes, title
   unchanged, no org POST sent. Fake-pi only, no real
   backend. Proven 2026-12-21, flows 00+35 rc 0.
+- `36-chats-rename-confirm-fixture.yaml` — Chats row
+  menu Rename confirm against fixture chats: replace the
+  pinned title with "Fixture renamed chat", tap Rename
+  confirm (`mc-chats-rename-confirm`); new title shows, old
+  gone, fixture logs POST /api/desk/chats/fixture-pinned/org
+  with the exact title (fake-pi org is stateful and echoes
+  {id,pinned,archived,title}). Fake-pi only, no real
+  backend. Proven 2026-12-21, flows 00+36 rc 0.

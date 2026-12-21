@@ -1,0 +1,44 @@
+# Chats row menu Rename confirm against fixture chats:
+# open pinned row menu, tap Rename, replace title with
+# "Fixture renamed chat", tap Rename confirm
+# (mc-chats-rename-confirm); dialog closes, new title shows,
+# fixture logs POST /api/desk/chats/fixture-pinned/org with
+# the new title and echoes it (stateful fake-pi).
+# Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-chats-row-menu-fixture-pinned"
+- extendedWaitUntil:
+    visible: "Rename"
+    timeout: 10000
+- tapOn: "Rename"
+- extendedWaitUntil:
+    visible:
+      id: "mc-rename-chat-input"
+    timeout: 10000
+# Tap near the end so the cursor sits after the prefilled
+# text; a centre tap puts it mid-text and eraseText only
+# deletes before the cursor (caught 2026-12-21, flow 24+36).
+- tapOn:
+    id: "mc-rename-chat-input"
+    point: "95%, 50%"
+- eraseText: 30
+- inputText: "Fixture renamed chat"
+- hideKeyboard
+- tapOn:
+    id: "mc-chats-rename-confirm"
+- extendedWaitUntil:
+    visible: "Fixture renamed chat"
+    timeout: 15000
+- assertNotVisible: "Fixture pinned chat"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

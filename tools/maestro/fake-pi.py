@@ -253,6 +253,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"error": "unknown action"}, 400)
             return self._send({"id": cid, "state": "idle", "queue": rows})
         if (len(parts) == 6 and parts[1:4] == ["api", "desk", "chats"]
+                and parts[5] == "org" and method == "POST"):
+            # Stateful org (pin/archive/rename): mutate the fixture
+            # row and echo {id,pinned,archived,title} like mc-pi.
+            cid = parts[4]
+            try:
+                body = json.loads(raw or b"{}")
+            except ValueError:
+                body = {}
+            chat = next((c for c in CHATS if c["id"] == cid), None)
+            if chat is None:
+                return self._send({"error": "unknown chat"}, 404)
+            if isinstance(body.get("pinned"), bool):
+                chat["pinned"] = body["pinned"]
+            if isinstance(body.get("archived"), bool):
+                chat["archived"] = body["archived"]
+            if isinstance(body.get("title"), str) and body["title"].strip():
+                chat["title"] = body["title"].strip()
+            return self._send({"id": cid, "pinned": chat["pinned"],
+                               "archived": chat["archived"],
+                               "title": chat["title"]})
+        if (len(parts) == 6 and parts[1:4] == ["api", "desk", "chats"]
                 and parts[5] == "checkpoints" and method == "GET"):
             cid = parts[4]
             rows = CHECKPOINTS if cid == "fixture-pinned" else []
