@@ -316,3 +316,8 @@ serves the home shape.
   mc-sheet-new-chat (mc-claude-new-session asserted, never
   tapped); mc-new-chat-cancel closes back to the chats list.
   Start never tapped.
+- `44-new-session-cancel-fixture.yaml` — New-session sheet
+  open/cancel against fixture: mc-claude-new-session opens
+  mc-sheet-new-session; Cancel is at the bottom of the
+  scrollable sheet (no sticky footer), scroll to it;
+  mc-new-session-cancel closes back to the chats list. Start never tapped.

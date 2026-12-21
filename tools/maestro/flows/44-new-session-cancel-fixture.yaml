@@ -1,0 +1,44 @@
+# New-session sheet open/cancel against fixture: Chats header
+# New session (mc-claude-new-session) opens the sheet
+# (mc-sheet-new-session); Cancel sits at the bottom of the
+# scrollable sheet (no sticky footer, unlike new-chat), so
+# scroll to it; tapping Cancel
+# (mc-new-session-cancel) closes it back to the chats list.
+# Start never tapped. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- assertVisible:
+    id: "mc-claude-new-session"
+- tapOn:
+    id: "mc-claude-new-session"
+- extendedWaitUntil:
+    visible:
+      id: "mc-sheet-new-session"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-new-session-start"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "mc-new-session-cancel"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-new-session-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-sheet-new-session"
+    timeout: 10000
+- assertVisible: "Fixture pinned chat"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
