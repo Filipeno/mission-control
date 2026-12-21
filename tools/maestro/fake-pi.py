@@ -7,6 +7,7 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/health   -> {"ok": true, "fixture": true}
   GET/POST /api/settings -> {"settings": {...}} (stateful merge)
   GET  /api/home     -> pc/autosleep/claude/room/lights/pi sections
+  GET  /api/desk/chats -> {chats:[pinned, recent, archived]} synthetic rows
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -26,6 +27,21 @@ SETTINGS = {
     "digest_on": False, "digest_time": "21:00",
     "wake_on_approve": False, "ideas_audio": False,
 }
+
+CHATS = [
+    {"id": "fixture-pinned", "engine": "claude", "model": "fixture", "effort": "",
+     "folder": "D:\\fixture", "title": "Fixture pinned chat", "state": "idle",
+     "auto": False, "last_activity": "2026-12-21T09:00:00Z",
+     "pinned": True, "archived": False},
+    {"id": "fixture-recent", "engine": "codex", "model": "fixture", "effort": "",
+     "folder": "D:\\fixture", "title": "Fixture recent chat", "state": "idle",
+     "auto": False, "last_activity": "2026-12-21T08:00:00Z",
+     "pinned": False, "archived": False},
+    {"id": "fixture-archived", "engine": "claude", "model": "fixture", "effort": "",
+     "folder": "D:\\fixture", "title": "Fixture archived chat", "state": "idle",
+     "auto": False, "last_activity": "2026-12-20T08:00:00Z",
+     "pinned": False, "archived": True},
+]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -63,6 +79,8 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         SETTINGS[k] = v
             return self._send({"settings": SETTINGS})
+        if self.path == "/api/desk/chats" and method == "GET":
+            return self._send({"chats": CHATS})
         if self.path == "/api/home":
             return self._send({
                 "pc": {"online": False, "helper": False},

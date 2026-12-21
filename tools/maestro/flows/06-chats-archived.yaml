@@ -1,0 +1,40 @@
+# Chats tab organisation: fixture /api/desk/chats rows render in
+# Pinned/Recent, Archived stays collapsed until mc-chats-archived-toggle
+# is tapped, then collapses again. Run after 00-login.yaml.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible:
+      id: "mc-chats-search"
+    timeout: 15000
+- assertVisible: "Fixture pinned chat"
+- assertVisible: "Fixture recent chat"
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-archived-toggle"
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible: "Fixture archived chat"
+- tapOn:
+    id: "mc-chats-archived-toggle"
+- scrollUntilVisible:
+    element:
+      text: "Fixture archived chat"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Fixture archived chat"
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-archived-toggle"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "mc-chats-archived-toggle"
+- assertNotVisible: "Fixture archived chat"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

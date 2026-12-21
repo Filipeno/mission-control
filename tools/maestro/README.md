@@ -32,7 +32,8 @@ serves the home shape.
    keeps it quiet.
 3. `maestro test tools/maestro/flows/00-login.yaml` then
    `01-tabs.yaml`, `02-palette-sheet.yaml`, `03-field-tags.yaml`,
-   `04-clickable-tags.yaml`, `05-settings-tags.yaml` (state carries over).
+   `04-clickable-tags.yaml`, `05-settings-tags.yaml`,
+   `06-chats-archived.yaml` (state carries over).
 
 ## Flows
 
@@ -54,3 +55,8 @@ serves the home shape.
   fixture `/api/settings` shape (`{"settings": {...}}`, stateful
   POST merge) — before it, the whole notifications block never
   rendered in fixture runs. Proven 2026-12-21, flows 00-05 rc 0.
+- `06-chats-archived.yaml` — Chats tab: fixture `/api/desk/chats`
+  pinned/recent rows visible, archived row hidden until
+  `mc-chats-archived-toggle` expands it (scrolls to the row, it
+  renders below the fold), toggle again collapses. Proven
+  2026-12-21, flows 00-06 rc 0.
