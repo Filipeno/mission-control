@@ -203,3 +203,13 @@ serves the home shape.
   backend). Edit/Remove/Move never tapped; run last (fixture
   queue mutates).
   Proven 2026-12-21, flows 00+26 rc 0.
+- `27-queue-move-fixture.yaml` — Queue Move against fixture
+  queue rows: Move down first row
+  (`mc-session-queue-action-move-down`, index 0), both rows
+  stay Queued 2; then Remove the new first row, which is the
+  old second row, leaving the old first row — proving the
+  reorder reached the UI (fixture-confirmed queue, stateful
+  POST `/queue/{qid}` action=move to=1 then action=remove;
+  fake-pi only, no real backend). Edit/Send now never
+  tapped; run last (fixture queue mutates).
+  Proven 2026-12-21, flows 00+27 rc 0.
