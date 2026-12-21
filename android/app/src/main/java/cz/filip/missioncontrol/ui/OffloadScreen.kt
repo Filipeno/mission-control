@@ -51,11 +51,12 @@ import kotlinx.coroutines.launch
 /*
  * Offload on the phone (More > Offload, hosts card variant A): where work runs.
  * PC/laptop online, RAM free/total with a used bar, chats working/idle, the
- * profile segmented control (Seamless | Essential-only | Gaming) and RAM freed
+ * profile segmented control (Seamless | Full performance — local model | Gaming) and RAM freed
  * since the profile started. Tapping another profile first asks mc-desk for a
  * dry-run (nothing changes), shows the preview steps in a dialog, and only the
  * confirm tap sends execute=true (tier 0, no fingerprint - the preview+confirm
- * is the gate). Polls while open; a failed refresh keeps the last good card
+ * is the gate). Seamless is invisible: it applies at once with a toast, no
+ * dialog. Polls while open; a failed refresh keeps the last good card
  * under an honest error line instead of blanking it.
  */
 
@@ -226,12 +227,15 @@ fun OffloadScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     DeskOffload.PROFILES.indexOf(d.profile).coerceAtLeast(0),
                     onSelect = { i ->
                         val p = DeskOffload.PROFILES[i]
-                        if (p != d.profile && dialogProfile == null) startPreview(p)
+                        if (dialogProfile == null && !executing) {
+                            if (p == "seamless" && p != d.profile) execute(p)
+                            else if (p != "seamless") startPreview(p)
+                        }
                     },
                 )
                 Text(
-                    "Tapping another profile previews first — nothing changes until you confirm. " +
-                        "Seamless restores everything.",
+                    "Seamless: offloads to laptop, you notice nothing (applies at once). " +
+                        "Full performance/Gaming preview first — nothing changes until you confirm.",
                     color = Mc.Muted, fontSize = 11.5.sp,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -263,8 +267,14 @@ fun OffloadScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     }
                     if (pausable.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
-                        Text("Pauses in Essential-only/Gaming: ${pausable.joinToString(", ")}",
+                        Text("Runs on laptop / queues in Full performance/Gaming: ${pausable.joinToString(", ")}",
                             color = Mc.Muted, fontSize = 12.5.sp)
+                    }
+                    if (d.runningWhere.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        d.runningWhere.entries.sortedBy { it.key }.forEach { (name, where) ->
+                            Text("$name → $where", color = Mc.Muted, fontSize = 12.5.sp)
+                        }
                     }
                 }
             }
@@ -309,8 +319,17 @@ fun OffloadScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                             }
                             if (preview!!.skipped.isNotEmpty()) {
                                 Spacer(Modifier.height(6.dp))
-                                Text("Skipped: ${preview!!.skipped.joinToString(", ")}",
+                                Text("Could not complete: ${preview!!.skipped.joinToString("; ")}",
                                     color = Mc.Warn, fontSize = 12.5.sp)
+                            }
+                            preview!!.notes.forEach { n ->
+                                Text(n, color = Mc.Muted, fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(vertical = 2.dp))
+                            }
+                            val est = DeskOffload.executionRamText(preview!!)
+                            if (est.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(est, color = Mc.Good, fontSize = 12.5.sp)
                             }
                             if (preview!!.error.isNotBlank()) {
                                 Spacer(Modifier.height(6.dp))
@@ -348,7 +367,7 @@ fun OffloadScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
 private fun ExecutionText(e: DeskOffloadExecution) {
     val phaseText = when (e.phase) {
         "done" -> "Done."
-        "partial" -> "Partly done — some steps were skipped (below)."
+        "partial" -> "Partly done — a real blocker remains (below)."
         "failed_rolled_back" -> "Failed and rolled back — nothing was left half-applied."
         "rollback_incomplete" -> "Failed and rollback was incomplete — check mc-desk."
         else -> "Phase: ${e.phase}"
@@ -356,7 +375,10 @@ private fun ExecutionText(e: DeskOffloadExecution) {
     Text(phaseText, color = if (e.failed) Mc.Bad else Mc.Text, fontSize = 13.5.sp,
         fontWeight = FontWeight.Medium)
     val facts = mutableListOf<String>()
-    if (e.movedCount > 0) facts += "moved ${e.movedCount} chat(s) to the laptop"
+    if (e.movedCount > 0) facts += "moved to laptop: " +
+        e.movedByAgent.entries.joinToString(", ") { "${it.value} ${it.key}" }
+            .ifBlank { "${e.movedCount} chat(s)" }
+    if (e.hibernatedCount > 0) facts += "hibernated ${e.hibernatedCount} idle codex/gemini on PC (0 RAM, sends queue)"
     if (e.queuedCount > 0) facts += "queued ${e.queuedCount} local chat(s)"
     if (e.pausedServices.isNotEmpty()) facts += "paused ${e.pausedServices.joinToString(", ")}"
     if (e.stoppedLocalModel.isNotBlank()) facts += "stopped local model ${e.stoppedLocalModel}"
@@ -377,9 +399,21 @@ private fun ExecutionText(e: DeskOffloadExecution) {
                 fontSize = 12.5.sp, modifier = Modifier.padding(vertical = 2.dp))
         }
     }
+    if (e.notes.isNotEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        e.notes.forEach { n ->
+            Text(n, color = Mc.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(vertical = 2.dp))
+        }
+    }
+    if (e.topRam.isNotEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        Text("Still on PC, not managed by MC (close yourself for the RAM): " +
+            e.topRam.joinToString(" · ") { "${it.first} ${it.second} MB" },
+            color = Mc.Text, fontSize = 12.5.sp)
+    }
     if (e.skipped.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))
-        Text("Skipped: ${e.skipped.joinToString(", ")}", color = Mc.Warn, fontSize = 12.5.sp)
+        Text("Could not complete: ${e.skipped.joinToString("; ")}", color = Mc.Warn, fontSize = 12.5.sp)
     }
     if (e.error.isNotBlank()) {
         Spacer(Modifier.height(6.dp))

@@ -921,6 +921,7 @@ OFFLOAD = {"profile": "essential", "offload_mode": "laptop", "decided_host": "la
            "plan_to_seamless": [
                {"order": 1, "action": "resume_services", "target": "pc",
                 "detail": "resume paused catalog services", "status": "planned"}],
+           "running_where": {"app bots (gemini/perplexity)": "laptop", "bad": TOKEN},
            "token": TOKEN, "extra": "drop me"}
 
 
@@ -931,7 +932,10 @@ def execution(profile="gaming", execute=False, **k):
           "moved_chats": [{"id": "c-1", "new_id": "c-9", "agent": "claude", "secret": "drop"}] if execute else [],
           "queued_local_chats": ["c-2"] if execute else [],
           "paused_services": ["app bots (gemini/perplexity)"] if execute else [],
-          "skipped": ["device lab / emulator (no pause hook)"],
+          "skipped": ["working claude chat busy finishes on PC, then moves"],
+          "notes": ["routine extras: none defined — nothing to pause"],
+          "top_ram": [{"name": "Android Studio (java)", "ram_mb": 1073, "count": 1, "secret": "drop"}],
+          "est_ram_freed_mb": 1115, "hibernated_chats": ["x-1"],
           "stopped_local_model": "qwen36" if execute else "",
           "ram_free_before_mb": 6348, "ram_free_after_mb": 8192 if execute else 6348,
           "ram_known": True, "ram_freed_mb": 1844 if execute else 0,
@@ -962,6 +966,7 @@ class Offload(Base):
         self.assertEqual([s["name"] for s in out["services"]],
                          ["mc-desk daemon", "app bots (gemini/perplexity)"])
         self.assertEqual(out["plan_to_seamless"][0]["action"], "resume_services")
+        self.assertEqual(out["running_where"]["app bots (gemini/perplexity)"], "laptop")
         self.assertNotIn(TOKEN, json.dumps(out))
 
     def test_visibility_structural_junk_is_502(self):
@@ -979,6 +984,9 @@ class Offload(Base):
         self.assertEqual((ex["profile"], ex["phase"], ex["dry_run"], ex["executed"]),
                          ("gaming", "dry_run", True, False))
         self.assertEqual(ex["steps"][0]["status"], "dry_run")
+        self.assertEqual(ex["notes"], ["routine extras: none defined — nothing to pause"])
+        self.assertEqual(ex["top_ram"], [{"name": "Android Studio (java)", "ram_mb": 1073, "count": 1}])
+        self.assertEqual((ex["est_ram_freed_mb"], ex["hibernated_chats"]), (1115, ["x-1"]))
         call = op.calls[0]
         self.assertEqual(call["url"], "http://127.0.0.1:17871/api/tools/hub_offload_mode_apply")
         self.assertEqual(call["body"], {"profile": "gaming", "reason": "from phone",

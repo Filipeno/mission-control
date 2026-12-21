@@ -960,6 +960,7 @@ class DeskHub:
         mode = out.get("offload_mode")
         plan = out.get("plan_to_seamless")
         return {"profile": out["profile"],
+                "profile_label": self._clean(out.get("profile_label"), 80),
                 "offload_mode": mode if mode in OFFLOAD_MODES else "",
                 "decided_host": self._clean(out.get("decided_host"), 40),
                 "decided_reason": self._clean(out.get("decided_reason"), 300),
@@ -969,6 +970,10 @@ class DeskHub:
                 "ram_freed_known": out.get("ram_freed_known") is True,
                 "services": [x for x in (self._clean_offload_service(s)
                                          for s in out["services"][:MAX_OFFLOAD_SERVICES]) if x],
+                "running_where": {self._clean(k, 80): self._clean(v, 60)
+                                  for k, v in list(out["running_where"].items())[:16]
+                                  if self._clean(k, 80) and self._clean(v, 60)}
+                                 if isinstance(out.get("running_where"), dict) else {},
                 "plan_to_seamless": [x for x in (self._clean_offload_step(s) for s in
                                                  (plan[:MAX_OFFLOAD_STEPS] if isinstance(plan, list) else [])) if x]}
 
@@ -999,8 +1004,19 @@ class DeskHub:
                 "paused_services": [x for x in (self._clean(s, 80) for s in
                                     (raw.get("paused_services")
                                      if isinstance(raw.get("paused_services"), list) else [])[:MAX_OFFLOAD_SERVICES]) if x],
-                "skipped": [x for x in (self._clean(s, 200) for s in
+                "skipped": [x for x in (self._clean(s, 300) for s in
                             (raw.get("skipped") if isinstance(raw.get("skipped"), list) else [])[:MAX_OFFLOAD_SERVICES]) if x],
+                "notes": [x for x in (self._clean(s, 300) for s in
+                          (raw.get("notes") if isinstance(raw.get("notes"), list) else [])[:MAX_OFFLOAD_SERVICES]) if x],
+                "top_ram": [{"name": self._clean(c.get("name"), 80),
+                             "ram_mb": self._bounded_count(c.get("ram_mb"), 10_000_000),
+                             "count": self._bounded_count(c.get("count"), 1000)}
+                            for c in (raw.get("top_ram") if isinstance(raw.get("top_ram"), list) else [])[:8]
+                            if isinstance(c, dict) and self._clean(c.get("name"), 80)],
+                "est_ram_freed_mb": self._bounded_count(raw.get("est_ram_freed_mb"), 10_000_000),
+                "hibernated_chats": [x for x in (self._clean(c, 128) for c in
+                                     (raw.get("hibernated_chats")
+                                      if isinstance(raw.get("hibernated_chats"), list) else [])[:100]) if x],
                 "stopped_local_model": self._clean(raw.get("stopped_local_model"), MAX_MODEL),
                 "ram_free_before_mb": self._bounded_count(raw.get("ram_free_before_mb"), 10_000_000),
                 "ram_free_after_mb": self._bounded_count(raw.get("ram_free_after_mb"), 10_000_000),

@@ -1626,6 +1626,7 @@ class DeskOffloadState(
     val ramFreedMb: Int, val ramFreedKnown: Boolean,
     val services: List<DeskOffloadService>,
     val planToSeamless: List<DeskOffloadStep>,
+    val runningWhere: Map<String, String> = emptyMap(),
 ) {
     fun host(name: String): DeskOffloadHost? = hosts.firstOrNull { it.name == name }
 }
@@ -1640,6 +1641,10 @@ class DeskOffloadExecution(
     val dryRun: Boolean, val executed: Boolean,
     val movedCount: Int, val queuedCount: Int,
     val pausedServices: List<String>, val skipped: List<String>,
+    val notes: List<String> = emptyList(),
+    val topRam: List<Pair<String, Int>> = emptyList(),
+    val estRamFreedMb: Int = 0, val hibernatedCount: Int = 0,
+    val movedByAgent: Map<String, Int> = emptyMap(),
     val stoppedLocalModel: String,
     val ramBeforeMb: Int, val ramAfterMb: Int, val ramKnown: Boolean, val ramFreedMb: Int,
     val steps: List<DeskOffloadStep>, val error: String,
@@ -1666,16 +1671,16 @@ object DeskOffload {
 
     fun profileLabel(profile: String): String = when (profile) {
         "seamless" -> "Seamless"
-        "essential" -> "Essential-only"
+        "essential" -> "Full performance — local model"
         "gaming" -> "Gaming"
         else -> profile
     }
 
     /** What the confirm dialog promises, per profile. Restore is one tap back to Seamless. */
     fun profileBlurb(profile: String): String = when (profile) {
-        "essential" -> "Cloud chats go to the laptop, pausable extras pause, PC RAM goes to the local model."
-        "gaming" -> "Cloud chats move to the laptop, local chats queue, local AI stops to free RAM for the game."
-        else -> "Restore everything: resume paused services, restart local AI, restore the previous offload mode."
+        "essential" -> "Everything to laptop, max RAM for local model. Paused work runs on the laptop or queues; nothing breaks."
+        "gaming" -> "Everything to laptop, local AI stopped for the game. Paused work runs on the laptop or queues."
+        else -> "Offloads to laptop, you notice nothing. Resumes everything Full performance/Gaming paused."
     }
 
     fun content(profile: String, reason: String, execute: Boolean): Map<String, Any?> =
@@ -1722,11 +1727,16 @@ object DeskOffload {
             "RAM free change since ${profileLabel(s.profile)} started: -${gbText(-s.ramFreedMb)} GB (measured)"
     }
 
-    /** The execution's RAM line for the result dialog, or "" when RAM was not measured. */
+    /** The execution's RAM line: estimate in preview, measured + 0-explanation in result. */
     fun executionRamText(e: DeskOffloadExecution): String = when {
+        e.dryRun && e.estRamFreedMb > 0 ->
+            "Estimated RAM freed: at least ~${e.estRamFreedMb} MB from build daemons, plus pausing/moving (measured after)"
         e.dryRun || !e.ramKnown -> ""
-        e.ramFreedMb >= 0 -> "PC RAM freed ${gbText(e.ramFreedMb)} GB (measured, " +
+        e.ramFreedMb > 0 -> "PC RAM freed ${gbText(e.ramFreedMb)} GB (measured, " +
             "${gbText(e.ramBeforeMb)} → ${gbText(e.ramAfterMb)} GB free)"
+        e.ramFreedMb == 0 -> "PC RAM freed 0 GB (measured, ${gbText(e.ramBeforeMb)} → " +
+            "${gbText(e.ramAfterMb)} GB free) — kill switches/gates stop future work and " +
+            "nothing heavy was running, so 0 now is expected; the RAM stays free for the local model"
         else -> "PC RAM free ${gbText(e.ramBeforeMb)} → ${gbText(e.ramAfterMb)} GB (measured)"
     }
 }
@@ -1786,6 +1796,12 @@ object DeskOffloadParse {
             ramFreedKnown = j.boolStrict("ram_freed_known") == true,
             services = services,
             planToSeamless = steps(j.optJSONArray("plan_to_seamless")),
+            runningWhere = (j.optJSONObject("running_where")?.let { o ->
+                o.keys().asSequence().take(16)
+                    .map { it to o.strStrict(it) }
+                    .filter { it.first.isNotBlank() && it.second.isNotBlank() }
+                    .toMap()
+            } ?: emptyMap()),
         )
     }
 
@@ -1805,6 +1821,18 @@ object DeskOffloadParse {
             movedCount = count("moved_chats"), queuedCount = count("queued_local_chats"),
             pausedServices = e.optJSONArray("paused_services").stringsStrict(),
             skipped = e.optJSONArray("skipped").stringsStrict(),
+            notes = e.optJSONArray("notes").stringsStrict(),
+            topRam = (e.optJSONArray("top_ram")?.let { a ->
+                (0 until minOf(a.length(), 8)).mapNotNull { a.optJSONObject(it) }
+                    .map { it.strStrict("name") to it.intIn("ram_mb", 0, 10_000_000) }
+                    .filter { it.first.isNotBlank() }
+            } ?: emptyList()),
+            estRamFreedMb = e.intIn("est_ram_freed_mb", 0, 10_000_000),
+            hibernatedCount = count("hibernated_chats"),
+            movedByAgent = (e.optJSONArray("moved_chats")?.let { a ->
+                (0 until minOf(a.length(), 100)).mapNotNull { a.optJSONObject(it) }
+                    .groupingBy { it.strStrict("agent").ifBlank { "claude" } }.eachCount()
+            } ?: emptyMap()),
             stoppedLocalModel = e.strStrict("stopped_local_model"),
             ramBeforeMb = e.intIn("ram_free_before_mb", 0, 10_000_000),
             ramAfterMb = e.intIn("ram_free_after_mb", 0, 10_000_000),

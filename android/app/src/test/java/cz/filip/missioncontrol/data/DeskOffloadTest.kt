@@ -32,7 +32,8 @@ private const val VISIBILITY = """{
   "services":[
     {"name":"mc-desk daemon","tier":"essential","reason":"control plane","in_gaming":"keep","in_essential":"keep"},
     {"name":"app bots (gemini/perplexity)","tier":"pausable","reason":"browser bots","in_gaming":"pause","in_essential":"pause"}],
-  "plan_to_seamless":[{"order":1,"action":"resume_services","target":"pc","detail":"resume","status":"planned"}]
+  "plan_to_seamless":[{"order":1,"action":"resume_services","target":"pc","detail":"resume","status":"planned"}],
+  "running_where":{"app bots (gemini/perplexity)":"laptop"}
 }"""
 
 private fun executionJson(profile: String = "gaming", execute: Boolean = false, phase: String? = null) = JSONObject(
@@ -41,7 +42,10 @@ private fun executionJson(profile: String = "gaming", execute: Boolean = false, 
       "moved_chats":${if (execute) """[{"id":"c-1","new_id":"c-9","agent":"claude"}]""" else "[]"},
       "queued_local_chats":${if (execute) """["c-2"]""" else "[]"},
       "paused_services":${if (execute) """["app bots (gemini/perplexity)"]""" else "[]"},
-      "skipped":["device lab / emulator (no pause hook)"],
+      "skipped":["working claude chat \"busy\" finishes on PC, then moves"],
+      "notes":["routine extras: none defined — nothing to pause"],
+      "top_ram":[{"name":"Android Studio (java)","ram_mb":1073,"count":1}],
+      "est_ram_freed_mb":1115,"hibernated_chats":["x-1"],
       "stopped_local_model":"${if (execute) "qwen36" else ""}",
       "ram_free_before_mb":6348,"ram_free_after_mb":${if (execute) 8192 else 6348},
       "ram_known":true,"ram_freed_mb":${if (execute) 1844 else 0},
@@ -91,9 +95,10 @@ class DeskOffloadTest {
         assertFalse(bad.online); assertFalse(bad.ramKnown)
         assertEquals("RAM not reported", DeskOffload.ramText(bad))
         assertEquals("Chats not reported", DeskOffload.chatsText(bad))
-        assertEquals("RAM freed since Essential-only started: 1.8 GB (measured)", DeskOffload.freedText(s))
+        assertEquals("RAM freed since Full performance — local model started: 1.8 GB (measured)", DeskOffload.freedText(s))
         assertEquals(2, s.services.size)
         assertEquals("resume_services", s.planToSeamless[0].action)
+        assertEquals("laptop", s.runningWhere["app bots (gemini/perplexity)"])
     }
 
     @Test fun visibilityMalformedIsNullNeverSeamless() {
@@ -133,7 +138,7 @@ class DeskOffloadTest {
         val dryEx = (dry as DeskResult.Ok).value
         assertTrue(dryEx.dryRun); assertFalse(dryEx.executed)
         assertEquals("dry_run", dryEx.phase)
-        assertEquals("", DeskOffload.executionRamText(dryEx))             // no RAM claim on a dry-run
+        assertTrue(DeskOffload.executionRamText(dryEx).startsWith("Estimated")) // estimate only on dry-run
         var body = JSONObject(t.sent[0].third!!)
         assertEquals("POST", t.sent[0].first)
         assertEquals("/api/desk/offload/apply", t.sent[0].second)
@@ -145,6 +150,12 @@ class DeskOffloadTest {
         val ex = (done as DeskResult.Ok).value
         assertEquals("done", ex.phase)
         assertEquals(1, ex.movedCount); assertEquals(1, ex.queuedCount)
+        assertEquals(mapOf("claude" to 1), ex.movedByAgent)
+        assertEquals(1, ex.hibernatedCount)
+        assertEquals(listOf("routine extras: none defined — nothing to pause"), ex.notes)
+        assertEquals(listOf("Android Studio (java)" to 1073), ex.topRam)
+        assertEquals(1115, ex.estRamFreedMb)
+        assertTrue(DeskOffload.executionRamText(dryEx).contains("Estimated RAM freed"))
         assertEquals("qwen36", ex.stoppedLocalModel)
         assertEquals("PC RAM freed 1.8 GB (measured, 6.2 → 8 GB free)", DeskOffload.executionRamText(ex))
         body = JSONObject(t.sent[1].third!!)
