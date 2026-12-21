@@ -1,0 +1,42 @@
+# D40 field tags (v0.27.38-0.27.41): palette input/clear/close and
+# chats search/clear are reachable and tappable by id alone.
+# Run after 00-login.yaml (same installed app, state kept).
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-palette-fab"
+- assertVisible:
+    id: "mc-sheet-palette"
+- tapOn:
+    id: "mc-palette-input"
+- inputText: "zzz"
+- assertVisible:
+    id: "mc-palette-clear"
+- tapOn:
+    id: "mc-palette-clear"
+- hideKeyboard
+- waitForAnimationToEnd
+- tapOn:
+    id: "mc-palette-close"
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-overview"
+    timeout: 10000
+- tapOn:
+    id: "mc-tab-chats"
+- assertVisible:
+    id: "mc-chats-search"
+- tapOn:
+    id: "mc-chats-search"
+- inputText: "zzz"
+- assertVisible:
+    id: "mc-chats-search-clear"
+- tapOn:
+    id: "mc-chats-search-clear"
+- hideKeyboard
+- waitForAnimationToEnd
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

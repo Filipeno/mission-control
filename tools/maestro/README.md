@@ -4,12 +4,18 @@ Automation tags shipped in the app: root `testTagsAsResourceId` +
 `mc-tab-<title>` / `mc-palette-fab` (v0.27.33), per-window
 `mc-sheet-*` / `mc-dialog-*` via `Modifier.mcTag` (v0.27.34, 27 sites),
 and `mc-login-url` / `mc-login-url-clear` / `mc-login-password` /
-`mc-login-submit` (v0.27.35).
+`mc-login-submit` (v0.27.35), and the D40 field/button tags
+(`mc-palette-input/clear/close`, `mc-chats-search(-clear)`, composer,
+approval, docs/todo/extras/settings/agents fields; v0.27.38-v0.27.41,
+84 mcTag ids in source).
 
 Proven on the PC AVD (Medium_Phone_API_37.0) 2026-12-20 with Maestro
 2.14.0 (`C:\Users\filip\maestro\maestro\bin\maestro.bat`, JDK 17):
 all three flows rc 0 — login against the fixture (incl. battery-exemption
-Allow), all six tabs, palette sheet tag + back out. The run also caught
+Allow), all six tabs, palette sheet tag + back out.
+Re-run 2026-12-21 on the v0.27.41 debug APK: flows 00-03 all rc 0,
+incl. new 03-field-tags (palette input/clear/close + chats
+search/clear tapped by D40 id alone). The run also caught
 a real crash: HomeScreen strict `getJSONObject("pc")` on a partial
 `/api/home` reply; sections are now `optJSONObject` and the fixture
 serves the home shape.
@@ -25,7 +31,8 @@ serves the home shape.
    Java 17+ (`JAVA_HOME` to a JDK 17) and `MAESTRO_CLI_NO_ANALYTICS=1`
    keeps it quiet.
 3. `maestro test tools/maestro/flows/00-login.yaml` then
-   `01-tabs.yaml`, `02-palette-sheet.yaml` (state carries over).
+   `01-tabs.yaml`, `02-palette-sheet.yaml`, `03-field-tags.yaml`
+   (state carries over).
 
 ## Flows
 
@@ -36,3 +43,5 @@ serves the home shape.
 - `01-tabs.yaml` — tap all six `mc-tab-*` tags, palette FAB visible.
 - `02-palette-sheet.yaml` — open palette, assert `mc-sheet-palette`,
   hide keyboard, back out. This is the sheet-window tag proof.
+- `03-field-tags.yaml` — D40 ids: palette input + clear + close,
+  chats search + clear, back to Overview FAB.
