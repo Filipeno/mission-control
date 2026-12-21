@@ -362,3 +362,7 @@ serves the home shape.
   echoes {id,auto}; tap mc-chats-auto-toggle-fixture-pinned arms
   AUTO (tier 0, toast confirms), tap again disarms. Fake-pi only.
   00-login gained extended waits after slow-AVD login flakes.
+- `53-palette-args-back-fixture.yaml` — palette args step
+  against fixture: run_command row (args_required=true) opens
+  mc-palette-args card, Back returns to rows; Run never tapped,
+  only POST /api/login in fake log. Fake-pi only.

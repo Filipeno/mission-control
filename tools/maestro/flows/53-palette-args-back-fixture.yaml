@@ -1,0 +1,38 @@
+# Palette args step against fixture: tapping the run_command row
+# (args_required=true, chat_id=fixture-pinned) opens the args card
+# instead of running; Back returns to the rows. Run never tapped,
+# so no palette action is executed. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-palette-fab"
+- assertVisible:
+    id: "mc-sheet-palette"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture palette command"
+    timeout: 20000
+- tapOn: "Fixture palette command"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-args"
+    timeout: 15000
+- assertVisible:
+    id: "mc-palette-args-run"
+- assertVisible: "Arguments for /fixture-pinned"
+- tapOn:
+    id: "mc-palette-args-back"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Fixture palette chat"
+    timeout: 15000
+- assertNotVisible:
+    id: "mc-palette-args"
+- tapOn:
+    id: "mc-palette-close"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-fab"
+    timeout: 10000
