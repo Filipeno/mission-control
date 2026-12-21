@@ -1,0 +1,34 @@
+# Needs Deny-with-reason against fixture approval: expand
+# mc-needs-add-reason, type in mc-needs-reason, tap Deny
+# (tier 0, POST /api/needs/approvals/fixture-a1/answer
+# decision=deny with the reason text; fake-pi default {}).
+# Card flips to its decided state. Fake-pi only, nothing
+# reaches a real backend. Allow/Always never tapped.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-needs"
+- extendedWaitUntil:
+    visible: "Fixture approval chat.*"
+    timeout: 20000
+- tapOn:
+    id: "mc-needs-add-reason"
+- extendedWaitUntil:
+    visible:
+      id: "mc-needs-reason"
+    timeout: 10000
+- tapOn:
+    id: "mc-needs-reason"
+- inputText: "Fixture deny reason"
+- assertVisible: "Fixture deny reason"
+- hideKeyboard
+- tapOn: "Deny"
+- extendedWaitUntil:
+    visible: "Denying.*|Denied.*"
+    timeout: 10000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

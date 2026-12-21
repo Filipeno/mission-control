@@ -221,3 +221,12 @@ serves the home shape.
   shows the text. Fake-pi only, no real backend.
   Retry/Fork/Stop never tapped.
   Proven 2026-12-21, flows 00+28 rc 0.
+- `29-needs-deny-reason-fixture.yaml` — Needs Deny with
+  reason against fixture approval: expand
+  `mc-needs-add-reason`, type in `mc-needs-reason`, tap
+  Deny (tier 0 POST
+  `/api/needs/approvals/fixture-a1/answer`
+  decision=deny + reason text, fake-pi default `{}`);
+  card flips to decided state. Fake-pi only, no real
+  backend. Allow/Always never tapped.
+  Proven 2026-12-21, flows 00+29 rc 0.
