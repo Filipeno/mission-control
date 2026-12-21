@@ -161,7 +161,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         OutlinedTextField(value = captureText, onValueChange = { captureText = it },
             label = { Text("Quick capture") }, modifier = Modifier.fillMaxWidth().mcTag("mc-extras-capture"), minLines = 2)
         Button(enabled = busy.isEmpty() && captureText.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().mcTag("mc-extras-capture-submit"), shape = RoundedCornerShape(10.dp),
             onClick = {
                 busy = "capture"; notice = null
                 val text = captureText.trim()
@@ -188,7 +188,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     Text(c.text, color = Mc.Text, fontSize = 13.sp)
                     Text("${c.source} · ${c.status}", color = Mc.Muted, fontSize = 11.sp)
                     if (c.status == "inbox") Row {
-                        TextButton(enabled = busy.isEmpty(), onClick = {
+                        TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-capture-brainstorm", c.id.toString())), enabled = busy.isEmpty(), onClick = {
                             busy = c.id
                             scope.launch {
                                 try {
@@ -200,7 +200,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                                 busy = ""
                             }
                         }) { Text(if (busy == c.id) "Routing…" else "Brainstorm") }
-                        TextButton(enabled = busy.isEmpty(), onClick = {
+                        TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-capture-done", c.id.toString())), enabled = busy.isEmpty(), onClick = {
                             busy = c.id
                             scope.launch {
                                 try {
@@ -227,7 +227,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             Text("DIGEST", color = Mc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("morning" to "Morning", "evening" to "Evening").forEach { (kind, label) ->
-                    Button(enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
+                    Button(modifier = Modifier.mcTag(keyedTag("mc-extras-digest", kind)), enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
                         busy = kind
                         scope.launch {
                             try {
@@ -252,7 +252,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             OutlinedTextField(value = ideaText, onValueChange = { ideaText = it },
                 label = { Text("Idea to draft, critique, merge") }, modifier = Modifier.fillMaxWidth().mcTag("mc-extras-idea"), minLines = 2)
             Button(enabled = busy.isEmpty() && ideaText.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().mcTag("mc-extras-brainstorm-start"), shape = RoundedCornerShape(10.dp),
                 onClick = {
                     busy = "bs"; val idea = ideaText.trim()
                     scope.launch {
@@ -274,7 +274,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                         color = Mc.Muted, fontSize = 11.sp)
                     if (s.plan.isNotBlank()) Text(s.plan, color = Mc.Text, fontSize = 12.sp)
                     Stage89Parse.nextStage(s.stage)?.let { next ->
-                        TextButton(enabled = busy.isEmpty(), onClick = {
+                        TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-session-advance", s.id.toString())), enabled = busy.isEmpty(), onClick = {
                             busy = s.id
                             scope.launch {
                                 try {
@@ -299,7 +299,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                         color = Mc.Text, fontSize = 13.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
+                    Button(modifier = Modifier.mcTag("mc-extras-kill-switch"), enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
                         busy = "kill"
                         scope.launch {
                             try {
@@ -311,7 +311,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                             busy = ""
                         }
                     }) { Text(if (busy == "kill") "…" else if (l.killed) "Release kill (main only)" else "Engage kill switch") }
-                    Button(enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
+                    Button(modifier = Modifier.mcTag("mc-extras-emulator-start"), enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
                         busy = "emu"
                         scope.launch {
                             try {
@@ -323,7 +323,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                             busy = ""
                         }
                     }) { Text(if (busy == "emu") "Starting…" else "Start emulator") }
-                    Button(enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
+                    Button(modifier = Modifier.mcTag("mc-extras-screenshot"), enabled = busy.isEmpty(), shape = RoundedCornerShape(10.dp), onClick = {
                         busy = "shot"
                         scope.launch {
                             try {
@@ -342,7 +342,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         OutlinedTextField(value = projectText, onValueChange = { projectText = it },
             label = { Text("Project name") }, modifier = Modifier.fillMaxWidth().mcTag("mc-extras-project"), singleLine = true)
         Button(enabled = busy.isEmpty() && projectText.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().mcTag("mc-extras-project-scan"), shape = RoundedCornerShape(10.dp),
             onClick = {
                 busy = "scan"; val project = projectText.trim()
                 scope.launch {
@@ -368,7 +368,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     adv.whatsnew.items.joinToString("") { "\n· $it" },
                     color = Mc.Muted, fontSize = 12.sp)
             adv.projects.forEach { p ->
-                TextButton(enabled = busy.isEmpty(), onClick = { projectText = p.name }) {
+                TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-project-pick", p.name)), enabled = busy.isEmpty(), onClick = { projectText = p.name }) {
                     Text("${p.name}${if (p.hasExtension) " · extension" else ""}" +
                         (if (p.path.isNotBlank()) " · ${p.path}" else ""))
                 }
@@ -386,7 +386,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     if (s.reason.isNotBlank()) Text(s.reason, color = Mc.Text, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (s.status == "applied") {
-                            TextButton(enabled = busy.isEmpty(), onClick = {
+                            TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-suggestion-undo", s.id.toString())), enabled = busy.isEmpty(), onClick = {
                                 busy = "undo:${s.id}"
                                 scope.launch {
                                     try {
@@ -399,7 +399,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                                 }
                             }) { Text(if (busy == "undo:${s.id}") "Undoing…" else "Undo") }
                         } else {
-                            TextButton(enabled = busy.isEmpty(), onClick = {
+                            TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-suggestion-apply", s.id.toString())), enabled = busy.isEmpty(), onClick = {
                                 busy = "apply:${s.id}"
                                 scope.launch {
                                     try {
@@ -411,7 +411,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                                     busy = ""
                                 }
                             }) { Text(if (busy == "apply:${s.id}") "Applying…" else "Apply") }
-                            TextButton(enabled = busy.isEmpty(), onClick = {
+                            TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-suggestion-dismiss", s.id.toString())), enabled = busy.isEmpty(), onClick = {
                                 busy = "dismiss:${s.id}"
                                 scope.launch {
                                     try {
@@ -457,7 +457,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                                 color = Mc.Text, fontSize = 12.sp,
                                 modifier = Modifier.weight(1f))
                             val runProject = e.project.ifBlank { projectText.trim() }
-                            TextButton(enabled = busy.isEmpty() && runProject.isNotBlank(),
+                            TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-tool-run", "${e.name}-${tool.name}")), enabled = busy.isEmpty() && runProject.isNotBlank(),
                                 onClick = {
                                     busy = "run:${e.name}/${tool.name}"
                                     scope.launch {
@@ -493,7 +493,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 (if (br.takeover) " · takeover ON (agents paused)" else ""),
                 color = Mc.Muted, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = busy.isEmpty(), onClick = {
+                TextButton(modifier = Modifier.mcTag("mc-extras-browser-start"), enabled = busy.isEmpty(), onClick = {
                     busy = "browser-start"
                     scope.launch {
                         try {
@@ -505,7 +505,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                         busy = ""
                     }
                 }) { Text(if (busy == "browser-start") "Starting…" else "Start") }
-                TextButton(enabled = busy.isEmpty(), onClick = {
+                TextButton(modifier = Modifier.mcTag("mc-extras-browser-takeover"), enabled = busy.isEmpty(), onClick = {
                     busy = "takeover"
                     scope.launch {
                         try {
@@ -526,7 +526,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 label = { Text("Login site (example.com)") },
                 modifier = Modifier.fillMaxWidth().mcTag("mc-extras-site"), singleLine = true)
             Button(enabled = busy.isEmpty() && siteText.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().mcTag("mc-extras-browser-login"), shape = RoundedCornerShape(10.dp),
                 onClick = {
                     busy = "login"; val site = siteText.trim()
                     scope.launch {
@@ -544,7 +544,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("$site needs fingerprint (first fill)", color = Mc.Text,
                         fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    TextButton(enabled = busy.isEmpty(), onClick = {
+                    TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-site-approve", site)), enabled = busy.isEmpty(), onClick = {
                         val act = ctx as? FragmentActivity
                         if (act == null) {
                             notice = "Fingerprint prompt unavailable here."
@@ -575,7 +575,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Trusted: $site", color = Mc.Muted, fontSize = 12.sp,
                         modifier = Modifier.weight(1f))
-                    TextButton(enabled = busy.isEmpty(), onClick = {
+                    TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-site-revoke", site)), enabled = busy.isEmpty(), onClick = {
                         busy = "revoke:$site"
                         scope.launch {
                             try {
@@ -610,7 +610,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                             color = Mc.Muted, fontSize = 11.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (c.status == "candidate") {
-                            TextButton(enabled = busy.isEmpty(), onClick = {
+                            TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-habit-build", c.id.toString())), enabled = busy.isEmpty(), onClick = {
                                 busy = "habit-build:${c.id}"
                                 scope.launch {
                                     try {
@@ -623,7 +623,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                                     busy = ""
                                 }
                             }) { Text(if (busy == "habit-build:${c.id}") "Building…" else "Build") }
-                            TextButton(enabled = busy.isEmpty(), onClick = {
+                            TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-habit-dismiss", c.id.toString())), enabled = busy.isEmpty(), onClick = {
                                 busy = "habit-dismiss:${c.id}"
                                 scope.launch {
                                     try {
@@ -637,7 +637,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                             }) { Text("Dismiss") }
                         }
                         if (c.status == "built") {
-                            TextButton(enabled = busy.isEmpty(), onClick = {
+                            TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-habit-use", c.id.toString())), enabled = busy.isEmpty(), onClick = {
                                 busy = "habit-use:${c.id}"
                                 scope.launch {
                                     try {
@@ -668,7 +668,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 label = { Text("TikTok / shared link") },
                 modifier = Modifier.fillMaxWidth().mcTag("mc-extras-idea-url"), singleLine = true)
             Button(enabled = busy.isEmpty() && ideaUrl.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().mcTag("mc-extras-idea-add"), shape = RoundedCornerShape(10.dp),
                 onClick = {
                     busy = "idea-add"; val url = ideaUrl.trim()
                     scope.launch {
@@ -689,7 +689,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     listOf("Keep" to "keep", "Skip" to "skip",
                         "Needs Filip" to "needs", "Process" to "process",
                         "Route" to "route").forEach { (label, verb) ->
-                        TextButton(enabled = busy.isEmpty(), onClick = {
+                        TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-idea-$verb", idea.id.toString())), enabled = busy.isEmpty(), onClick = {
                             busy = "idea-$verb:${idea.id}"
                             scope.launch {
                                 try {
@@ -729,7 +729,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(job.title, color = Mc.Text, fontSize = 12.sp,
                         modifier = Modifier.weight(1f))
-                    TextButton(enabled = busy.isEmpty(), onClick = {
+                    TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-inbox-ack", job.id.toString())), enabled = busy.isEmpty(), onClick = {
                         busy = "inbox-ack:${job.id}"
                         scope.launch {
                             try {
@@ -741,7 +741,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                             busy = ""
                         }
                     }) { Text(if (busy == "inbox-ack:${job.id}") "…" else "Ack") }
-                    TextButton(enabled = busy.isEmpty(), onClick = {
+                    TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-inbox-reask", job.id.toString())), enabled = busy.isEmpty(), onClick = {
                         busy = "inbox-reask:${job.id}"
                         scope.launch {
                             try {
@@ -791,7 +791,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         if (f23 != null) {
             Text("${f23.gaps.size} parity gaps · ${f23.stuckCount} stuck · unknown stays unknown",
                 color = Mc.Muted, fontSize = 12.sp)
-            Button(enabled = busy.isEmpty(), modifier = Modifier.fillMaxWidth(),
+            Button(enabled = busy.isEmpty(), modifier = Modifier.fillMaxWidth().mcTag("mc-extras-f23-probe"),
                 shape = RoundedCornerShape(10.dp), onClick = {
                     busy = "f23-probe"
                     scope.launch {
@@ -817,7 +817,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 label = { Text("Caretaker proposal (mc-desk)") },
                 modifier = Modifier.fillMaxWidth().mcTag("mc-extras-proposal"), singleLine = true)
             Button(enabled = busy.isEmpty() && proposalTitle.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().mcTag("mc-extras-f23-proposal"), shape = RoundedCornerShape(10.dp),
                 onClick = {
                     busy = "f23-proposal"; val title = proposalTitle.trim()
                     scope.launch {
@@ -842,7 +842,7 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     Text("${b.id} · ${b.files} files · ${if (b.verified) "verified" else "NOT verified"}" +
                         " · restore ${b.restoreTest.ifBlank { "not tested" }}",
                         color = Mc.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    TextButton(enabled = busy.isEmpty(), onClick = {
+                    TextButton(modifier = Modifier.mcTag(keyedTag("mc-extras-backup-verify", b.id.toString())), enabled = busy.isEmpty(), onClick = {
                         busy = "f23-verify:${b.id}"
                         scope.launch {
                             try {
