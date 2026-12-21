@@ -117,3 +117,10 @@ serves the home shape.
   closes the menu; erasing and typing "/" shows both commands,
   then the draft is erased. Send never tapped.
   Proven 2026-12-21, flows 00-14 rc 0.
+- `15-queue-fixture.yaml` — queue panel against fixture
+  `/api/desk/chats/fixture-recent/queue` (2 rows, phone + web
+  origins; pinned chat queue stays empty so flows 13/14 are
+  unchanged): opening the recent chat renders "Queued · 2" with
+  both numbered rows, the header toggle collapses to the header
+  only and expands back. Edit/Remove/Send now never tapped.
+  Proven 2026-12-21, flows 00-15 rc 0.

@@ -11,7 +11,7 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/needs    -> {items:[approval, question]} synthetic rows (health caps needs)
   GET  /api/palette?q= -> {items:[chat, engine]} synthetic rows, q substring-filtered
   GET  /api/sessions/{id} -> {session, rows:[user, claude], gates, proposals}
-  GET  /api/desk/chats/{id}/queue -> {id, state, queue: []}
+  GET  /api/desk/chats/{id}/queue -> {id, state, queue: [2 rows for fixture-recent, else []]}
   GET  /api/desk/commands?engine= -> {commands:[think, help]} engine-filtered
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
@@ -87,6 +87,14 @@ COMMANDS = [
 ]
 
 
+QUEUE = [
+    {"qid": "fixture-queue-1", "text": "Fixture queued first",
+     "origin": "phone", "created_at": "2026-12-21T09:10:00Z"},
+    {"qid": "fixture-queue-2", "text": "Fixture queued second",
+     "origin": "web", "created_at": "2026-12-21T09:11:00Z"},
+]
+
+
 SESSION_ROWS = [
     {"role": "user", "at": 1766307600.0, "text": "Fixture user message"},
     {"role": "claude", "at": 1766307660.0, "text": "Fixture assistant reply"},
@@ -155,7 +163,9 @@ class Handler(BaseHTTPRequestHandler):
             cmds = [c for c in COMMANDS if not engine or engine in c["engines"]]
             return self._send({"commands": cmds})
         if path.startswith("/api/desk/chats/") and path.endswith("/queue") and method == "GET":
-            return self._send({"id": path.split("/")[4], "state": "idle", "queue": []})
+            cid = path.split("/")[4]
+            rows = QUEUE if cid == "fixture-recent" else []
+            return self._send({"id": cid, "state": "idle", "queue": rows})
         if self.path == "/api/home":
             return self._send({
                 "pc": {"online": False, "helper": False},

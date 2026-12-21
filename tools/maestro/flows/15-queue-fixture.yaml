@@ -1,0 +1,46 @@
+# Queue panel against fixture /api/desk/chats/fixture-recent/queue:
+# opening the recent chat renders "Queued - 2" with both numbered
+# rows and their origins; the header toggle collapses to the header
+# only and expands back. Edit/Remove/Send now never tapped.
+# Pinned chat queue stays empty, so flows 13/14 are unchanged.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn: "Fixture recent chat"
+- extendedWaitUntil:
+    visible: "Queued.*2"
+    timeout: 20000
+- assertVisible: "Fixture queued first"
+- assertVisible: "Fixture queued second"
+- assertVisible: "from phone"
+- assertVisible: "from web"
+- assertVisible:
+    id: "mc-session-queue-expand-fixture-queue-1"
+- assertVisible:
+    id: "mc-composer"
+- tapOn:
+    id: "mc-session-queue-toggle"
+- extendedWaitUntil:
+    notVisible: "Fixture queued first"
+    timeout: 10000
+- assertVisible: "Queued.*2"
+- tapOn:
+    id: "mc-session-queue-toggle"
+- extendedWaitUntil:
+    visible: "Fixture queued first"
+    timeout: 10000
+- assertVisible: "Fixture queued second"
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
