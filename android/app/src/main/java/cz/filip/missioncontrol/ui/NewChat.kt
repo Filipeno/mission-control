@@ -528,7 +528,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                         Spacer(Modifier.width(10.dp))
                         Switch(
                             checked = auto, onCheckedChange = { if (!busy && loadingModel == null) auto = it },
-                            enabled = !anyBusy, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent),
+                            enabled = !anyBusy, modifier = Modifier.mcTag("mc-new-chat-auto"), colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent),
                         )
                     }
                 }

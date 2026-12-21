@@ -211,7 +211,7 @@ private fun AutoModeSection(pc: JSONObject, onSave: (JSONObject) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.weight(1f)) { Label("Auto mode") }
         if (saved == "requested") Text("saving…", color = Mc.Warn, fontSize = 12.sp, maxLines = 1, softWrap = false)
-        Switch(checked = enabled, onCheckedChange = { save(en = it) }, enabled = am != null, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
+        Switch(checked = enabled, onCheckedChange = { save(en = it) }, enabled = am != null, modifier = Modifier.mcTag("mc-local-ai-auto"), colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
     }
     @OptIn(ExperimentalLayoutApi::class)
     FlowRow(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {

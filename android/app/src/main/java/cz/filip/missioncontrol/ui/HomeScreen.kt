@@ -321,7 +321,7 @@ private fun AutoSleepTile(a: JSONObject, modifier: Modifier, call: (String, JSON
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("On", modifier = Modifier.weight(1f))
-                        Switch(checked = enabled, onCheckedChange = { call("/api/autosleep", JSONObject().put("enabled", it)) },
+                        Switch(checked = enabled, onCheckedChange = { call("/api/autosleep", JSONObject().put("enabled", it)) }, modifier = Modifier.mcTag("mc-home-autosleep"),
                             colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
                     }
                     Text("Sleep after idle", color = Mc.Muted, fontSize = 13.sp)

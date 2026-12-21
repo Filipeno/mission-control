@@ -22,6 +22,15 @@ class TestTagsTest {
         assertNotEquals(approvalTag("deny", "card-1"), approvalTag("allow", "card-1"))
     }
 
+    @Test fun keyedTagKeysRepeatedRows() {
+        assertEquals("mc-routine-toggle-morning-brief", keyedTag("mc-routine-toggle", "Morning Brief"))
+        assertEquals("mc-settings-kind-claude", keyedTag("mc-settings-kind", "claude"))
+        assertEquals("mc-needs-option-q1-yes-please", keyedTag("mc-needs-option", "q1-Yes, please!"))
+        assertEquals("mc-routine-toggle", keyedTag("mc-routine-toggle", "///"))
+        assertEquals("mc-routine-toggle", keyedTag("mc-routine-toggle", null))
+        assertNotEquals(keyedTag("mc-routine-toggle", "a"), keyedTag("mc-routine-toggle", "b"))
+    }
+
     @Test fun approvalTagSanitisesKeys() {
         assertEquals("mc-approval-deny-a-b-c", approvalTag("deny", "A/B:C"))
         assertEquals("mc-approval-deny-x", approvalTag("deny", "--x--"))

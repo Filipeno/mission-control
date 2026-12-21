@@ -208,8 +208,8 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         // ---- switches and sliders
         McCard {
             Label("Guard settings")
-            SwitchRow("Auto-handoff", "A chat over the context limit is handed off by itself.", v.settings.autoHandoff) { postSettings(JSONObject().put("auto_handoff", it)) }
-            SwitchRow("Block Opus", "Opus turns are stopped unless the chat is allowed.", v.settings.opusBlock) { postSettings(JSONObject().put("opus_block", it)) }
+            SwitchRow("Auto-handoff", "A chat over the context limit is handed off by itself.", v.settings.autoHandoff, "mc-usage-auto-handoff") { postSettings(JSONObject().put("auto_handoff", it)) }
+            SwitchRow("Block Opus", "Opus turns are stopped unless the chat is allowed.", v.settings.opusBlock, "mc-usage-block-opus") { postSettings(JSONObject().put("opus_block", it)) }
             SliderRow("Context warning", v.settings.ctxWarnPct, 10f..90f) { postSettings(JSONObject().put("ctx_warn_pct", it)) }
             SliderRow("5-hour limit warning", v.settings.limit5h, 30f..100f) { postSettings(JSONObject().put("limit_warn_5h", it)) }
             SliderRow("Weekly limit warning", v.settings.limit7d, 30f..100f) { postSettings(JSONObject().put("limit_warn_7d", it)) }
@@ -397,13 +397,13 @@ private fun ActionButton(text: String, primary: Boolean, enabled: Boolean, onCli
 }
 
 @Composable
-private fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, hint: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text(hint, color = Mc.Muted, fontSize = 12.sp)
         }
-        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
+        Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.mcTag(tag), colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
     }
 }
 

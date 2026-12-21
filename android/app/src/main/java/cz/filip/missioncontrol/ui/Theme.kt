@@ -146,3 +146,10 @@ fun McTheme(content: @Composable () -> Unit) {
 @OptIn(ExperimentalComposeUiApi::class)
 fun Modifier.mcTag(tag: String): Modifier =
     this.semantics { testTagsAsResourceId = true }.testTag(tag)
+
+/** Keyed automation id for repeated rows (routine, setting kind, question option):
+ *  prefix plus a sanitised [a-z0-9-] key, so rows on screen never share an id. */
+internal fun keyedTag(prefix: String, key: String?): String {
+    val clean = key?.lowercase()?.replace(Regex("[^a-z0-9]+"), "-")?.trim('-').orEmpty()
+    return if (clean.isEmpty()) prefix else "$prefix-$clean"
+}

@@ -366,7 +366,7 @@ private fun RoutineCard(
                 color = if (r.enabled) Mc.Good else Mc.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.width(6.dp))
-            Switch(checked = r.enabled, enabled = !toggling, onCheckedChange = onToggle)
+            Switch(checked = r.enabled, enabled = !toggling, onCheckedChange = onToggle, modifier = Modifier.mcTag(keyedTag("mc-routine-toggle", r.id)))
         }
         r.warnings.forEach { w ->
             Text(w, color = Mc.Bad, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))

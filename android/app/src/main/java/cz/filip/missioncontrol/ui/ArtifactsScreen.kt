@@ -357,7 +357,7 @@ private fun ArtifactPreview(meta0: ArtifactMeta, onBack: () -> Unit,
                     color = Mc.Muted, fontSize = 12.sp)
             }
             Switch(checked = networkOn, enabled = meta.networkAllowed,
-                onCheckedChange = { networkOn = it })
+                onCheckedChange = { networkOn = it }, modifier = Modifier.mcTag("mc-artifact-network"))
         }
         HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 8.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {

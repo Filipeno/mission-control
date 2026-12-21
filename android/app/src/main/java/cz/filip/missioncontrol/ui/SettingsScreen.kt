@@ -113,8 +113,8 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         if (st != null) {
             McCard {
                 Label("Notifications")
-                ToggleRow("Mute everything", st.optBoolean("muted")) { save(JSONObject().put("muted", it)) }
-                ToggleRow("Quiet hours (silent)", st.optBoolean("quiet_on")) { save(JSONObject().put("quiet_on", it)) }
+                ToggleRow("Mute everything", st.optBoolean("muted"), "mc-settings-muted") { save(JSONObject().put("muted", it)) }
+                ToggleRow("Quiet hours (silent)", st.optBoolean("quiet_on"), "mc-settings-quiet") { save(JSONObject().put("quiet_on", it)) }
                 if (st.optBoolean("quiet_on")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("From", color = Mc.Muted, modifier = Modifier.weight(1f))
@@ -131,12 +131,12 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 val kinds = st.getJSONObject("kinds")
                 for ((key, label) in listOf("claude" to "Claude (finished, waiting, errors)", "sleep" to "PC sleep warnings",
                     "room" to "Room sensor", "system" to "System (backups, other)", "host" to "Laptop (battery, streams, backup)")) {
-                    ToggleRow(label, kinds.optBoolean(key, true)) { save(JSONObject().put("kinds", JSONObject().put(key, it))) }
+                    ToggleRow(label, kinds.optBoolean(key, true), keyedTag("mc-settings-kind", key)) { save(JSONObject().put("kinds", JSONObject().put(key, it))) }
                 }
             }
             McCard {
                 Label("Daily digest")
-                ToggleRow("Evening digest", st.optBoolean("digest_on")) { save(JSONObject().put("digest_on", it)) }
+                ToggleRow("Evening digest", st.optBoolean("digest_on"), "mc-settings-digest") { save(JSONObject().put("digest_on", it)) }
                 if (st.optBoolean("digest_on")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Sent at", color = Mc.Muted, modifier = Modifier.weight(1f))
@@ -157,12 +157,12 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             }
             McCard {
                 Label("Approvals")
-                ToggleRow("Wake PC when I approve", st.optBoolean("wake_on_approve")) { save(JSONObject().put("wake_on_approve", it)) }
+                ToggleRow("Wake PC when I approve", st.optBoolean("wake_on_approve"), "mc-settings-wake-on-approve") { save(JSONObject().put("wake_on_approve", it)) }
                 Text("When you answer an approval while the PC sleeps, the Pi wakes it.", color = Mc.Muted, fontSize = 13.sp)
             }
             McCard {
                 Label("Ideas")
-                ToggleRow("Send audio instead of speech-to-text", st.optBoolean("ideas_audio")) { save(JSONObject().put("ideas_audio", it)) }
+                ToggleRow("Send audio instead of speech-to-text", st.optBoolean("ideas_audio"), "mc-settings-ideas-audio") { save(JSONObject().put("ideas_audio", it)) }
                 Text("Audio is saved next to the inbox message; Whisper transcription is not set up yet.", color = Mc.Muted, fontSize = 13.sp)
             }
         }
@@ -254,9 +254,9 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
 }
 
 @Composable
-private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun ToggleRow(label: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Mc.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
+        Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.mcTag(tag), colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent))
     }
 }

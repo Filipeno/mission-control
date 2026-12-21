@@ -155,9 +155,9 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
                     ).padding(vertical = 2.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    if (q.multiSelect) Checkbox(checked = sel, onCheckedChange = null, modifier = Modifier.padding(top = 10.dp, end = 10.dp),
+                    if (q.multiSelect) Checkbox(checked = sel, onCheckedChange = null, modifier = Modifier.padding(top = 10.dp, end = 10.dp).mcTag(keyedTag("mc-needs-option", n.id + "-" + o.label)),
                         colors = CheckboxDefaults.colors(checkedColor = Mc.Accent, checkmarkColor = Mc.OnAccent, uncheckedColor = Mc.Muted))
-                    else RadioButton(selected = sel, onClick = null, modifier = Modifier.padding(top = 10.dp, end = 10.dp),
+                    else RadioButton(selected = sel, onClick = null, modifier = Modifier.padding(top = 10.dp, end = 10.dp).mcTag(keyedTag("mc-needs-option", n.id + "-" + o.label)),
                         colors = RadioButtonDefaults.colors(selectedColor = Mc.Accent, unselectedColor = Mc.Muted))
                     Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                         Text(o.label, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
