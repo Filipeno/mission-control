@@ -175,7 +175,7 @@ fun PlanScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             TextButton(onClick = { reload++ }, modifier = Modifier.heightIn(min = 44.dp)) {
                 Text("Refresh", color = Mc.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
-            IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) {
+            IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-plan-settings").padding(bottom = 2.dp)) {
                 Icon(Icons.Filled.Settings, "Settings", tint = Mc.Muted)
             }
         }

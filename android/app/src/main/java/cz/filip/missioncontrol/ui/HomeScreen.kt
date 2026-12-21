@@ -166,7 +166,7 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                     modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50))
                         .background(if (good) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
                 )
-                IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp).size(48.dp)) {
+                IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-home-settings").padding(bottom = 2.dp).size(48.dp)) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
                 }
             }

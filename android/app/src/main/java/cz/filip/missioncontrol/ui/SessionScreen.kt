@@ -518,7 +518,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 ?.optInt("context_pct", -1)?.takeIf { it in 0..100 }
         val state = s?.optString("state")?.takeIf { it.isNotBlank() } ?: desk?.state ?: ""
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Accent) }
+            IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-session-back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Accent) }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
                 Text(title, color = Mc.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
@@ -549,7 +549,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
             }
-            if (isDeskChat) IconButton(onClick = { showArtifacts = true }, modifier = Modifier.size(44.dp)) {
+            if (isDeskChat) IconButton(onClick = { showArtifacts = true }, modifier = Modifier.mcTag("mc-session-artifacts").size(44.dp)) {
                 Text("▦", color = Mc.Accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { contentDescription = "Artifacts" })
             }
@@ -918,7 +918,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     if (isDeskChat) {
                         var menu by remember { mutableStateOf(false) }
                         Box(Modifier.padding(bottom = 3.dp)) {
-                            IconButton(onClick = { menu = true }, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)) {
+                            IconButton(onClick = { menu = true }, modifier = Modifier.mcTag("mc-session-actions").size(44.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)) {
                                 Text("⋮", color = Mc.Text, fontSize = 20.sp,
                                     modifier = Modifier.semantics { contentDescription = "Chat actions" })
                             }

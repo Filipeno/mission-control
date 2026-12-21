@@ -140,7 +140,7 @@ fun ArtifactsScreen(chatId: String, chatTitle: String, onBack: () -> Unit,
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-artifacts-back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Accent)
             }
             Column(Modifier.weight(1f)) {
@@ -152,7 +152,7 @@ fun ArtifactsScreen(chatId: String, chatTitle: String, onBack: () -> Unit,
             else IconButton(onClick = {
                 refreshing = true
                 scope.launch { load(); refreshing = false }
-            }) { Icon(Icons.Filled.Refresh, "Refresh artifacts", tint = Mc.Muted) }
+            }, modifier = Modifier.mcTag("mc-artifacts-refresh")) { Icon(Icons.Filled.Refresh, "Refresh artifacts", tint = Mc.Muted) }
         }
         HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 8.dp))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -300,7 +300,7 @@ private fun ArtifactPreview(meta0: ArtifactMeta, onBack: () -> Unit,
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 10.dp),
             verticalAlignment = Alignment.Top) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-artifacts-detail-back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to artifacts", tint = Mc.Accent)
             }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {

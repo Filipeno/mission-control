@@ -100,7 +100,7 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (showBack) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Mc.Text) }
+            if (showBack) IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-settings-back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Mc.Text) }
             Header("Settings")
         }
         error?.let { McCard { Text(it, color = Mc.Bad) } }

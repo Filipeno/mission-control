@@ -251,7 +251,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 val d = data
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.weight(1f)) { Header(when (section) { ClaudeSection.Needs -> "Needs"; ClaudeSection.Chats -> "Chats"; ClaudeSection.Usage -> "Usage" }) }
-                    IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) {
+                    IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-claude-settings").padding(bottom = 2.dp)) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
                     }
                 }

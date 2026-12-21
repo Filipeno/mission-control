@@ -167,7 +167,7 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                             .background(if (ok) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
-                IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) {
+                IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-system-settings").padding(bottom = 2.dp)) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
                 }
             }

@@ -146,7 +146,7 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             Box(Modifier.weight(1f)) { Header("Docs") }
             Text("On the Pi", color = Mc.Good, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50)).background(Mc.GoodBg).padding(horizontal = 12.dp, vertical = 6.dp))
-            IconButton(onClick = onSettings, modifier = Modifier.padding(bottom = 2.dp)) { Icon(Icons.Filled.Settings, "Settings", tint = Mc.Muted) }
+            IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-docs-settings").padding(bottom = 2.dp)) { Icon(Icons.Filled.Settings, "Settings", tint = Mc.Muted) }
         }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, Mc.Border, RoundedCornerShape(16.dp)).background(Mc.Card).padding(5.dp)) {
             val waitingPlans = list?.optJSONArray("plans").objs().count { it.optBoolean("waiting") }
@@ -286,7 +286,7 @@ private fun DocDetail(slug: String, onBack: () -> Unit, modifier: Modifier) {
     if (pdf) { PdfViewer(slug, d?.optString("title").orEmpty(), onBack = { pdf = false }); return }
     Column(modifier.fillMaxSize().imePadding()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 12.dp, end = 16.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Text) }
+            IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-docs-detail-back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Text) }
             Text(d?.optString("title") ?: "…", color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
