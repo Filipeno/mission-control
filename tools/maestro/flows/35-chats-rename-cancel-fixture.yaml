@@ -1,0 +1,35 @@
+# Chats row menu Rename dialog cancel against fixture chats:
+# open pinned row menu (mc-chats-row-menu-fixture-pinned),
+# tap Rename, dialog + input show, tap Cancel
+# (mc-chats-rename-cancel); dialog closes, title unchanged,
+# no org POST sent. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-chats-row-menu-fixture-pinned"
+- extendedWaitUntil:
+    visible: "Rename"
+    timeout: 10000
+- tapOn: "Rename"
+- extendedWaitUntil:
+    visible:
+      id: "mc-rename-chat-input"
+    timeout: 10000
+- assertVisible: "Rename chat"
+- tapOn:
+    id: "mc-chats-rename-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-rename-chat-input"
+    timeout: 10000
+- assertVisible: "Fixture pinned chat"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

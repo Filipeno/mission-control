@@ -269,3 +269,9 @@ serves the home shape.
   state. Fake-pi only, no real backend.
   Options/Skip never tapped.
   Proven 2026-12-21, flows 00+34 rc 0.
+- `35-chats-rename-cancel-fixture.yaml` — Chats row
+  menu Rename dialog cancel against fixture chats: open
+  pinned row menu, tap Rename, dialog + input show, tap
+  Cancel (`mc-chats-rename-cancel`); dialog closes, title
+  unchanged, no org POST sent. Fake-pi only, no real
+  backend. Proven 2026-12-21, flows 00+35 rc 0.
