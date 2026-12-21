@@ -106,6 +106,14 @@ class DeskEngine(
         models.any { it.id == defaultModel } -> defaultModel
         else -> models.first().id
     }
+
+    /**
+     * The effort to preselect: routing default (2026-12-21) is a new Claude
+     * chat on Sonnet/low, visibly preselected with manual override. Other
+     * engines keep "" (their own default).
+     */
+    fun preselectedEffort(): String =
+        if (id == "claude" && efforts.contains("low")) "low" else ""
 }
 
 /** The answer of POST/DELETE/GET /api/desk/local/load. [state] is idle|loading|loaded|failed|cancelled. */

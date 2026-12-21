@@ -46,6 +46,7 @@ class DeskApiTest {
         assertTrue(claude.available); assertEquals("Hard coding", claude.goodFor); assertEquals("", claude.reason)
         assertEquals(listOf("low", "medium", "high"), claude.efforts)
         assertEquals("sonnet", claude.preselectedModel())
+        assertEquals("low", claude.preselectedEffort()) // routing default: Sonnet/low
         assertNull(claude.models[0].loaded)                 // missing loaded = unknown, not false
         assertNull(claude.models[1].loaded)                 // explicit null too
         val local = d.engine("local")!!
