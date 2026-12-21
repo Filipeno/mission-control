@@ -337,3 +337,8 @@ serves the home shape.
   High (mc-new-session-choice-effort-high), tap Accept edits
   (mc-new-session-choice-permission-mode-acceptedits), Cancel.
   Bypass and Start never tapped.
+- `48-new-session-model-repick-fixture.yaml` — New-session
+  Model re-pick against fixture: tap Sonnet
+  (mc-new-session-choice-model-sonnet), re-pick Opus
+  (mc-new-session-choice-model-opus), Cancel.
+  Start never tapped.
