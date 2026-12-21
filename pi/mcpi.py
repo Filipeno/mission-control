@@ -578,6 +578,14 @@ def build_home(state: AppState) -> dict:
 
 # ---------------------------------------------------------------- HTTP API
 
+PERMISSIONS_POLICY = (
+    b"accelerometer=(), ambient-light-sensor=(), autoplay=(), bluetooth=(), "
+    b"camera=(), clipboard-read=(), clipboard-write=(self), display-capture=(), "
+    b"encrypted-media=(), fullscreen=(self), geolocation=(), gyroscope=(), "
+    b"hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()"
+)
+
+
 class SecurityHeadersMiddleware:
     """Stamp hardening headers on every HTTP response (pure ASGI, no body
     buffering, so long-poll/download responses stream untouched). mc-pi
@@ -598,7 +606,10 @@ class SecurityHeadersMiddleware:
                 present = {k.lower() for k, _v in headers}
                 for name, value in ((b"x-content-type-options", b"nosniff"),
                                     (b"referrer-policy", b"no-referrer"),
-                                    (b"cache-control", b"no-store")):
+                                    (b"cache-control", b"no-store"),
+                                    (b"permissions-policy", PERMISSIONS_POLICY),
+                                    (b"cross-origin-opener-policy", b"same-origin"),
+                                    (b"cross-origin-resource-policy", b"same-origin")):
                     if name not in present:
                         headers.append((name, value))
             await send(message)

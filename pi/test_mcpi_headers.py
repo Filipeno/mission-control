@@ -21,11 +21,15 @@ def run(headers):
     return {k.decode().lower(): v.decode() for k, v in sent[0]["headers"]}
 
 
-def test_stamps_all_three():
+def test_stamps_all_six():
     h = run([(b"content-type", b"application/json")])
     assert h["x-content-type-options"] == "nosniff"
     assert h["referrer-policy"] == "no-referrer"
     assert h["cache-control"] == "no-store"
+    assert "camera=()" in h["permissions-policy"]
+    assert "clipboard-write=(self)" in h["permissions-policy"]
+    assert h["cross-origin-opener-policy"] == "same-origin"
+    assert h["cross-origin-resource-policy"] == "same-origin"
 
 
 def test_handler_cache_control_wins():
