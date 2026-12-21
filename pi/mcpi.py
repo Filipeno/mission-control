@@ -578,6 +578,34 @@ def build_home(state: AppState) -> dict:
 
 # ---------------------------------------------------------------- HTTP API
 
+class SecurityHeadersMiddleware:
+    """Stamp hardening headers on every HTTP response (pure ASGI, no body
+    buffering, so long-poll/download responses stream untouched). mc-pi
+    serves only authenticated API JSON/images, so no-store is the safe
+    default; a handler's own Cache-Control still wins."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message.get("type") == "http.response.start":
+                headers = message.setdefault("headers", [])
+                present = {k.lower() for k, _v in headers}
+                for name, value in ((b"x-content-type-options", b"nosniff"),
+                                    (b"referrer-policy", b"no-referrer"),
+                                    (b"cache-control", b"no-store")):
+                    if name not in present:
+                        headers.append((name, value))
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 def make_app(state: AppState):
     from fastapi import Body, FastAPI, HTTPException, Request
     from fastapi.responses import FileResponse, JSONResponse, Response
@@ -593,6 +621,7 @@ def make_app(state: AppState):
         yield
 
     app = FastAPI(title="mc-pi", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.add_middleware(SecurityHeadersMiddleware)
 
     def bearer(req: Request) -> str:
         h = req.headers.get("authorization", "")
@@ -2322,7 +2351,7 @@ def main():
             sys.exit(f"{ENV_FILE}: no PC_TOKEN. Run: python3 mcpi.py setup")
         pcw_secrets(cfg)   # fail early if pc-waker.env is unreadable
         uvicorn.run(make_app(AppState(cfg)), host=cfg["BIND"], port=int(cfg["PORT"]),
-                    log_level="warning", access_log=False)
+                    log_level="warning", access_log=False, server_header=False)
     else:
         sys.exit(__doc__)
 
