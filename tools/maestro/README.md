@@ -352,3 +352,8 @@ serves the home shape.
   (mc-new-session-choice-permission-mode-auto), re-pick Default
   (mc-new-session-choice-permission-mode-default), Cancel.
   Bypass/Start never tapped.
+- `51-graphify-explore-fixture.yaml` — Graphify Explore against
+  fixture: fake-pi has no /api/desk/graphify/* route, status shows
+  relay_bad_response (502); type query, tap Explore
+  (mc-graphify-explore), honest "mc-pi sent no Graphify graph"
+  error, no crash. Fake-pi only.

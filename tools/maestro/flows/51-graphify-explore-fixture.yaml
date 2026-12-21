@@ -1,0 +1,40 @@
+# Graphify Explore against fixture: fake-pi has no
+# /api/desk/graphify/* route, so status load shows the honest
+# "relay_bad_response (502)" message (fake-pi unknown desk route); typing a query and tapping
+# Explore (mc-graphify-explore) POSTs the query and shows the
+# honest "mc-pi sent no Graphify graph" error, no crash, no graph drawn. Fake-pi only.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-more"
+- extendedWaitUntil:
+    visible:
+      id: "mc-segment-graphify"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-graphify"
+- extendedWaitUntil:
+    visible:
+      id: "mc-graphify-search"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*relay_bad_response.*502.*"
+    timeout: 20000
+- tapOn:
+    id: "mc-graphify-search"
+- inputText: "fixture"
+- hideKeyboard
+- waitForAnimationToEnd
+- tapOn:
+    id: "mc-graphify-explore"
+- extendedWaitUntil:
+    visible: ".*sent no Graphify graph.*"
+    timeout: 20000
+- assertVisible:
+    id: "mc-graphify-search"
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
