@@ -94,6 +94,11 @@ PALETTE = [
      "action": {"type": "run_command", "target_id": "fixture-pick",
                 "params": {"args_required": "true",
                            "args_hint": "Fixture arguments"}}},
+    {"id": "palette:fixture-auto-toggle", "kind": "action",
+     "title": "Fixture palette auto toggle",
+     "subtitle": "toggle_auto pending-confirm fixture", "tier": "0",
+     "action": {"type": "toggle_auto", "target_id": "fixture-pinned",
+                "params": {"auto": True, "pending_count": 2}}},
     {"id": "palette:fixture-engine", "kind": "engine", "title": "Fixture palette engine",
      "subtitle": "codex fixture", "tier": "0",
      "action": {"type": "new_chat", "target_id": "codex",
@@ -223,6 +228,22 @@ class Handler(BaseHTTPRequestHandler):
             items = [i for i in PALETTE
                      if not q or q in i["title"].lower() or q in i["subtitle"].lower()]
             return self._send({"items": items, "query": q})
+        if self.path == "/api/palette/run" and method == "POST":
+            # AUTO-on with pending approvals: 409 until confirm_pending,
+            # like mc-pi/daemon; the cancel flow never confirms.
+            try:
+                body = json.loads(raw or b"{}")
+            except ValueError:
+                body = {}
+            params = body.get("params") or {}
+            if body.get("action") == "toggle_auto" and not params.get("confirm_pending"):
+                return self._send(
+                    {"error": "auto_pending_confirm",
+                     "detail": "Fixture: 2 pending approvals/questions would be answered."},
+                    409)
+            return self._send({"ok": True, "action": body.get("action", ""),
+                               "target_id": body.get("target_id", ""),
+                               "detail": "Fixture palette run ok"})
         if self.path == "/api/desk/chats" and method == "GET":
             return self._send({"chats": CHATS})
         path = urlparse(self.path).path

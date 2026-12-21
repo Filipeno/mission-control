@@ -371,3 +371,6 @@ serves the home shape.
   query 'pick command') opens pick-a-chat step, Back returns to
   rows; no chat tapped, only POST /api/login in fake log.
   Fake-pi only.
+- `55-palette-auto-cancel-fixture.yaml` — palette AUTO-on confirm
+  card against fixture (409 auto_pending_confirm): Cancel dismisses
+  it with the untouched notice, nothing is confirmed. Fake-pi only.
