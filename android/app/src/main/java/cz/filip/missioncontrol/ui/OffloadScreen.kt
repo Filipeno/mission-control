@@ -234,8 +234,8 @@ fun OffloadScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     },
                 )
                 Text(
-                    "Seamless: offloads to laptop, you notice nothing (applies at once). " +
-                        "Full performance/Gaming preview first — nothing changes until you confirm.",
+                    "Seamless: chats + heavy work (emulator/Maestro, bots, routines) on laptop, you notice nothing (applies at once). " +
+                        "Full performance/Gaming preview first — nothing changes until you confirm. Local mode (offload pc) keeps everything on the PC.",
                     color = Mc.Muted, fontSize = 11.5.sp,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -267,7 +267,7 @@ fun OffloadScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     }
                     if (pausable.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
-                        Text("Runs on laptop / queues in Full performance/Gaming: ${pausable.joinToString(", ")}",
+                        Text("Heavy work runs on laptop in Seamless/Full performance/Gaming (queues if laptop away in Full/Gaming; PC only in local mode or logged fallback): ${pausable.joinToString(", ")}",
                             color = Mc.Muted, fontSize = 12.5.sp)
                     }
                     if (d.runningWhere.isNotEmpty()) {
