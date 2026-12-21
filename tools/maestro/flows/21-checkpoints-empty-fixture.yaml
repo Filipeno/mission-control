@@ -1,0 +1,53 @@
+# Checkpoints empty state against fixture checkpoints route:
+# the recent chat has no checkpoints (fixture returns [] for every
+# chat except fixture-pinned, undo_checkpoint_id ""), so session
+# actions shows Checkpoints count 0 and the sheet shows the
+# empty-state text with no checkpoint rows and no restore action.
+# Back returns to the session composer. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn: "Fixture recent chat"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- tapOn:
+    id: "mc-session-actions"
+- extendedWaitUntil:
+    visible: "Checkpoints.*0"
+    timeout: 20000
+- assertVisible: "Undo last turn"
+- assertVisible: "Artifacts"
+- tapOn: "Checkpoints.*0"
+- extendedWaitUntil:
+    visible:
+      id: "mc-sheet-checkpoint"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "No checkpoints yet.*"
+    timeout: 20000
+- assertNotVisible: "Fixture checkpoint newest"
+- assertNotVisible: "Allow restore"
+- assertNotVisible:
+    id: "mc-checkpoint-restore"
+# First back collapses the sheet, second dismisses it (as flow 20).
+- pressKey: back
+- pressKey: back
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

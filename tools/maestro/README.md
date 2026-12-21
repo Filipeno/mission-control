@@ -160,3 +160,9 @@ serves the home shape.
   and its preview loaded with no row tap, Deny clears to
   pick-a-checkpoint. Restore never tapped.
   Proven 2026-12-21, flows 00+20 rc 0.
+- `21-checkpoints-empty-fixture.yaml` — checkpoints empty state
+  against fixture checkpoints route (recent chat returns `[]`):
+  session actions shows Checkpoints count 0, sheet shows
+  "No checkpoints yet." with no rows and no restore action,
+  back returns to the session composer.
+  Proven 2026-12-21, flows 00+21 rc 0.
