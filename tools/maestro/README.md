@@ -41,7 +41,7 @@ serves the home shape.
    `12-palette-fixture.yaml`,
    `13-session-fixture.yaml`, `14-slash-fixture.yaml`,
    `15-queue-fixture.yaml`, `16-checkpoints-fixture.yaml`,
-   `17-checkpoint-modes-fixture.yaml`
+   `17-checkpoint-modes-fixture.yaml`, `18-artifacts-fixture.yaml`
    (state carries over).
 
 ## Flows
@@ -140,3 +140,10 @@ serves the home shape.
   drops the file row with no "No file changes" note, Both restores
   both; each tap refetches. Deny clears, Restore never tapped.
   Proven 2026-12-21, flows 00-17 rc 0.
+- `18-artifacts-fixture.yaml` — artifacts list +
+  preview against fixture `/api/artifacts` (pinned chat: md report
+  v2 with 2 versions + text notes; other chats empty): report opens
+  on the v2 markdown heading/body, the v1 chip refetches metadata +
+  download bytes and renders v1, v2 restores it, notes render as
+  mono text. Share/Download/Open asserted, never tapped.
+  Proven 2026-12-21, flows 00-18 rc 0.

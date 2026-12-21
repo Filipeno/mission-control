@@ -1,0 +1,92 @@
+# Artifacts list + preview against the fixture /api/artifacts routes:
+# the pinned chat lists an md report (v2, 2 versions) and text notes;
+# opening the report renders the v2 markdown heading/body, the v1
+# version chip refetches metadata+bytes and renders v1, v2 restores
+# it; back lists again, notes render as mono text. Share/Download/
+# Open are asserted visible but never tapped. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn: "Fixture pinned chat"
+- extendedWaitUntil:
+    visible: "Fixture user message"
+    timeout: 20000
+- tapOn:
+    id: "mc-session-artifacts"
+- extendedWaitUntil:
+    visible: "Fixture artifact report"
+    timeout: 20000
+- assertVisible: "Fixture artifact notes"
+- assertVisible: ".*2 versions.*"
+- assertVisible:
+    id: "mc-artifacts-refresh"
+- tapOn: "Fixture artifact report"
+- extendedWaitUntil:
+    visible: "Fixture artifact heading two"
+    timeout: 20000
+- assertVisible: "Fixture artifact body version two."
+- assertVisible:
+    id: "mc-artifact-version-2"
+- assertVisible:
+    id: "mc-artifact-version-1"
+- assertVisible:
+    id: "mc-artifact-share"
+- assertVisible:
+    id: "mc-artifact-download"
+- tapOn:
+    id: "mc-artifact-version-1"
+- extendedWaitUntil:
+    visible: "Fixture artifact heading one"
+    timeout: 20000
+- assertVisible: "Fixture artifact body version one."
+- assertNotVisible: "Fixture artifact body version two."
+- tapOn:
+    id: "mc-artifact-version-2"
+- extendedWaitUntil:
+    visible: "Fixture artifact heading two"
+    timeout: 20000
+- assertVisible: "Fixture artifact body version two."
+# Open sits off-screen right in the horizontal actions row;
+# swipe the row itself (scrollUntilVisible swipes screen centre,
+# which lands in the preview body and never moves the row).
+- swipe:
+    start: 85%, 17%
+    end: 15%, 17%
+- swipe:
+    start: 85%, 17%
+    end: 15%, 17%
+- assertVisible:
+    id: "mc-artifact-open"
+- tapOn:
+    id: "mc-artifacts-detail-back"
+- extendedWaitUntil:
+    visible: "Fixture artifact notes"
+    timeout: 20000
+- tapOn: "Fixture artifact notes"
+- extendedWaitUntil:
+    visible: ".*Fixture artifact notes body.*"
+    timeout: 20000
+- tapOn:
+    id: "mc-artifacts-detail-back"
+- extendedWaitUntil:
+    visible: "Fixture artifact report"
+    timeout: 20000
+- tapOn:
+    id: "mc-artifacts-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"

@@ -15,6 +15,9 @@ Android app to log in and render its shells against synthetic data:
   GET  /api/desk/commands?engine= -> {commands:[think, help]} engine-filtered
   GET  /api/desk/chats/{id}/checkpoints -> {id, checkpoints:[2 rows for fixture-pinned, else []], undo_checkpoint_id}
   GET  /api/desk/chats/{id}/checkpoints/{cid}/preview?mode= -> mode-shaped: files=1 file/0 msgs, conversation=0 files/2 msgs, both=both
+  GET  /api/artifacts?chat_id= -> {chat_id, artifacts:[md report v2 + text notes for fixture-pinned, else []]}
+  GET  /api/artifacts/{id}?chat_id=&version= -> {artifact: metadata for that version}
+  GET  /api/artifacts/{id}/download?chat_id=&version= -> raw version-shaped bytes
   anything else      -> {} with the request logged to stdout, so a flow
                         run shows exactly which endpoints still need shapes.
 
@@ -109,6 +112,42 @@ CHECKPOINTS = [
 ]
 
 
+ARTIFACT_BODIES = {
+    ("fixture-artifact-report", 1):
+        "# Fixture artifact heading one\n\nFixture artifact body version one.\n",
+    ("fixture-artifact-report", 2):
+        "# Fixture artifact heading two\n\nFixture artifact body version two.\n",
+    ("fixture-artifact-notes", 1): "Fixture artifact notes body.\n",
+}
+
+
+def artifact_meta(aid, version=None):
+    specs = {
+        "fixture-artifact-report": ("Fixture artifact report", "md",
+                                    "text/markdown", "fixture-report.md", [1, 2]),
+        "fixture-artifact-notes": ("Fixture artifact notes", "text",
+                                   "text/plain", "fixture-notes.txt", [1]),
+    }
+    if aid not in specs:
+        return None
+    title, kind, mime, filename, versions = specs[aid]
+    if version is None:
+        version = versions[-1]
+    if version not in versions:
+        return None
+    def size(v):
+        return len(ARTIFACT_BODIES[(aid, v)].encode())
+    return {"id": aid, "chat_id": "fixture-pinned", "title": title,
+            "kind": kind, "mime": mime, "filename": filename,
+            "size": size(version), "version": version,
+            "versions": [{"version": v, "size": size(v),
+                          "created_at": "2026-12-21T09:3%d:00Z" % v,
+                          "sha256": ""} for v in versions],
+            "network_allowed": False,
+            "created_at": "2026-12-21T09:31:00Z",
+            "updated_at": "2026-12-21T09:32:00Z"}
+
+
 SESSION_ROWS = [
     {"role": "user", "at": 1766307600.0, "text": "Fixture user message"},
     {"role": "claude", "at": 1766307660.0, "text": "Fixture assistant reply"},
@@ -120,6 +159,13 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_bytes(self, body, mime):
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -204,6 +250,29 @@ class Handler(BaseHTTPRequestHandler):
                 "deletions": 1 if show_files else 0,
                 "messages_removed": 0 if mode == "files" else 2,
                 "summary": "Fixture preview summary"})
+        if path == "/api/artifacts" and method == "GET":
+            cid = (parse_qs(urlparse(self.path).query).get("chat_id") or [""])[0]
+            rows = ([artifact_meta("fixture-artifact-report"),
+                     artifact_meta("fixture-artifact-notes")]
+                    if cid == "fixture-pinned" else [])
+            return self._send({"chat_id": cid, "artifacts": rows})
+        if (len(parts) in (4, 5) and parts[1:3] == ["api", "artifacts"]
+                and method == "GET"):
+            query = parse_qs(urlparse(self.path).query)
+            cid = (query.get("chat_id") or [""])[0]
+            try:
+                version = int((query.get("version") or [""])[0])
+            except ValueError:
+                version = None
+            meta = artifact_meta(parts[3], version) if cid == "fixture-pinned" else None
+            if meta is None:
+                return self._send({"error": "not found"}, 404)
+            if len(parts) == 5:
+                if parts[4] != "download":
+                    return self._send({"error": "not found"}, 404)
+                body = ARTIFACT_BODIES[(parts[3], meta["version"])].encode()
+                return self._send_bytes(body, meta["mime"])
+            return self._send({"artifact": meta})
         if self.path == "/api/home":
             return self._send({
                 "pc": {"online": False, "helper": False},
