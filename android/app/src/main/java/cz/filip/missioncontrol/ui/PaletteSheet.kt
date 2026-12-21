@@ -317,7 +317,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                     else "Arguments for /${item.targetId}",
                         color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
                     OutlinedTextField(value = argsText, onValueChange = { argsText = it },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).mcTag("mc-palette-args"),
                         placeholder = { Text(item.param("args_hint").ifBlank { "Type here…" },
                             color = Mc.Muted) },
                         shape = RoundedCornerShape(12.dp))

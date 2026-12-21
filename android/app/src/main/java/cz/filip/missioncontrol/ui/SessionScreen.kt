@@ -1030,7 +1030,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             text = {
                 OutlinedTextField(value = editText, onValueChange = { editText = it },
                     minLines = 3, maxLines = 8, shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth())
+                    modifier = Modifier.fillMaxWidth().mcTag("mc-session-edit-queued"))
             },
             confirmButton = {
                 TextButton(enabled = editText.isNotBlank(), onClick = {
@@ -1576,7 +1576,7 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
                 OutlinedTextField(value = other[qt] ?: "", enabled = !locked,
                     onValueChange = { setOther(qt, it); if (!multi && it.isNotBlank()) setPicked(qt, null) },
                     placeholder = { Text("Other… (your own answer)") }, maxLines = 4, shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp))
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp).mcTag("mc-session-other"))
             }
             fun answerOf(q: JSONObject): String {
                 val qt = q.optString("question")
@@ -1659,7 +1659,7 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
         )
         note?.let { n ->
             AlertDialog(modifier = Modifier.mcTag("mc-dialog-deny-note"), onDismissRequest = { note = null }, containerColor = Mc.Card, title = { Text(if (kind == "plan") "Reject the plan" else "Deny with a note") },
-                text = { OutlinedTextField(value = n, onValueChange = { note = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
+                text = { OutlinedTextField(value = n, onValueChange = { note = it }, minLines = 3, modifier = Modifier.fillMaxWidth().mcTag("mc-session-deny-note")) },
                 confirmButton = { TextButton(enabled = n.isNotBlank(), onClick = { note = null; send("deny", n.trim(), if (kind == "plan") "Reject plan" else "Deny $tool") }) { Text("Send") } },
                 dismissButton = { TextButton(onClick = { note = null }) { Text("Cancel") } })
         }

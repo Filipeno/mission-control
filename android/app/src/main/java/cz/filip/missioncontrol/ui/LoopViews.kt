@@ -470,7 +470,7 @@ fun LoopChatScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             } else {
                 FieldLabel("Message")
                 OutlinedTextField(value = input, onValueChange = { if (it.length <= 4000) input = it }, maxLines = 4,
-                    placeholder = { Text("e.g. explain this error") }, modifier = Modifier.fillMaxWidth())
+                    placeholder = { Text("e.g. explain this error") }, modifier = Modifier.fillMaxWidth().mcTag("mc-loop-message"))
             }
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

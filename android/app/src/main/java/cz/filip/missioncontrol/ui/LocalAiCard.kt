@@ -251,7 +251,7 @@ private fun BasicAddField(value: String, onChange: (String) -> Unit, modifier: M
         if (value.isEmpty()) Text("e.g. WindowsTerminal.exe", color = Mc.Muted, fontSize = 13.sp)
         androidx.compose.foundation.text.BasicTextField(value = value, onValueChange = onChange, singleLine = true,
             textStyle = androidx.compose.ui.text.TextStyle(color = Mc.Text, fontSize = 13.sp),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(Mc.Accent), modifier = Modifier.fillMaxWidth())
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Mc.Accent), modifier = Modifier.fillMaxWidth().mcTag("mc-local-ai-app"))
     }
 }
 

@@ -176,7 +176,7 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 onValueChange = { notesUrl = it },
                 placeholder = { Text(Store.NOTES_URL_HINT) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().mcTag("mc-settings-notes-url"),
             )
             FieldLabel(if (Store.notesToken(ctx) != null) "mc-desk token (set; type to replace)" else "mc-desk token (optional: the Pi key is used)")
             OutlinedTextField(
@@ -184,7 +184,7 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 onValueChange = { notesTok = it },
                 singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().mcTag("mc-settings-notes-token"),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {

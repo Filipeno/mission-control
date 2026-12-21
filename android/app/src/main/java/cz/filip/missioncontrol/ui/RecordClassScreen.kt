@@ -306,7 +306,7 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 enabled = status == RecordStatus.IDLE,
                 label = { Text("Subject (optional)") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().mcTag("mc-record-subject"),
             )
             Spacer(Modifier.height(14.dp))
             if (status == RecordStatus.IDLE) {

@@ -143,7 +143,7 @@ fun AgentsScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 )
             }
             Button(onClick = { scope.launch { refresh(manual = true) } }, enabled = !refreshing,
-                modifier = Modifier.heightIn(min = 44.dp)) {
+                modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-agents-refresh")) {
                 if (refreshing) {
                     CircularProgressIndicator(Modifier.size(15.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(7.dp))
@@ -183,6 +183,7 @@ fun AgentsScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                     checked = killPending ?: (kill == true),
                     enabled = killPending == null && data != null,
                     onCheckedChange = { confirmKill = it },
+                    modifier = Modifier.mcTag("mc-agents-kill-switch"),
                 )
             }
         }
@@ -292,7 +293,7 @@ fun AgentsScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirmKill = null; flipKill(on) }) {
+                TextButton(onClick = { confirmKill = null; flipKill(on) }, modifier = Modifier.mcTag("mc-agents-kill-confirm")) {
                     Text(if (on) "Stop agents" else "Allow agents")
                 }
             },

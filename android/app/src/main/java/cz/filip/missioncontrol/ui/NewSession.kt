@@ -126,7 +126,7 @@ fun NewSessionSheet(onClose: () -> Unit) {
             Text("Your main session starts it, so it may cap model, effort and mode at its own level; then it raises them and asks you with a card.",
                 color = Mc.Muted, fontSize = 13.sp)
             OutlinedTextField(value = prompt, onValueChange = { if (it.length <= MAX_PROMPT) prompt = it }, label = { Text("First prompt") },
-                minLines = 4, maxLines = 10, modifier = Modifier.fillMaxWidth())
+                minLines = 4, maxLines = 10, modifier = Modifier.fillMaxWidth().mcTag("mc-new-session-prompt"))
             Button(enabled = !busy && name.isNotBlank() && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent), onClick = {
                     busy = true

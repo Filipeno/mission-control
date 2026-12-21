@@ -322,7 +322,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
             AlertDialog(modifier = Modifier.mcTag("mc-dialog-reply"), 
                 onDismissRequest = { replyId = null }, containerColor = Mc.Card,
                 title = { Text("Reply: ${a.optString("title")}") },
-                text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
+                text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth().mcTag("mc-claude-reply")) },
                 confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { replyId = null; answer(a, "reply", text = text.trim()) }) { Text("Send") } },
                 dismissButton = { TextButton(onClick = { replyId = null }) { Text("Cancel") } },
             )

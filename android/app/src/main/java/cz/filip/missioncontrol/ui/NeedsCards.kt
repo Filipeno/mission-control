@@ -93,7 +93,7 @@ fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
         if (reasonOpen) {
             OutlinedTextField(value = reason, onValueChange = { reason = it.take(1000) }, enabled = !locked,
                 label = { Text("Reason for Claude (optional)") },
-                minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp).mcTag("mc-needs-reason"))
         } else TextButton(onClick = { reasonOpen = true }, enabled = !locked && decided == null,
             modifier = Modifier.heightIn(min = 48.dp).padding(top = 4.dp)) {
             Text("Add a reason to deny", color = Mc.Muted, fontSize = 14.sp)
@@ -167,7 +167,7 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
             }
             OutlinedTextField(value = other[q.question] ?: "", enabled = !locked && decided == null,
                 onValueChange = { setOther(q.question, it.take(1000)); if (!q.multiSelect && it.isNotBlank()) setPicked(q.question, null) },
-                label = { Text("Other…") }, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                label = { Text("Other…") }, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp).mcTag("mc-needs-other"))
         }
         StateLine(st, onRetry)
         if (st.waiting) return@CardFrame
