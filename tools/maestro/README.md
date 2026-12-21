@@ -147,3 +147,9 @@ serves the home shape.
   download bytes and renders v1, v2 restores it, notes render as
   mono text. Share/Download/Open asserted, never tapped.
   Proven 2026-12-21, flows 00-18 rc 0.
+- `19-artifacts-empty-fixture.yaml` — artifacts empty state
+  against fixture `/api/artifacts` (recent chat returns `[]`):
+  "No artifacts in this chat yet." with the chat title, no artifact
+  rows, refresh refetches (second fixture GET) and stays empty,
+  back returns to the session composer.
+  Proven 2026-12-21, flows 00+19 rc 0.

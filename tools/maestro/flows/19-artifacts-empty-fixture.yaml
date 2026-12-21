@@ -1,0 +1,51 @@
+# Artifacts empty state against the fixture /api/artifacts route:
+# the recent chat has no artifacts (fixture returns [] for every
+# chat except fixture-pinned), so the list shows the empty-state
+# text with the chat title, no artifact rows, and refresh refetches
+# (fixture log shows a second GET /api/artifacts?chat_id=
+# fixture-recent) without leaving the empty state. Back returns to
+# the session composer. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture recent chat"
+    timeout: 20000
+- tapOn: "Fixture recent chat"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- tapOn:
+    id: "mc-session-artifacts"
+- extendedWaitUntil:
+    visible: "No artifacts in this chat yet.*"
+    timeout: 20000
+- assertVisible: "Artifacts"
+- assertVisible: "Fixture recent chat"
+- assertNotVisible: "Fixture artifact report"
+- assertNotVisible: "Fixture artifact notes"
+- assertVisible:
+    id: "mc-artifacts-refresh"
+- tapOn:
+    id: "mc-artifacts-refresh"
+- extendedWaitUntil:
+    visible: "No artifacts in this chat yet.*"
+    timeout: 20000
+- assertNotVisible: "Fixture artifact report"
+- tapOn:
+    id: "mc-artifacts-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-overview"
+- assertVisible:
+    id: "mc-palette-fab"
