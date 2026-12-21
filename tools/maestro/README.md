@@ -383,3 +383,8 @@ serves the home shape.
   kill_switch=false (3 / 100 today), tapping the switch opens
   the tier-H confirm dialog, Cancel dismisses it, switch stays
   off. Confirm/fingerprint never tapped. Fake-pi only.
+- `58-agents-refresh-fixture.yaml` — Agents manual refresh
+  against fixture: fake-pi GET /api/desk/agents serves
+  kill_switch=false (3 / 100 today), tapping Refresh twice
+  re-fetches the overview, screen stays on Agents, nothing
+  flipped. Fake-pi only.

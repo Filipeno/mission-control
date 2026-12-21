@@ -1,0 +1,37 @@
+# Agents manual refresh against fixture: fake-pi
+# GET /api/desk/agents serves kill_switch=false (3 / 100 today).
+# Tapping Refresh re-fetches the overview; the screen stays on
+# Agents with the same fixture state. Nothing is flipped.
+# Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-more"
+- extendedWaitUntil:
+    visible:
+      id: "mc-segment-agents"
+    timeout: 15000
+- tapOn:
+    id: "mc-segment-agents"
+- extendedWaitUntil:
+    visible:
+      id: "mc-agents-refresh"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Off.*agents may run"
+    timeout: 15000
+- assertVisible: "3 / 100 today"
+- tapOn:
+    id: "mc-agents-refresh"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Off.*agents may run"
+    timeout: 15000
+- assertVisible: "3 / 100 today"
+- assertVisible:
+    id: "mc-agents-kill-switch"
+- tapOn:
+    id: "mc-agents-refresh"
+- waitForAnimationToEnd
+- assertVisible: "Refresh"
