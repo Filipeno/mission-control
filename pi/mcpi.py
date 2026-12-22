@@ -1551,7 +1551,7 @@ def make_app(state: AppState):
 
     @app.post("/api/agentbrowser/approve")
     def agentbrowser_approve(req: Request, d: dict = Body(default={})):
-        return palette_call(req, lambda: state.palette.agentbrowser_approve(d))
+        return palette_call(req, lambda: state.palette.agentbrowser_approve(d, _hash_token(bearer(req))))
 
     @app.post("/api/agentbrowser/revoke")
     def agentbrowser_revoke(req: Request, d: dict = Body(default={})):

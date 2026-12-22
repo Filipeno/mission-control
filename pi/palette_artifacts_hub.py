@@ -678,7 +678,7 @@ class PaletteArtifactsHub(DeskHub):
 
     @classmethod
     def _site_ok(cls, v) -> bool:
-        return isinstance(v, str) and bool(cls._SITE_RE.match(v.lower())) and ".." not in v
+        return isinstance(v, str) and bool(cls._SITE_RE.fullmatch(v.lower())) and ".." not in v
 
     def _clean_browser(self, out) -> dict:
         b = out.get("browser") if isinstance(out.get("browser"), dict) else out
@@ -732,11 +732,28 @@ class PaletteArtifactsHub(DeskHub):
     def agentbrowser_login(self, d) -> dict:
         return self._browser_site_action(d, "login")
 
-    def agentbrowser_approve(self, d) -> dict:
-        if not isinstance(d, dict) or d.get("fingerprint_verified") is not True:
-            raise NeedsError(403, "fingerprint_required",
-                             "first fill per site needs Filip phone fingerprint")
-        return self._browser_site_action(d, "approve", ("fingerprint_verified",))
+    def agentbrowser_approve(self, d, token_hash: str = "") -> dict:
+        """First fill per site (S4): the phone's every-time fingerprint key signs "browser-approve|site|ts". The
+        daemon's fingerprint_verified flag is set here after checking that, never taken from the app."""
+        d = d if isinstance(d, dict) else {}
+        site, sig = d.get("site"), str(d.get("sig") or "")
+        if not self._site_ok(site):
+            raise NeedsError(400, "bad_args", "approve takes site (host) only")
+        try:
+            ts = int(d.get("ts") or 0)
+            if not sig:
+                raise PermissionError("first fill per site needs a phone fingerprint (update Mission Control)")
+            self.claude.verify(token_hash, f"browser-approve|{site}|{ts}", sig, ts, tier="H")
+        except (PermissionError, ValueError, TypeError) as e:
+            raise NeedsError(403, "fingerprint_required", str(e)) from None
+        fwd = {k: d[k] for k in ("site", "tab_id") if k in d}
+        fwd["fingerprint_verified"] = True
+        try:
+            return self._browser_site_action(fwd, "approve", ("fingerprint_verified",))
+        except NeedsError as e:
+            if e.status >= 500:
+                self.claude.release_sig(sig)   # nothing was approved: the same signature may be tried again
+            raise
 
     def agentbrowser_revoke(self, d) -> dict:
         return self._browser_site_action(d, "revoke")

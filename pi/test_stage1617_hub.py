@@ -4,12 +4,14 @@ Synthetic data only: TOKEN is the harness fake, planted secret
 fields must be dropped by the relay whitelist.
 """
 import sys
+import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_extras_hub import TOKEN, hub
 from needs_hub import NeedsError
+from test_tiers import Key
 from palette_artifacts_hub import NAV_ACTIONS
 
 
@@ -77,8 +79,11 @@ class Stage1617HubTest(unittest.TestCase):
         self.assertNotIn(TOKEN, str(out))
         with self.assertRaises(NeedsError):
             h.agentbrowser_approve({"site": "example.com"})
+        key = Key()
+        h.claude.register_key("phone", key.spki)
+        ts = int(time.time())
         out = h.agentbrowser_approve(
-            {"site": "example.com", "fingerprint_verified": True})
+            {"site": "example.com", "ts": ts, "sig": key.sign(f"browser-approve|example.com|{ts}")}, "phone")
         self.assertTrue(out["ok"])
         self.assertTrue(h.agentbrowser_revoke({"site": "example.com"})["ok"])
         with self.assertRaises(NeedsError):
