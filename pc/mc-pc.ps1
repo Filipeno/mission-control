@@ -288,8 +288,11 @@ function Pending-Approvals {
                 $script:uploaded[$key] = $true
             } catch { Write-Log "picture upload failed ($key): $($_.Exception.Message)" }
         }
-        $list += @{ id = "$($a.id)"; type = "$($a.type)"; title = "$($a.title)"; text = "$($a.text)"; options = @($a.options)
-                    pictures = $pics.Count; session = "$($a.session)"; created = [double]$a.created }
+        $item = @{ id = "$($a.id)"; type = "$($a.type)"; title = "$($a.title)"; text = "$($a.text)"; options = @($a.options)
+                   pictures = $pics.Count; session = "$($a.session)"; created = [double]$a.created }
+        # An admin command card (mc-desk): the phone shows and signs these fields exactly as written.
+        if ($a.admin) { $item.admin = $a.admin }
+        $list += $item
     }
     , $list
 }
@@ -370,12 +373,14 @@ function Handle-Item($it) {
         $title = if ($req) { $req.title } else { $it.title }
         $ans = [ordered]@{ id = $it.id; decision = $it.decision; option = $it.option; text = $it.text
                            title = $title; answered_at = $it.at; signed = $true }
+        # The phone's signature over an admin command: only carried here, the elevated helper verifies it.
+        if ($it.admin_sig) { $ans.admin_sig = "$($it.admin_sig)" }
         New-Item -ItemType Directory -Force "$Hub\approvals\answered" | Out-Null
         # The answer file first: approval.ps1 treats a vanished pending file without an answer as withdrawn.
         [IO.File]::WriteAllText("$Hub\approvals\answered\$($it.id).json", (ConvertTo-Json $ans -Depth 4), $utf8)
         if (Test-Path -LiteralPath $pend) { Remove-Item -LiteralPath $pend }
         $what = switch ($it.decision) { 'approve' { 'Approved' } 'reject' { 'Rejected' } 'option' { "Picked: $($it.option)" } default { 'Replied' } }
-        $msg = "# Approval answer: $title`nFrom: filip   To: claude   Date: $date`n## Task`n$what (fingerprint-confirmed in Mission Control). Approval id: $($it.id)" +
+        $msg = "# Approval answer: $title`nFrom: filip   To: claude   Date: $date`n## Task`n$what (in Mission Control). Approval id: $($it.id)" +
                $(if ($req.session) { ", session: $($req.session)" } else { '' }) + "`n" +
                $(if ($it.text) { "`nFilip's note:`n$($it.text)`n" } else { '' }) +
                "## Files`nD:\ai-hub\approvals\answered\$($it.id).json`n## Done when`nThe session that asked has acted on the answer.`n"
