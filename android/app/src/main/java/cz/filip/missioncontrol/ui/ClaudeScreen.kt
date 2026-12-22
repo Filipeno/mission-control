@@ -96,6 +96,11 @@ import java.util.Locale
 import androidx.compose.foundation.text.selection.SelectionContainer
 import cz.filip.missioncontrol.data.AdminCard
 import cz.filip.missioncontrol.data.AndroidTapKey
+import android.os.SystemClock
+import androidx.compose.runtime.key
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import cz.filip.missioncontrol.data.RunArm
 
 private val MicIcon: ImageVector = ImageVector.Builder("mic", 24.dp, 24.dp, 24f, 24f).addPath(
     pathData = addPathNodes("M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"),
@@ -308,10 +313,12 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 val asks = (live?.optJSONArray("gates")?.length() ?: 0) + (live?.optJSONArray("proposals")?.length() ?: 0)
                 if (approvals.isEmpty() && asks == 0 && newNeedsCount == 0 && d.optJSONArray("questions").objects().none { it.optString("state") != "answered" }) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
                 approvals.forEach { a ->
-                    ApprovalCard(a, legacyPending[a.optString("id")], legacyOption[a.optString("id")],
-                        onAnswer = { dec, opt -> answer(a, dec, opt) },
-                        onReply = { replyId = a.optString("id") },
-                        onPicture = { n -> bigPicId = a.getString("id"); bigPicN = n })
+                    key(a.optString("id")) {
+                        ApprovalCard(a, legacyPending[a.optString("id")], legacyOption[a.optString("id")],
+                            onAnswer = { dec, opt -> answer(a, dec, opt) },
+                            onReply = { replyId = a.optString("id") },
+                            onPicture = { n -> bigPicId = a.getString("id"); bigPicN = n })
+                    }
                 }
 
                 val questions = d.optJSONArray("questions").objects()
@@ -450,10 +457,24 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
                 Text("✓ $decided", color = Mc.Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             } else {
                 @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Run arms a moment after an admin card appears, changes or moves (RunArm).
+                val arm = remember { RunArm() }
+                var restarted by remember { mutableStateOf(0) }
+                var armed by remember { mutableStateOf(false) }
+                val shown = admin?.shown(a.optString("title"))
+                if (shown != null && arm.shows(SystemClock.elapsedRealtime(), shown)) restarted++
+                LaunchedEffect(restarted) { armed = false; delay(arm.delayMs); armed = true }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = if (admin == null) Modifier else Modifier.onGloballyPositioned {
+                        if (arm.at(SystemClock.elapsedRealtime(), it.positionInRoot().y.toInt())) restarted++
+                    }) {
                     options.forEach { o ->
-                        DarkButton(o, enabled = pending == null && !(o == "Run" && admin?.problem() != null),
-                            pendingVerb = if (pendingOption == o) pending?.verb else null) { onAnswer("option", o) }
+                        val runsAdmin = o == "Run" && admin != null
+                        DarkButton(o, enabled = pending == null && !(runsAdmin && (!armed || admin.problem() != null)),
+                            pendingVerb = if (pendingOption == o) pending?.verb else null) {
+                            // Asked again at the tap: the card may have moved since the button was drawn.
+                            if (!runsAdmin || arm.armed(SystemClock.elapsedRealtime())) onAnswer("option", o)
+                        }
                     }
                     DarkButton("Reply", enabled = pending == null,
                         pendingVerb = pending?.takeIf { it.side == PendingSide.Secondary }?.verb, onClick = onReply)

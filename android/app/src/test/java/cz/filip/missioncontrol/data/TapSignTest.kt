@@ -2,6 +2,7 @@ package cz.filip.missioncontrol.data
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -131,6 +132,29 @@ class TapSignTest {
 
     private fun card(command: String, bytes: Int = command.toByteArray(Charsets.UTF_8).size) =
         AdminCard("PC", "0".repeat(32), 1900000000, 120, command, bytes, "")
+
+    @Test fun runArmsOnlyOnACardThatHasStoodStill() {
+        val arm = RunArm(1000)
+        assertFalse("nothing shown yet", arm.armed(10_000))
+        assertTrue(arm.shows(10_000, card("Get-Date").shown("t")))
+        assertFalse("just appeared", arm.armed(10_999))
+        assertTrue(arm.armed(11_000))
+        assertFalse("the same card again", arm.shows(12_000, card("Get-Date").shown("t")))
+        assertTrue(arm.armed(12_000))
+        for ((n, changed) in listOf(card("net user x y /add").shown("t"), card("net user x y /add").shown("Harmless"),
+                AdminCard("PC", "1".repeat(32), 1900000000, 120, "net user x y /add", 17, "").shown("Harmless")).withIndex()) {
+            val now = 20_000L + n * 5_000
+            assertTrue(arm.shows(now, changed))
+            assertFalse("just changed", arm.armed(now + 999))
+            assertTrue(arm.armed(now + 1000))
+        }
+        assertTrue(arm.at(50_000, 700))
+        assertTrue(arm.armed(51_000))
+        assertFalse("did not move", arm.at(52_000, 700))
+        assertTrue(arm.at(53_000, 300))
+        assertFalse("just moved under the finger", arm.armed(53_500))
+        assertTrue(arm.armed(54_000))
+    }
 
     @Test fun commandThatCannotBeShownIsNotSigned() {
         val key = SoftKey()

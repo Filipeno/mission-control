@@ -114,6 +114,9 @@ class AdminCard(val pc: String, val challenge: String, val expiry: Long, val tim
         else -> null
     }
 
+    /** Everything the card shows about the command: any difference is a different card to [RunArm]. */
+    fun shown(title: String) = listOf(title, pc, challenge, expiry, timeout, command, reason).joinToString("\u0000")
+
     fun message(): ByteArray {
         val hash = MessageDigest.getInstance("SHA-256").digest(command.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
@@ -138,6 +141,34 @@ class AdminCard(val pc: String, val challenge: String, val expiry: Long, val tim
                 o.optString("command"), o.optInt("command_bytes", -1), o.optString("reason"))
         }
     }
+}
+
+/**
+ * Run stays off for a moment after an admin card appears, changes or moves, so a tap already on its way (aimed at
+ * something else, or at what the card said a moment ago) cannot run it.
+ */
+class RunArm(val delayMs: Long = 1000) {
+    private var content: String? = null
+    private var top = Int.MIN_VALUE
+    private var since = 0L
+
+    /** Notes what the card says now; true when that restarted the wait. */
+    fun shows(now: Long, content: String): Boolean {
+        if (content == this.content) return false
+        this.content = content
+        since = now
+        return true
+    }
+
+    /** Notes where its buttons are on the screen; true when that restarted the wait. */
+    fun at(now: Long, top: Int): Boolean {
+        if (top == this.top) return false
+        this.top = top
+        since = now
+        return true
+    }
+
+    fun armed(now: Long) = content != null && now - since >= delayMs
 }
 
 /** Tells the Pi about this phone's approval key and reports what the Pi thinks of it. */
