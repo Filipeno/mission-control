@@ -52,6 +52,7 @@ from loop_hub import Busy, Limited, LoopHub
 from usage_hub import UsageHub
 from ai_hub import AiHub
 from launch_hub import LaunchHub, MAX_UPLOAD
+import tapkeys
 from host_hub import HostError, HostHub, parse_body
 
 HERE = Path(__file__).resolve().parent
@@ -440,6 +441,7 @@ class AppState:
         self.helper_at = 0.0
         self.sleep_cmd_at = 0.0
         self.events = None
+        self.tap = tapkeys.TapKeys(STATE)                        # signed writes (tapkeys.py)
         self.claude = ClaudeHub(STATE, load_json, save_json)
         self.sessions = SessionsHub(self.claude, load_json, save_json, self.deliver)
         self.docs = DocsHub(STATE)
@@ -632,6 +634,8 @@ def make_app(state: AppState):
         yield
 
     app = FastAPI(title="mc-pi", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    # The last one added runs first: headers are stamped on the signature refusals too.
+    app.add_middleware(tapkeys.SignedWrites, keys=state.tap, app_token=state.token_ok)
     app.add_middleware(SecurityHeadersMiddleware)
 
     def bearer(req: Request) -> str:
@@ -704,6 +708,31 @@ def make_app(state: AppState):
             save_json("tokens.json", state.tokens)
         state.claude.drop_keys(_hash_token(bearer(req)))
         return {"ok": True}
+
+    # ------------------------------------------------------------ the phone's tap key (tapkeys.py)
+    @app.get("/api/tap-keys")
+    def tap_status(req: Request, fp: str = ""):
+        need_app(req)
+        d = state.tap.load()
+        return {"mode": d["mode"], "keys": len(d["keys"]), "status": state.tap.status(fp)}
+
+    @app.post("/api/tap-keys")
+    def tap_enrol(req: Request, d: dict = Body(default={})):
+        need_app(req)
+        try:
+            if req.scope.get("mc_tap_key"):                     # signed by an allowed key: trusted
+                fp = state.tap.enrol(str(d.get("public_key") or ""), str(d.get("name") or "phone"))
+                status = "enrolled"
+                state.system.log("security", f"Approval key added: {fp}")
+            else:
+                fp = state.tap.propose(str(d.get("public_key") or ""), str(d.get("name") or "phone"),
+                                       _hash_token(bearer(req)))
+                status = state.tap.status(fp)
+                if status == "pending":
+                    state.system.log("security", f"Approval key waits to be allowed on the Pi: {fp}")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True, "fingerprint": fp, "status": status, "mode": state.tap.load()["mode"]}
 
     @app.get("/api/home")
     def home(req: Request):
@@ -2305,6 +2334,41 @@ def make_app(state: AppState):
 
 # ---------------------------------------------------------------- CLI
 
+def tap_cli(cmd: str, args: list) -> None:
+    """The phone's approval key: who may sign writes (tapkeys.py). Takes effect at once, no restart."""
+    keys = tapkeys.TapKeys(STATE)
+    fp = args[0].strip().upper() if args else ""
+    try:
+        if cmd in ("tap-status", "tap-key-list"):
+            d = keys.load()
+            if d.get("broken"):
+                sys.exit(f"{STATE / 'tap-keys.json'} is damaged: every write is refused. Delete it and allow the key again.")
+            last = keys.last_ok()
+            print(f"mode: {d['mode']}; last signed request: "
+                  + (datetime.fromtimestamp(last).strftime("%Y-%m-%d %H:%M:%S") if last else "never"))
+            for label, group in (("allowed", d["keys"]), ("waiting", d["pending"])):
+                for k, v in group.items():
+                    print(label, k, v.get("name", ""),
+                          datetime.fromtimestamp(v.get("added") or 0).strftime("%Y-%m-%d %H:%M"))
+        elif cmd == "tap-key-allow" and fp:
+            keys.allow(fp)
+            print(f"allowed {fp}. Check tap-status shows a signed request, then: tap-enforce on")
+        elif cmd == "tap-key-export" and fp:
+            k = keys.load()["keys"].get(fp)
+            if not k:
+                sys.exit("no allowed key with that fingerprint")
+            print(k["spki"])
+        elif cmd == "tap-key-remove" and fp:
+            print("removed" if keys.remove(fp) else "no such key")
+        elif cmd == "tap-enforce" and args and args[0] in ("on", "off"):
+            keys.set_enforce(args[0] == "on")
+            print(f"signed writes: {'enforced' if args[0] == 'on' else 'accept (unsigned writes pass)'}")
+        else:
+            sys.exit("usage: tap-status | tap-key-list | tap-key-allow FP | tap-key-export FP | tap-key-remove FP | tap-enforce on|off")
+    except ValueError as e:
+        sys.exit(str(e))
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "serve"
     if cmd == "setup":
@@ -2355,6 +2419,8 @@ def main():
             print(i, name, datetime.fromtimestamp(created).strftime("%Y-%m-%d %H:%M") if created else "-")
     elif cmd == "pc-token":
         print(load_config()["PC_TOKEN"])
+    elif cmd.startswith("tap-"):
+        tap_cli(cmd, sys.argv[2:])
     elif cmd == "serve":
         import uvicorn
         cfg = load_config()

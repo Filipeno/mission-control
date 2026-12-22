@@ -1,0 +1,28 @@
+{
+  "admin": {
+    "challenge": "0123456789abcdef0123456789abcdef",
+    "command": "Restart-Service -Name 'Spooler'\nWrite-Output \"Škola hotovo\"",
+    "expiry": 1900000000,
+    "message": "mc-admin-v1\nTEST-PC\n0123456789abcdef0123456789abcdef\n1900000000\n120\n5267fb4d607895996949d4bc604b652f2bf849eb68968d1248c89f83815231ca",
+    "pc": "TEST-PC",
+    "signature": "MEUCIQDWwT+KPS7bRzL13gSOJ2g+tIRmeUr5/mALt9O8Hzj3qAIgIK6jZhmT8Fe2462t4UPd54GmtE6tV33vBVCUh2Ubjzg=",
+    "timeout": 120
+  },
+  "browser": {
+    "message": "browser-approve|example.com|1900000000",
+    "signature": "MEUCIQDKwIGr9UhTS3aFb0LfS/ST3ZIqA0NUHOnAB7U0+q/imQIgNXJytAzqWpiwizARwBUdYYEjlqtPJZW5nojmOWCarLE=",
+    "site": "example.com",
+    "ts": 1900000000
+  },
+  "fingerprint": "9EB3-4A62-70E7-B737-2239",
+  "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEO44Leq4feCk4MEvNWYe2I6QFM9kp+EejBSQW06zQoFWIyZoC/TkLW/8PRHCOWBoaj023S2nMTivY2HCqWe+WWA==",
+  "request": {
+    "body": "{\"decision\":\"approve\",\"note\":\"č\"}",
+    "message": "mc-req-v1\nPOST\n/api/launch/upload?name=a+b%C4%8D.txt\n51e3a6dc81bba733a411efd839c2d1a0ba4db787e789021a0ac7b1b15beb44a1\n1900000000\nAAAAAAAAAAAAAAAAAAAAAA",
+    "method": "POST",
+    "nonce": "AAAAAAAAAAAAAAAAAAAAAA",
+    "path": "/api/launch/upload?name=a+b%C4%8D.txt",
+    "signature": "MEQCIAYqnUvWV4xvjxghHkHY66917l0j3M6xTYGwDIJ4T+wyAiBGyRlGdlXwVoOY5pYM72BmGZDqVNBF+ezfxaMT+VlWIQ==",
+    "ts": 1900000000
+  }
+}
