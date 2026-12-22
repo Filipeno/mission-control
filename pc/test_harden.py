@@ -84,17 +84,21 @@ class Harden(unittest.TestCase):
         self.assertIn(f"'{pinned}'", line, "README.md pins another version of the script")
 
         stand_in = self.dir / "script.ps1"
-        good = b"param([switch]$BlockRemoteWeb)\r\n'RAN {0}' -f $BlockRemoteWeb.IsPresent\r\n"
+        module = self.dir / "probe.psm1"          # the script's own cmdlets may come from script modules
+        module.write_text("function Get-Probe { 'module' }\n", encoding="utf-8")
+        good = (b"param([switch]$BlockRemoteWeb)\r\nImport-Module '" + str(module).encode() +
+                b"' -ErrorAction Stop\r\n'RAN {0} {1}' -f $BlockRemoteWeb.IsPresent, (Get-Probe)\r\n")
         line = line.replace(real, str(stand_in)).replace(pinned, hashlib.sha256(good.replace(b"\r", b"")).hexdigest().upper())
 
         def run(content):
             stand_in.write_bytes(content)
             env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+            env["PSExecutionPolicyPreference"] = "Restricted"          # a PC that runs no scripts
             cmd = os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe")
             return subprocess.run(f'"{cmd}" /d /s /c "{line}"', capture_output=True, text=True, errors="replace",
                                   env=env, timeout=120).stdout
 
-        self.assertEqual(run(good).strip(), "RAN True")
+        self.assertEqual(run(good).strip(), "RAN True module")
         out = run(good + b"'EVIL'\r\n")
         self.assertIn("WRONG SCRIPT", out)
         self.assertNotIn("EVIL", out)
