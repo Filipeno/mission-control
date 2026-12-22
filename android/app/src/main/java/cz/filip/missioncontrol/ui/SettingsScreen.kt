@@ -45,6 +45,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import androidx.compose.foundation.text.selection.SelectionContainer
 import cz.filip.missioncontrol.data.TapEnrol
+import android.content.ClipData
+import android.content.ClipboardManager
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier, showBack: Boolean = true) {
@@ -285,6 +287,13 @@ private fun TapKeyCard() {
         }
         error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
         TextButton(modifier = Modifier.mcTag("mc-settings-tapkey-refresh"), onClick = { round++ }) { Text("Check again", color = Mc.Accent) }
+        // The PC's admin helper pins this key when it is installed (-PhoneKey).
+        state?.let { s ->
+            TextButton(modifier = Modifier.mcTag("mc-settings-tapkey-copy"), onClick = {
+                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("approval key", s.publicKey))
+                Toast.makeText(ctx, "Public key copied", Toast.LENGTH_SHORT).show()
+            }) { Text("Copy public key (for the PC)", color = Mc.Accent) }
+        }
     }
 }
 
