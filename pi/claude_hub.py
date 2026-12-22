@@ -36,6 +36,25 @@ def approval_notification(a: dict) -> dict:
             "group": f"approval:{a['id']}", "quiet": False, "actions": [], "tab": 1}
 
 
+ADMIN_SIG_RE = re.compile(r"[A-Za-z0-9+/]{80,100}={0,2}")   # base64 of a DER P-256 signature
+
+
+def _admin_card(a) -> dict:
+    """The fields the app shows and signs, exactly as the PC sent them; {} if anything is off (then it cannot be
+    run). Nothing is cut: a command that does not fit is refused whole."""
+    try:
+        cmd = a["command"]
+        ok = (isinstance(cmd, str) and 0 < len(cmd.encode("utf-8")) <= 8000 and a["command_bytes"] == len(cmd.encode("utf-8"))
+              and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", a["pc"]) and re.fullmatch(r"[0-9a-f]{32}", a["challenge"])
+              and type(a["expiry"]) is int and type(a["timeout"]) is int and 1 <= a["timeout"] <= 600)
+        if not ok:
+            return {}
+        return {"pc": a["pc"], "challenge": a["challenge"], "expiry": a["expiry"], "timeout": a["timeout"],
+                "command": cmd, "command_bytes": a["command_bytes"], "reason": str(a.get("reason") or "")[:600]}
+    except (KeyError, TypeError, AttributeError, UnicodeError):
+        return {}
+
+
 class ClaudeHub:
     def __init__(self, state_dir: Path, load_json, save_json):
         self.dir = state_dir
@@ -93,6 +112,8 @@ class ClaudeHub:
                     "pictures": min(int(a.get("pictures") or 0), 6), "session": str(a.get("session", ""))[:120],
                     "created": a.get("created"),
                 })
+                if a.get("admin") is not None:
+                    cur["admin"] = _admin_card(a["admin"])
                 self.approvals[aid] = cur
             # Gone from the PC without an answer from the phone = withdrawn (answered at the PC, or stopped).
             for aid, cur in self.approvals.items():
@@ -223,6 +244,16 @@ class ClaudeHub:
         with self.lock:
             a = dict(self.approvals.get(aid) or {})
         tier = tiers.approval_tier(a, decision, option, text)
+        # An admin command runs only on the phone's signature over the exact command. This Pi only carries it: the
+        # PC's elevated helper is what verifies it.
+        admin_sig = ""
+        runs = decision == "approve" or (decision == "option" and option == "Run")
+        if "admin" in a and runs:
+            admin_sig = str(d.get("admin_sig") or "")
+            if not ADMIN_SIG_RE.fullmatch(admin_sig):
+                raise ValueError("Update Mission Control: running an admin command needs the phone's approval key.")
+            if not a["admin"]:
+                raise ValueError("This admin request is damaged and cannot be run. Deny it and ask again.")
         # verify() also refuses a signature that was already used (the old check here let a replay through).
         self.verify(token_hash, f"{aid}|{decision}|{option}|{text}|{ts}", str(d.get("sig", "")), ts, tier=tier)
         with self.lock:
@@ -232,8 +263,11 @@ class ClaudeHub:
             if decision == "option" and option not in a["options"]:
                 raise ValueError("unknown option")
             a.update(status="answered", decision=decision, option=option, answer_text=text, closed_at=time.time())
-            self.queue.append({"key": secrets.token_hex(8), "kind": "answer", "id": aid, "title": a["title"],
-                               "decision": decision, "option": option, "text": text, "at": time.time()})
+            item = {"key": secrets.token_hex(8), "kind": "answer", "id": aid, "title": a["title"],
+                    "decision": decision, "option": option, "text": text, "at": time.time()}
+            if admin_sig:
+                item["admin_sig"] = admin_sig
+            self.queue.append(item)
             self.save("approvals.json", self.approvals)
             self.save("pc-inbox.json", self.queue)
             return dict(a)
