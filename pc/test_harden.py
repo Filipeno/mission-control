@@ -1,5 +1,6 @@
 """harden-elevated-tasks.ps1: its functions with every system-changing command mocked. The script itself is never
 run (dot-sourcing only defines). Windows only."""
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -72,6 +73,32 @@ class Harden(unittest.TestCase):
         out = self.ps("$env:PSModulePath")
         self.assertEqual(out.strip().lower(),
                          os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "Modules").lower())
+
+    def test_readme_command_runs_only_the_checked_script(self):
+        """The line the owner pastes into an elevated cmd: run here, not elevated, against stand-in scripts."""
+        line = next(l for l in Path(__file__).with_name("README.md").read_text("utf-8").splitlines()
+                    if "powershell.exe" in l and "-Command" in l)
+        real = r"D:\projekty\mission-control\pc\harden-elevated-tasks.ps1"
+        pinned = hashlib.sha256(SCRIPT.read_bytes().replace(b"\r", b"")).hexdigest().upper()
+        self.assertIn(real, line)
+        self.assertIn(f"'{pinned}'", line, "README.md pins another version of the script")
+
+        stand_in = self.dir / "script.ps1"
+        good = b"param([switch]$BlockRemoteWeb)\r\n'RAN {0}' -f $BlockRemoteWeb.IsPresent\r\n"
+        line = line.replace(real, str(stand_in)).replace(pinned, hashlib.sha256(good.replace(b"\r", b"")).hexdigest().upper())
+
+        def run(content):
+            stand_in.write_bytes(content)
+            env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+            cmd = os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe")
+            return subprocess.run(f'"{cmd}" /d /s /c "{line}"', capture_output=True, text=True, errors="replace",
+                                  env=env, timeout=120).stdout
+
+        self.assertEqual(run(good).strip(), "RAN True")
+        out = run(good + b"'EVIL'\r\n")
+        self.assertIn("WRONG SCRIPT", out)
+        self.assertNotIn("EVIL", out)
+        self.assertNotIn("RAN", out.replace("nothing was run", ""))
 
     def test_wrong_download_changes_nothing(self):
         out = self.ps("try { Install-Lhm -Target $env:T } catch { \"REFUSED $_\" }")

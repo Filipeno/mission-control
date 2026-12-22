@@ -1,9 +1,8 @@
 <#
 Stops two logon tasks from running elevated programs that any program of yours can overwrite (security audit, batch 2).
-Run it yourself, once. Win+R, type the line below, press Ctrl+Shift+Enter (runs it as administrator with no
-profile; do not open an administrator PowerShell first, that would load your own profile elevated):
-
-    powershell.exe -NoExit -NoProfile -ExecutionPolicy Bypass -File <this file>
+Run it yourself, once, with the command in README.md next to this file. It reads the script once, checks its
+SHA-256 and runs exactly those bytes: do not run this file with -File from an elevated window, a program could
+swap it after you looked at it.
 
 LibreHardwareMonitor: downloads the official release, checks its SHA-256, installs it into an admin-only folder
 under Program Files with a fresh config (nothing is copied from your user folder) and repoints the task to it,
