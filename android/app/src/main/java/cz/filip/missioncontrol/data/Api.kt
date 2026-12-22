@@ -26,21 +26,11 @@ object Api {
     fun raw(c: Context, method: String, path: String, bodyText: String? = null, timeoutMs: Int = 8000, token: String? = Store.token(c)): RawReply {
         val base = Store.baseUrl(c)
         if (base.isBlank()) throw ApiError(0, "No Pi address set")
-        val conn = try {
-            URL(base + path).openConnection() as HttpURLConnection
-        } catch (e: Exception) {
-            throw ApiError(0, "Bad Pi address")
-        }
+        val conn = open(base, method, path)
         try {
-            conn.requestMethod = method
             conn.connectTimeout = 4000
             conn.readTimeout = timeoutMs
-            token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
-            if (bodyText != null) {
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(bodyText.toByteArray()) }
-            }
+            send(conn, method, path, token, bodyText?.toByteArray(Charsets.UTF_8), "application/json", AndroidTapKey)
             val code = conn.responseCode
             val text = (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             return RawReply(code, runCatching { JSONObject(text) }.getOrElse { JSONObject() })
@@ -53,23 +43,45 @@ object Api {
 
     /** Raw bytes (pictures) or an upload of raw bytes (audio). Blocking. */
     fun bytes(c: Context, path: String, upload: ByteArray? = null, contentType: String = "application/octet-stream"): ByteArray {
-        val conn = URL(Store.baseUrl(c) + path).openConnection() as HttpURLConnection
+        val method = if (upload != null) "POST" else "GET"
+        val conn = open(Store.baseUrl(c), method, path)
         try {
             conn.connectTimeout = 4000
             conn.readTimeout = 30000
-            Store.token(c)?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
-            if (upload != null) {
-                conn.requestMethod = "POST"
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", contentType)
-                conn.outputStream.use { it.write(upload) }
-            }
+            send(conn, method, path, Store.token(c), upload, contentType, AndroidTapKey)
             if (conn.responseCode >= 400) throw ApiError(conn.responseCode, "Error ${conn.responseCode}")
             return conn.inputStream.use { it.readBytes() }
         } catch (e: IOException) {
             throw ApiError(0, "Pi not reachable (home Wi-Fi or VPN?)")
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /** The connection for [path]; a write's path is encoded first, so the signed text is the sent one. */
+    internal fun open(base: String, method: String, path: String): HttpURLConnection = try {
+        URL(base + if (TapSign.isWrite(method)) TapSign.encodePath(path) else path).openConnection() as HttpURLConnection
+    } catch (e: Exception) {
+        throw ApiError(0, "Bad Pi address")
+    }
+
+    /**
+     * Method, headers and body. Every write with a login token is signed by the phone's approval key, at send time
+     * (a retried body gets a fresh time and nonce). If the key cannot sign, the write goes unsigned and mc-pi,
+     * when it enforces, refuses it.
+     */
+    internal fun send(conn: HttpURLConnection, method: String, path: String, token: String?, body: ByteArray?,
+                      contentType: String, signer: TapSigner) {
+        conn.requestMethod = method
+        token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+        if (token != null && TapSign.isWrite(method)) {
+            runCatching { TapSign.requestHeaders(signer, method, TapSign.encodePath(path), body ?: ByteArray(0)) }
+                .getOrNull()?.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+        }
+        if (body != null) {
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", contentType)
+            conn.outputStream.use { it.write(body) }
         }
     }
 

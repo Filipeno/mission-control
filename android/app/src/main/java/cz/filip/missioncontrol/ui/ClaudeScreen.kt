@@ -93,6 +93,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.text.selection.SelectionContainer
+import cz.filip.missioncontrol.data.AdminCard
+import cz.filip.missioncontrol.data.AndroidTapKey
 
 private val MicIcon: ImageVector = ImageVector.Builder("mic", 24.dp, 24.dp, 24f, 24f).addPath(
     pathData = addPathNodes("M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"),
@@ -193,6 +196,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         val id = a.getString("id")
         if (id in legacyPending) return   // synchronous double-tap guard (D09)
         val ts = System.currentTimeMillis() / 1000
+        // An admin command runs only with this phone's signature over the exact command shown.
+        val admin = AdminCard.of(a)?.takeIf { decision == "option" && option == "Run" }
+        admin?.problem()?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); return }
         legacyPending[id] = when (decision) {
             "reject" -> CardPending("Rejecting…", PendingSide.Deny)
             "reply" -> CardPending("Sending reply…", PendingSide.Secondary)
@@ -208,7 +214,10 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         scope.launch {
             try {
                 val r = withContext(Dispatchers.IO) {
-                    Api.post(ctx, "/api/approvals/$id/answer", JSONObject().put("decision", decision).put("option", option).put("text", text).put("ts", ts))
+                    val body = JSONObject().put("decision", decision).put("option", option).put("text", text).put("ts", ts)
+                    if (admin != null) body.put("admin_sig", runCatching { admin.sign(AndroidTapKey) }
+                        .getOrElse { throw ApiError(0, "The approval key could not sign: ${it.message}") })
+                    Api.post(ctx, "/api/approvals/$id/answer", body)
                 }
                 answeredRaw = (answeredRaw.split("\n").filter { it.isNotEmpty() }.toSet() + id).joinToString("\n")
                 Toast.makeText(ctx, if (r.optBoolean("woke_pc")) "Sent. Waking the PC…" else "Sent", Toast.LENGTH_SHORT).show()
@@ -417,7 +426,9 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
         Text(a.optString("title"), color = Mc.Text, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
         val sub = listOfNotNull(a.optString("session").ifBlank { null }, if (pics > 0) "$pics picture${if (pics > 1) "s" else ""}" else null)
         if (sub.isNotEmpty()) Text(sub.joinToString(" · "), color = Mc.Muted, fontSize = 14.sp)
-        a.optString("text").takeIf { it.isNotBlank() }?.let { Text(it, color = Mc.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+        val admin = AdminCard.of(a)
+        if (admin != null) AdminCommand(admin)
+        else a.optString("text").takeIf { it.isNotBlank() }?.let { Text(it, color = Mc.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
         if (pics > 0) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                 for (n in 0 until pics) {
@@ -441,7 +452,7 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     options.forEach { o ->
-                        DarkButton(o, enabled = pending == null,
+                        DarkButton(o, enabled = pending == null && !(o == "Run" && admin?.problem() != null),
                             pendingVerb = if (pendingOption == o) pending?.verb else null) { onAnswer("option", o) }
                     }
                     DarkButton("Reply", enabled = pending == null,
@@ -461,6 +472,21 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
             )
         }
     }
+}
+
+/** The whole command, never shortened: what is signed on Run is what is read here. */
+@Composable
+private fun AdminCommand(admin: AdminCard) {
+    Text("Runs as administrator on ${admin.pc}, once, for up to ${admin.timeout} s:", color = Mc.Warn, fontSize = 13.sp,
+        modifier = Modifier.padding(top = 8.dp))
+    SelectionContainer {
+        Text(admin.command, color = Mc.Text, fontSize = 14.sp, fontFamily = FontFamily.Monospace,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(8.dp))
+                .background(Mc.ButtonDark).padding(10.dp).mcTag("mc-claude-admin-command"))
+    }
+    if (admin.reason.isNotBlank()) Text("Reason given: ${admin.reason}", color = Mc.Muted, fontSize = 13.sp,
+        modifier = Modifier.padding(top = 6.dp))
+    admin.problem()?.let { Text(it, color = Mc.Bad, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
 }
 
 @Composable

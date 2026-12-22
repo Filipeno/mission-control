@@ -43,6 +43,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import androidx.compose.foundation.text.selection.SelectionContainer
+import cz.filip.missioncontrol.data.TapEnrol
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier, showBack: Boolean = true) {
@@ -238,6 +240,7 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 }) { Text("Install ${Updater.latest?.name}", color = Mc.Warn) }
             }
         }
+        TapKeyCard()
         McCard {
             Label("Account")
             Text("Pi: ${Store.baseUrl(ctx)}", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
@@ -250,6 +253,38 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 onLoggedOut()
             }) { Text("Log out", color = Mc.Bad) }
         }
+    }
+}
+
+/** The key that signs writes and admin commands: its fingerprint, and whether the Pi takes it yet. */
+@Composable
+private fun TapKeyCard() {
+    val ctx = LocalContext.current
+    var round by remember { mutableStateOf(0) }
+    var state by remember { mutableStateOf<TapEnrol.State?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(round) {
+        runCatching { withContext(Dispatchers.IO) { TapEnrol.sync(ctx.applicationContext) } }
+            .onSuccess { state = it; error = null }
+            .onFailure { error = if (it is ApiError && it.code == 404) "The Pi is older than this app." else it.message }
+    }
+    McCard {
+        Label("Admin approval key")
+        state?.let { s ->
+            Text(s.fingerprint, color = Mc.Text, fontSize = 17.sp, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(top = 6.dp).mcTag("mc-settings-tapkey-fingerprint"))
+            val pc = "ssh pi \"cd mission-control && .venv/bin/python mcpi.py tap-key-allow ${s.fingerprint}\""
+            Text(when (s.status) {
+                "enrolled" -> "Allowed on the Pi." + if (s.mode == "enforce") " Unsigned writes are refused." else " Unsigned writes still pass."
+                "pending" -> "Waiting. Allow it from the PC:"
+                else -> "The Pi does not know this key."
+            }, color = if (s.status == "enrolled") Mc.Good else Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            if (s.status == "pending") SelectionContainer {
+                Text(pc, color = Mc.Muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        error?.let { Text(it, color = Mc.Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+        TextButton(modifier = Modifier.mcTag("mc-settings-tapkey-refresh"), onClick = { round++ }) { Text("Check again", color = Mc.Accent) }
     }
 }
 

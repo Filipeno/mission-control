@@ -162,9 +162,10 @@ class MainActivity : FragmentActivity() {
         kotlin.concurrent.thread { Updater.check(applicationContext) }   // at most every 12 h
         if (Store.token(this) != null) kotlin.concurrent.thread {
             runCatching { if (cz.filip.missioncontrol.data.Signer.needsRegister(this)) cz.filip.missioncontrol.data.Signer.register(this) }
+            runCatching { cz.filip.missioncontrol.data.TapEnrol.sync(this) }   // files this phone's approval key on the Pi
         }
         val act = this
-        setContent { McTheme { Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) { App(onLoggedIn = { EventService.start(act); askBatteryExemption(); kotlin.concurrent.thread { runCatching { cz.filip.missioncontrol.data.Signer.register(act) } } }) } } }
+        setContent { McTheme { Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) { App(onLoggedIn = { EventService.start(act); askBatteryExemption(); kotlin.concurrent.thread { runCatching { cz.filip.missioncontrol.data.Signer.register(act) }; runCatching { cz.filip.missioncontrol.data.TapEnrol.sync(act) } } }) } } }
     }
 
     /** Without it, Doze cuts the connection and notifications arrive late (same as the PC Waker app). */
