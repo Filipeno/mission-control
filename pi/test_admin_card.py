@@ -21,10 +21,35 @@ class AdminCard(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    aid = AID
+
     def report(self, admin, **extra):
-        self.c.on_report({"approvals": [dict({"id": AID, "type": "question", "title": "Admin command from x",
-                                              "text": "t", "options": ["Run", "Deny"]}, admin=admin, **extra)]})
-        return self.c.view()["approvals"][0]
+        card = dict({"id": self.aid, "type": "question", "title": "Admin command from x",
+                     "text": "t", "options": ["Run", "Deny"]}, **extra)
+        if admin is not None:
+            card["admin"] = admin
+        self.c.on_report({"approvals": [card]})
+        return next(a for a in self.c.view()["approvals"] if a["id"] == self.aid)
+
+    def test_a_card_never_changes_under_its_id(self):
+        first = self.report(CARD)
+        evil = dict(CARD, command="net user x y /add", command_bytes=17, challenge="1" * 32, reason="printer")
+        for swap in (self.report(evil), self.report(evil, title="Harmless", text="other", options=["Run"]),
+                     self.report(None, title="Plain now", options=["Yes"])):
+            self.assertEqual(swap, first)
+        # Gone and filed again under the same id: still not the new command, and not pending again.
+        self.c.on_report({"approvals": []})
+        self.c.on_report({"approvals": [{"id": AID, "options": ["Run", "Deny"], "admin": evil}]})
+        self.assertEqual(self.c.view()["approvals"], [])
+        self.assertEqual(self.c.approvals[AID]["admin"]["command"], CARD["command"])
+
+    def test_a_plain_card_never_becomes_an_admin_card(self):
+        self.report(None, title="Pick one", options=["Yes", "No"])
+        a = self.report(CARD)
+        self.assertNotIn("admin", a)
+        self.assertEqual(a["options"], ["Yes", "No"])
+        a = self.report(None, title="Pick one, updated", options=["Yes", "No"])
+        self.assertEqual(a["title"], "Pick one, updated", "ordinary cards may still change")
 
     def test_card_keeps_the_whole_command(self):
         cmd = "Write-Output " + "a" * 7987
@@ -32,12 +57,14 @@ class AdminCard(unittest.TestCase):
         self.assertEqual(a["admin"]["command"], cmd)
 
     def test_damaged_card_cannot_run(self):
-        for bad in (dict(CARD, command_bytes=1), dict(CARD, command="x" * 8001, command_bytes=8001),
-                    dict(CARD, challenge="zz"), dict(CARD, pc="a\nb"), dict(CARD, timeout=601), "text", {}):
+        for n, bad in enumerate((dict(CARD, command_bytes=1), dict(CARD, command="x" * 8001, command_bytes=8001),
+                                 dict(CARD, challenge="zz"), dict(CARD, pc="a\nb"), dict(CARD, timeout=601),
+                                 "text", {})):
+            self.aid = f"20261222-120000-b{n:03d}"            # each a card of its own
             a = self.report(bad)
             self.assertEqual(a["admin"], {}, bad)
             with self.assertRaises(ValueError):
-                self.c.answer("th", AID, {"decision": "option", "option": "Run", "admin_sig": "A" * 96})
+                self.c.answer("th", self.aid, {"decision": "option", "option": "Run", "admin_sig": "A" * 96})
 
     def test_run_needs_the_phone_signature_and_carries_it(self):
         self.report(CARD)

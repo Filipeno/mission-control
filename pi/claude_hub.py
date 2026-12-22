@@ -102,18 +102,26 @@ class ClaudeHub:
                     continue
                 seen.add(aid)
                 cur = self.approvals.get(aid)
-                if cur is None:
+                fresh = cur is None
+                if fresh:
                     cur = {"status": "pending"}
                     new.append(aid)
-                cur.update({
+                fields = {
                     "id": aid, "type": str(a.get("type", "question"))[:20], "title": str(a.get("title", ""))[:200],
                     "text": str(a.get("text", ""))[:3000],
                     "options": [str(o)[:60] for o in (a.get("options") or [])][:6],
                     "pictures": min(int(a.get("pictures") or 0), 6), "session": str(a.get("session", ""))[:120],
                     "created": a.get("created"),
-                })
+                }
                 if a.get("admin") is not None:
-                    cur["admin"] = _admin_card(a["admin"])
+                    fields["admin"] = _admin_card(a["admin"])
+                # An admin card is what the phone may be showing, about to sign it: it never changes under its id,
+                # and a plain card never turns into one. The PC files a new command under a new id.
+                if not fresh and ("admin" in cur or "admin" in fields):
+                    if any(cur.get(k) != v for k, v in fields.items() if k != "created"):
+                        print(f"ignored a change to approval {aid} after it was first shown", flush=True)
+                    continue
+                cur.update(fields)
                 self.approvals[aid] = cur
             # Gone from the PC without an answer from the phone = withdrawn (answered at the PC, or stopped).
             for aid, cur in self.approvals.items():

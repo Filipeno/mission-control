@@ -2342,7 +2342,7 @@ def tap_cli(cmd: str, args: list) -> None:
         if cmd in ("tap-status", "tap-key-list"):
             d = keys.load()
             if d.get("broken"):
-                sys.exit(f"{STATE / 'tap-keys.json'} is damaged: every write is refused. Delete it and allow the key again.")
+                sys.exit(f"{STATE / 'tap-keys.json'} is damaged: every write is refused. {tapkeys.RECOVER}")
             last = keys.last_ok()
             print(f"mode: {d['mode']}; last signed request: "
                   + (datetime.fromtimestamp(last).strftime("%Y-%m-%d %H:%M:%S") if last else "never"))

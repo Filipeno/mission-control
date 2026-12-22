@@ -178,6 +178,23 @@ class Http(unittest.TestCase):
             r = self.post("/api/settings", body, signed(self.key, "POST", "/api/settings", body))
             self.assertEqual(r.status_code, 403, bad)
 
+    def test_recovering_a_damaged_allowlist_keeps_enforcement(self):
+        self.enforce()
+        keys, path = self.state.tap, mcpi.STATE / "tap-keys.json"
+        path.write_text("{", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "tap-enforce on"):
+            keys.remove(fp_of(self.key))
+        path.unlink()                                               # what the message says to do
+        body = b'{"muted":true}'
+        self.assertEqual(self.post("/api/settings", body).status_code, 403, "unsigned passed after recovery")
+        keys.propose(self.key.spki, "phone", "x")
+        keys.allow(fp_of(self.key))
+        self.assertEqual(keys.load()["mode"], "enforce")
+        self.assertEqual(self.post("/api/settings", body).status_code, 403)
+        keys.set_enforce(False)                                     # only this turns it off
+        self.assertEqual(keys.load()["mode"], "accept")
+        self.assertEqual(self.post("/api/settings", body).status_code, 200)
+
     def test_damaged_nonce_file_refuses_signed_writes(self):
         self.enforce()
         (mcpi.STATE / "tap-nonces.json").write_text("{", encoding="utf-8")

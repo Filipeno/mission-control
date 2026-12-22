@@ -11,7 +11,8 @@ changes nothing. The PC helper's and a host's own tokens are separate credential
 Which keys count is decided on the Pi: the owner allows the first one with the CLI (mcpi.py tap-key-allow); later
 ones may also be added by a request signed with an allowed key. Modes: "accept" (rollout: a request signed by an
 allowed key is checked, unsigned ones still pass) and "enforce". No file = accept with no keys; a file that cannot
-be read = enforce with no keys (fail closed).
+be read = enforce with no keys (fail closed). Turning enforcement on also leaves a tap-enforced file, so deleting a
+damaged allowlist (the way to recover) does not quietly turn enforcement off.
 """
 import base64
 import binascii
@@ -37,6 +38,9 @@ MAX_KEYS, MAX_PENDING = 8, 10
 NONCE_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 FP_RE = re.compile(r"[0-9A-F]{4}(-[0-9A-F]{4}){4}")
 
+ENFORCED = "tap-enforced"
+RECOVER = ("Delete it and allow the key again. Enforcement stays on if it was on; check tap-status, and run "
+           "tap-enforce on if it says accept.")
 UNSIGNED = ("This must be signed by the phone's approval key. Update Mission Control, "
             "then allow the key on the Pi (Settings, Approval key).")
 
@@ -84,6 +88,12 @@ class TapKeys:
         tmp.replace(self.dir / name)
 
     def load(self) -> dict:
+        d = self._read()
+        if (self.dir / ENFORCED).exists():
+            d["mode"] = "enforce"
+        return d
+
+    def _read(self) -> dict:
         try:
             text = (self.dir / "tap-keys.json").read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -118,7 +128,7 @@ class TapKeys:
         with self.lock:
             d = self.load()
             if d.get("broken"):
-                raise ValueError(f"{self.dir / 'tap-keys.json'} is damaged: delete it and allow the key again")
+                raise ValueError(f"{self.dir / 'tap-keys.json'} is damaged. {RECOVER}")
             out = fn(d)
             self._write("tap-keys.json", d)
             return out
@@ -171,7 +181,11 @@ class TapKeys:
             if on and not d["keys"]:
                 raise ValueError("no key is allowed yet: enforcing now would refuse every write from the app")
             d["mode"] = "enforce" if on else "accept"
+            if on:
+                self._write(ENFORCED, {})
         self._change(put)
+        if not on:
+            (self.dir / ENFORCED).unlink(missing_ok=True)
 
     def status(self, fp: str) -> str:
         d = self.load()
