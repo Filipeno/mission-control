@@ -63,6 +63,16 @@ class Harden(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
+    def test_module_path_is_reset_before_any_command(self):
+        """The first command the script runs must be after the reset (a module cmdlet would autoload from a user folder)."""
+        lines = [line for line in SCRIPT.read_text("utf-8").split("#>", 1)[1].splitlines()]
+        reset = next(i for i, line in enumerate(lines) if line.startswith("$env:PSModulePath = "))
+        before = "\n".join(line for line in lines[:reset + 1] if not line.lstrip().startswith("#"))
+        self.assertNotRegex(before, r"(?<![\w$])[A-Z][a-z]+-[A-Z]\w+")
+        out = self.ps("$env:PSModulePath")
+        self.assertEqual(out.strip().lower(),
+                         os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "Modules").lower())
+
     def test_wrong_download_changes_nothing(self):
         out = self.ps("try { Install-Lhm -Target $env:T } catch { \"REFUSED $_\" }")
         self.assertIn("REFUSED The download's SHA-256", out)

@@ -1,8 +1,9 @@
 <#
 Stops two logon tasks from running elevated programs that any program of yours can overwrite (security audit, batch 2).
-Run it yourself, once, in an elevated Windows PowerShell:
+Run it yourself, once. Win+R, type the line below, press Ctrl+Shift+Enter (runs it as administrator with no
+profile; do not open an administrator PowerShell first, that would load your own profile elevated):
 
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File <this file>
+    powershell.exe -NoExit -NoProfile -ExecutionPolicy Bypass -File <this file>
 
 LibreHardwareMonitor: downloads the official release, checks its SHA-256, installs it into an admin-only folder
 under Program Files with a fresh config (nothing is copied from your user folder) and repoints the task to it,
@@ -30,8 +31,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Run this with Windows PowerShell (powershell.exe), not pwsh.' }
 # Elevated: take modules from Windows only, never from a user folder.
+# No cmdlet before this line: it would be looked up in the module folders not yet reset.
 $System32 = [Environment]::GetFolderPath('System')
-$env:PSModulePath = Join-Path $System32 'WindowsPowerShell\v1.0\Modules'
+$env:PSModulePath = [IO.Path]::Combine($System32, 'WindowsPowerShell\v1.0\Modules')
 
 $LhmUrl = 'https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v0.9.6/LibreHardwareMonitor.zip'
 $LhmSha256 = '086D9F1B5A99E643EDC2CFAAAC16051685B551E4C5AC0B32A57C58C0E529C001'
