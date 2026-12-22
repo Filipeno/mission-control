@@ -8,8 +8,9 @@ import org.json.JSONObject
  * (tier 0). Parsing is pure/tolerant and whitelisted: password or
  * draft/path fields a daemon might send are never read here.
  * Login returns only logged_in|failed|needs_fingerprint.
- * First-fill approve is the really-important class: the UI runs
- * the fingerprint prompt first, then sends fingerprint_verified.
+ * First-fill approve is the really-important class: the UI signs
+ * "browser-approve|site|ts" with the fingerprint key and mc-pi
+ * checks it (S4).
  */
 class BrowserTab(val id: String, val title: String, val url: String, val filled: Boolean)
 class FillLogRow(val site: String, val result: String, val at: String)
@@ -89,9 +90,10 @@ object Stage1617 {
     fun login(c: Context, site: String): String =
         Api.post(c, "/api/agentbrowser/login", JSONObject().put("site", site))
             .optString("status").ifBlank { "failed" }
-    fun approve(c: Context, site: String): JSONObject =
+    /** [sig] is the fingerprint key's signature of TapSign.browserMessage(site, ts). */
+    fun approve(c: Context, site: String, ts: Long, sig: String): JSONObject =
         Api.post(c, "/api/agentbrowser/approve", JSONObject()
-            .put("site", site).put("fingerprint_verified", true))
+            .put("site", site).put("ts", ts).put("sig", sig))
     fun revoke(c: Context, site: String): JSONObject =
         Api.post(c, "/api/agentbrowser/revoke", JSONObject().put("site", site))
     fun takeover(c: Context, on: Boolean): BrowserData =

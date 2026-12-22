@@ -40,6 +40,7 @@ import cz.filip.missioncontrol.data.Stage1115
 import cz.filip.missioncontrol.data.BrowserData
 import cz.filip.missioncontrol.data.HabitsData
 import cz.filip.missioncontrol.data.Signer
+import cz.filip.missioncontrol.data.TapSign
 import cz.filip.missioncontrol.data.Stage1617
 import cz.filip.missioncontrol.data.IdeasData
 import cz.filip.missioncontrol.data.Stage18Data
@@ -550,14 +551,15 @@ fun ExtrasScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                             notice = "Fingerprint prompt unavailable here."
                         } else {
                             busy = "approve:$site"
-                            Signer.confirmFingerprint(act, "First fill for $site") { ok, err ->
-                                if (!ok) {
+                            val ts = System.currentTimeMillis() / 1000
+                            Signer.sign(act, "First fill for $site", TapSign.browserMessage(site, ts), "H") { sig, err ->
+                                if (sig == null) {
                                     notice = "Fingerprint not confirmed: ${err ?: "cancelled"}"
                                     busy = ""
                                 } else {
                                     scope.launch {
                                         try {
-                                            withContext(Dispatchers.IO) { Stage1617.approve(ctx, site) }
+                                            withContext(Dispatchers.IO) { Stage1617.approve(ctx, site, ts, sig) }
                                             notice = "$site trusted. Retry login."
                                             load1617()
                                         } catch (e: Exception) {
