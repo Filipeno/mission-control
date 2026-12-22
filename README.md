@@ -36,6 +36,17 @@ Filip 2026-12-18: no fingerprint for everyday actions, only for really important
 The window key is only accepted after the every-time key vouched for it. A login's first key is taken as is; a different
 key later (new fingerprints enrolled) needs a new login, so a stolen token cannot plant its own key.
 
+## Approval key (signed writes)
+The phone holds a second key that signs without a prompt and cannot leave it (`mc_tap_key`). The app signs every write
+with it, and on the one Run tap also the exact admin command shown on the card. So the login token or password alone
+changes nothing once the Pi enforces, and only that phone can approve an elevated command on the PC.
+
+- Allow a new phone on the Pi: `.venv/bin/python mcpi.py tap-key-allow <fingerprint>` (the app shows it in Settings).
+- `tap-status`, `tap-key-list`, `tap-key-remove <fingerprint>`, `tap-enforce on|off` (same command). `off` lets unsigned
+  writes pass again; a key file that cannot be read refuses everything.
+- The PC's admin helper pins the same key when it is installed (mc-desk, `scripts/install-admin-helper.ps1`).
+- A lost phone: `token-revoke`, `tap-key-remove`, then reinstall the admin helper with the new phone's key.
+
 ## Open Bitwarden on PC
 System screen, "Open Bitwarden on PC": the PC helper starts Bitwarden desktop, or brings its window to the front, and the
 phone gets a notification: choose "Log in with device" there, then approve in the Bitwarden app on the phone.
