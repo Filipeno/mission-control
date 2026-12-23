@@ -76,6 +76,8 @@ class SessionsHub:
                 g["session"] = titles.get(g.get("session_id")) or g.get("card_title") or "Claude"
                 if g["id"] not in self.seen:
                     self.seen.add(g["id"])
+                    if g.get("informational"):
+                        continue                  # its signed card sends the notification
                     rule = self._auto_rule(g)
                     if rule:
                         self.auto_gates[g["id"]] = rule["id"]
@@ -185,6 +187,8 @@ class SessionsHub:
             peek = next((x for x in self.snap["gates"] if x["id"] == gid), None)
         if not peek:
             raise LookupError("this request is no longer open (answered at the PC?)")
+        if peek.get("informational"):
+            raise ValueError("answer this on its card in Needs")
         if always:
             self._check_always(peek, decision, payload)
             # Always (a rule for this tool + folder) is bound into the signed text; no fingerprint (tiers.py).
@@ -288,7 +292,8 @@ class SessionsHub:
             pinned = pick is not None
             if pick is None:
                 pick = next((s for s in sorted(sess, key=lambda s: -s["updated"]) if s["id"] in asking), None)                     or max(sess, key=lambda s: s["updated"])
-            g = next((g for g in gates if g.get("session_id") == pick["id"] and g["kind"] in ("permission", "appcard")), None)
+            g = next((g for g in gates if g.get("session_id") == pick["id"] and g["kind"] in ("permission", "appcard")
+                      and not g.get("informational")), None)
             q = next((g for g in gates if g.get("session_id") == pick["id"]), None)
             state = "waiting" if q else pick["state"]
             return {"id": pick["id"], "title": pick["title"], "last": pick["last"], "state": state, "pinned": pinned,
@@ -560,7 +565,9 @@ def _clean_gate(g: dict) -> dict:
             "truncated": bool(g.get("truncated")) or len(raw) > 40000, "session_id": _s(g.get("session_id"), 40),
             "cwd": _s(g.get("cwd"), 200), "cwd_truncated": len(str(g.get("cwd") or "")) > 200,
             "agent": _s(g.get("agent"), 60), "created": float(g.get("created") or 0),
-            "doc": _s(g.get("doc"), 70), "summary": _summary(_s(g.get("tool"), 80), inp), **_card_fields(g)}
+            "doc": _s(g.get("doc"), 70), "summary": _summary(_s(g.get("tool"), 80), inp), **_card_fields(g),
+            # A notice only (mc-desk's elevated-command row): the signed card in Needs answers it.
+            **({"informational": True} if g.get("informational") is True else {})}
 
 
 def _card_fields(g: dict) -> dict:
@@ -574,7 +581,8 @@ def _card_fields(g: dict) -> dict:
 
 def _gate_brief(g: dict) -> dict:
     return {k: g[k] for k in ("id", "kind", "tool", "session_id", "session", "summary", "created", "doc", "card_title", "answerable", "tier",
-                                         "cwd", "truncated", "cwd_truncated", "auto") if k in g}
+                                         "cwd", "truncated", "cwd_truncated", "auto",
+                                         "informational") if k in g}
 
 
 def _summary(tool: str, inp: dict) -> str:

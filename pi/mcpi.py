@@ -544,7 +544,8 @@ def build_home(state: AppState) -> dict:
     waiting = [s for s in sessions if s.get("status") == "waiting"]
     # Requests the phone can answer (questions, permissions, new-session cards, approvals) count as waiting too.
     lv = state.sessions.list_view()
-    ask_titles = [g.get("session", "Claude") for g in lv["gates"]] + [p.get("session", "Claude") for p in lv["proposals"]] \
+    # An informational gate is not a second request: its signed card is in the approvals.
+    ask_titles = [g.get("session", "Claude") for g in lv["gates"] if not g.get("informational")] + [p.get("session", "Claude") for p in lv["proposals"]] \
         + [a.get("title", "Approval") for a in state.claude.view()["approvals"]]
     seen_t, titles = set(), []
     for t in [(s.get("title") or s.get("name") or "Claude")[:80] for s in waiting] + ask_titles:
@@ -2320,7 +2321,7 @@ def make_app(state: AppState):
         working = sum(1 for s in sessions if s.get("status") not in ("waiting", "shell", "idle", "done", None))
         cv = state.claude.view()
         lv = state.sessions.list_view()
-        pend = len(cv.get("pending") or cv.get("approvals") or []) + len(lv["gates"]) + len(lv["proposals"])   # all requests for the phone
+        pend = len(cv.get("pending") or cv.get("approvals") or []) + sum(not g.get("informational") for g in lv["gates"]) + len(lv["proposals"])   # all requests for the phone
         lists = state.docs.summary()["checklists"]          # newest first
         cl = next((c for c in lists if not c.get("finished_at")), lists[0] if lists else None)
         return {"pc": {"online": bool(st.get("pc", {}).get("online")), "helper": time.time() - state.helper_at < HELPER_STALE},

@@ -463,6 +463,10 @@ class DeskHub:
                 "folder": self._clean(raw.get("folder"), MAX_FOLDER), "title": self._clean(raw.get("title"), 200),
                 "state": self._clean(raw.get("state"), 40), "auto": raw.get("auto") is True,
                 "pinned": raw.get("pinned") is True, "archived": raw.get("archived") is True}
+        # A chat running on a peer (the laptop); absent for the PC's own chats.
+        host = self._clean(raw.get("host"), 40)
+        if host:
+            chat["host"] = host
         # last_activity (RFC3339 UTC) drives the phone's most-recent-first
         # order; only a well-shaped stamp passes, anything else is absent
         # (the row keeps its daemon position either way: chats() never
