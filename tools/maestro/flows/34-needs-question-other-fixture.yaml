@@ -19,6 +19,7 @@ appId: cz.filip.missioncontrol
     timeout: 30000
 - tapOn:
     id: "mc-needs-other"
+- waitForAnimationToEnd
 - inputText: "Fixture other text"
 - hideKeyboard
 - scrollUntilVisible:

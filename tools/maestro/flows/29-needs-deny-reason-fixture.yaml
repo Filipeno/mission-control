@@ -21,12 +21,13 @@ appId: cz.filip.missioncontrol
     timeout: 10000
 - tapOn:
     id: "mc-needs-reason"
+- waitForAnimationToEnd
 - inputText: "Fixture deny reason"
 - assertVisible: "Fixture deny reason"
 - hideKeyboard
 - tapOn: "Deny"
 - extendedWaitUntil:
-    visible: "Denying.*|Denied.*"
+    visible: "Denying.*|.*Denied.*"
     timeout: 10000
 - tapOn:
     id: "mc-tab-overview"

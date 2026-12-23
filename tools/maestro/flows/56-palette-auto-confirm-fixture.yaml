@@ -13,6 +13,7 @@ appId: cz.filip.missioncontrol
     id: "mc-sheet-palette"
 - tapOn:
     id: "mc-palette-input"
+- waitForAnimationToEnd
 - inputText: "auto toggle"
 - hideKeyboard
 - waitForAnimationToEnd

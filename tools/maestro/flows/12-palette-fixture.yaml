@@ -15,9 +15,14 @@ appId: cz.filip.missioncontrol
 - extendedWaitUntil:
     visible: "Fixture palette chat"
     timeout: 20000
-- assertVisible: "Fixture palette engine"
+# Later fixtures added command rows, so the engine row sits below the fold.
+- scrollUntilVisible:
+    element: "Fixture palette engine"
+    direction: DOWN
+    timeout: 20000
 - tapOn:
     id: "mc-palette-input"
+- waitForAnimationToEnd
 - inputText: "chat"
 - hideKeyboard
 - waitForAnimationToEnd
@@ -32,9 +37,12 @@ appId: cz.filip.missioncontrol
 - hideKeyboard
 - waitForAnimationToEnd
 - extendedWaitUntil:
-    visible: "Fixture palette engine"
+    visible: "Fixture palette chat"
     timeout: 20000
-- assertVisible: "Fixture palette chat"
+- scrollUntilVisible:
+    element: "Fixture palette engine"
+    direction: DOWN
+    timeout: 20000
 - tapOn:
     id: "mc-palette-close"
 - extendedWaitUntil:

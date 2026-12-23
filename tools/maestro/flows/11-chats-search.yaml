@@ -11,6 +11,7 @@ appId: cz.filip.missioncontrol
 - assertVisible: "Fixture recent chat"
 - tapOn:
     id: "mc-chats-search"
+- waitForAnimationToEnd
 - inputText: "pinned"
 - hideKeyboard
 - waitForAnimationToEnd

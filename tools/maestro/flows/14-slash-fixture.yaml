@@ -17,6 +17,7 @@ appId: cz.filip.missioncontrol
     timeout: 20000
 - tapOn:
     id: "mc-composer"
+- waitForAnimationToEnd
 - inputText: "/th"
 - hideKeyboard
 - waitForAnimationToEnd
@@ -34,6 +35,7 @@ appId: cz.filip.missioncontrol
 - tapOn:
     id: "mc-composer"
 - eraseText: 10
+- waitForAnimationToEnd
 - inputText: "/"
 - hideKeyboard
 - waitForAnimationToEnd

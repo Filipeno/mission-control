@@ -18,6 +18,7 @@ appId: cz.filip.missioncontrol
     timeout: 20000
 - tapOn:
     id: "mc-composer"
+- waitForAnimationToEnd
 - inputText: "Fixture composer send"
 - assertVisible: "Fixture composer send"
 - hideKeyboard

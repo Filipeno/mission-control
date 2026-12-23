@@ -30,6 +30,7 @@ appId: cz.filip.missioncontrol
     id: "mc-rename-chat-input"
     point: "95%, 50%"
 - eraseText: 30
+- waitForAnimationToEnd
 - inputText: "Fixture renamed chat"
 - hideKeyboard
 - tapOn:

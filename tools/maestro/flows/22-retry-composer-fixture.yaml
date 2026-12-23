@@ -28,8 +28,10 @@ appId: cz.filip.missioncontrol
     timeout: 10000
 - assertVisible:
     id: "mc-composer"
+# Tap the right end: erasing only removes text left of the cursor.
 - tapOn:
     id: "mc-composer"
+    point: "95%,50%"
 - eraseText: 25
 - hideKeyboard
 - waitForAnimationToEnd

@@ -24,6 +24,7 @@ appId: cz.filip.missioncontrol
     timeout: 20000
 - tapOn:
     id: "mc-graphify-search"
+- waitForAnimationToEnd
 - inputText: "fixture"
 - hideKeyboard
 - waitForAnimationToEnd

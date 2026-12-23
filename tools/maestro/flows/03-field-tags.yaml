@@ -10,6 +10,7 @@ appId: cz.filip.missioncontrol
     id: "mc-sheet-palette"
 - tapOn:
     id: "mc-palette-input"
+- waitForAnimationToEnd
 - inputText: "zzz"
 - assertVisible:
     id: "mc-palette-clear"
@@ -29,6 +30,7 @@ appId: cz.filip.missioncontrol
     id: "mc-chats-search"
 - tapOn:
     id: "mc-chats-search"
+- waitForAnimationToEnd
 - inputText: "zzz"
 - assertVisible:
     id: "mc-chats-search-clear"

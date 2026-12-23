@@ -31,6 +31,7 @@ appId: cz.filip.missioncontrol
     id: "mc-session-edit-queued"
     point: "95%, 50%"
 - eraseText: 30
+- waitForAnimationToEnd
 - inputText: "Fixture queued edited"
 - hideKeyboard
 - tapOn:

@@ -16,18 +16,24 @@ appId: cz.filip.missioncontrol
     visible:
       id: "mc-login-url"
     timeout: 60000
-# The clear button exists only when the build has a Pi address filled in.
-- runFlow:
-    when:
-      visible:
-        id: "mc-login-url-clear"
+# The clear button exists only when the field has text (a build with a Pi
+# address filled in, or a retry). On a slow AVD the first letter can be typed
+# twice while the keyboard opens ("hhttp"), so wait, check and retype.
+- retry:
+    maxRetries: 3
     commands:
+      - runFlow:
+          when:
+            visible:
+              id: "mc-login-url-clear"
+          commands:
+            - tapOn:
+                id: "mc-login-url-clear"
       - tapOn:
-          id: "mc-login-url-clear"
-- tapOn:
-    id: "mc-login-url"
-- inputText: "http://10.0.2.2:8780"
-- assertVisible: ".*10.0.2.2.*"
+          id: "mc-login-url"
+      - waitForAnimationToEnd
+      - inputText: "http://10.0.2.2:8780"
+      - assertVisible: "http://10\\.0\\.2\\.2:8780"
 - hideKeyboard
 - waitForAnimationToEnd
 - extendedWaitUntil:

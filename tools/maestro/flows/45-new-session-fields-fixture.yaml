@@ -38,6 +38,7 @@ appId: cz.filip.missioncontrol
     timeout: 30000
 - tapOn:
     id: "mc-new-session-prompt"
+- waitForAnimationToEnd
 - inputText: "Fixture prompt text"
 - hideKeyboard
 - assertVisible: ".*Fixture prompt text.*"
