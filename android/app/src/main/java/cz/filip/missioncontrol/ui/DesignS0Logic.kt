@@ -88,6 +88,7 @@ fun encodeDeskSummary(d: DeskChatSummary?): String {
         .put("agent", d.agent)
         .put("queueCount", d.queueCount ?: JSONObject.NULL)
         .put("pinned", d.pinned).put("archived", d.archived)
+        .put("host", d.host)
         .toString()
 }
 
@@ -106,6 +107,7 @@ fun decodeDeskSummary(raw: String): DeskChatSummary? {
             // Absent in an older cache: false, like the wire parse.
             pinned = o.opt("pinned") as? Boolean == true,
             archived = o.opt("archived") as? Boolean == true,
+            host = o.optString("host"),
         ).takeIf { it.id.isNotBlank() }
     }.getOrNull()
 }

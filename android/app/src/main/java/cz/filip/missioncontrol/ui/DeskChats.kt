@@ -285,6 +285,7 @@ private fun DeskChatRow(
                     chat.model.ifBlank { chat.engine }, chat.state,
                     NeedsLogic.relTime(chat.lastActivity),
                     chat.queueCount?.takeIf { it > 0 }?.let { "queued $it" } ?: "",
+                    if (chat.host.isNotBlank()) "on ${chat.host}" else "",
                     if (chat.pinned) "pinned" else "",
                     if (chat.archived) "archived" else "",
                 ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
@@ -321,7 +322,8 @@ private fun DeskChatRow(
                             .padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             }
-            Box {
+            // Pin, rename and archive are kept by the host that runs the chat: not offered for a laptop row.
+            if (chat.host.isBlank()) Box {
                 Box(
                     Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
                         .mcTag(keyedTag("mc-chats-row-menu", chat.id)).clickable(enabled = pendingVerb == null) { menuOpen = true },
@@ -376,6 +378,7 @@ fun DeskAutoToggle(chatId: String, initial: DeskChatSummary?) {
     LaunchedEffect(chatId) { refresh() }
 
     val row = chat ?: return   // unknown yet, or not an mc-desk chat: no toggle
+    if (row.host.isNotEmpty()) return   // AUTO is switched on the host that runs the chat
     val target = pending
     val shownAuto = target ?: row.auto
 

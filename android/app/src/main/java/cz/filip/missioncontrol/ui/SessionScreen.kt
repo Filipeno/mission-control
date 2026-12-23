@@ -424,6 +424,8 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     // An mc-desk chat (opened from the desk list, or its queue route answered) gets the queue
     // panel, slash menu, Queue primary button and Stop; a plain Claude Desktop session does not.
     val isDeskChat = desk != null || queueAvailable.value == true
+    // A laptop chat takes messages and Stop over the peer link; artifacts, checkpoints and fork are the PC's own.
+    val localDeskChat = isDeskChat && desk?.host.isNullOrEmpty()
     val commandsEngine = desk?.engine?.takeIf { it.isNotBlank() }
         ?: s?.optString("engine")?.takeIf { it.isNotBlank() }
         ?: s?.optString("agent")?.takeIf { it.lowercase() in setOf("claude", "codex", "gemini", "local") }
@@ -440,8 +442,8 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     // Checkpoint count for the chip, fetched once per open/refresh (desk chats only).
     // A 404 (Pi forwarding not landed yet) leaves the chip count-less; the sheet
     // itself explains the blocker instead of the feature silently vanishing.
-    LaunchedEffect(isDeskChat, checkpointRefresh) {
-        if (!isDeskChat) return@LaunchedEffect
+    LaunchedEffect(localDeskChat, checkpointRefresh) {
+        if (!localDeskChat) return@LaunchedEffect
         checkpointPending = true
         when (val r = Checkpoints.fetch(ctx, sid)) {
             is DeskResult.Ok -> checkpointCount = r.value.checkpoints.size
@@ -554,7 +556,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
             }
-            if (isDeskChat) IconButton(onClick = { showArtifacts = true }, modifier = Modifier.mcTag("mc-session-artifacts").size(44.dp)) {
+            if (localDeskChat) IconButton(onClick = { showArtifacts = true }, modifier = Modifier.mcTag("mc-session-artifacts").size(44.dp)) {
                 Text("▦", color = Mc.Accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { contentDescription = "Artifacts" })
             }
@@ -595,7 +597,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     val turn = if (r.optString("role") == "user") ++userTurn else 0
                     key(rowKeys.getOrElse(i) { "row$i" }) {
                         ActivityRow(r, nowMs, rowKeys.getOrElse(i) { "row$i" },
-                            forkTurn = if (isDeskChat && turn > 0) turn else null,
+                            forkTurn = if (localDeskChat && turn > 0) turn else null,
                             forkBusy = forkBusyTurn == turn && turn > 0,
                             // Retry (6l1 web parity): load the message into the composer,
                             // never auto-send, so a retry cannot repeat side effects.
@@ -920,7 +922,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 }
                 Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (isDeskChat) {
+                    if (localDeskChat) {
                         var menu by remember { mutableStateOf(false) }
                         Box(Modifier.padding(bottom = 3.dp)) {
                             IconButton(onClick = { menu = true }, modifier = Modifier.mcTag("mc-session-actions").size(44.dp).clip(RoundedCornerShape(10.dp)).background(Mc.ButtonDark)) {
@@ -1633,7 +1635,9 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
             }
             Spacer(Modifier.height(8.dp))
         }
-        ApprovalFooter(
+        if (!NeedsLogic.gateHasButtons(g)) {
+            Text("This is only a notice. Answer it on its card at the top of Needs.", color = Mc.Warn, fontSize = 14.sp)
+        } else ApprovalFooter(
             denyLabel = if (kind == "plan") "Reject" else "Deny",
             allowLabel = if (kind == "plan") "Approve" else "Allow",
             pending = pending,

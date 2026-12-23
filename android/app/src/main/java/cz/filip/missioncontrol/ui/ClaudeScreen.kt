@@ -282,7 +282,31 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                         }
                     }
                 }
-                if (section == ClaudeSection.Needs) top()
+                // The signed hub cards (admin Run/Deny): at the top of Needs, above the chat requests.
+                val hubApprovals: @Composable () -> Unit = hub@{
+                    if (d == null) return@hub
+                    val approvals = d.optJSONArray("approvals").objects().filter { it.optString("id") !in answered }
+                    if (approvals.isNotEmpty()) Label("Approvals · ${approvals.size}", Mc.Warn)
+                    // A card that expired or was answered at the PC while the phone was away: say so instead of showing nothing.
+                    val nowS = System.currentTimeMillis() / 1000.0
+                    d.optJSONArray("recent_approvals").objects()
+                        .filter { it.optString("status") == "withdrawn" && nowS - it.optDouble("closed_at", 0.0) < 900 && it.optString("id") !in answered }
+                        .forEach { r -> McCard { Text("Expired: ${r.optString("title")}", color = Mc.Muted, fontSize = 14.sp); Text("It was answered at the PC or timed out before you opened it.", color = Mc.Muted, fontSize = 12.sp) } }
+                    approvals.forEach { a ->
+                        key(a.optString("id")) {
+                            ApprovalCard(a, legacyPending[a.optString("id")], legacyOption[a.optString("id")],
+                                onAnswer = { dec, opt -> answer(a, dec, opt) },
+                                onReply = { replyId = a.optString("id") },
+                                onPicture = { n -> bigPicId = a.getString("id"); bigPicN = n })
+                        }
+                    }
+                }
+                if (section == ClaudeSection.Needs) NeedsLogic.blocks.forEach {
+                    when (it) {
+                        NeedsLogic.Block.HubApprovals -> hubApprovals()
+                        NeedsLogic.Block.ChatRequests -> top()
+                    }
+                }
                 if (section == ClaudeSection.Chats) {
                     // Single source, mounted before the /api/claude gate: cached cards
                     // show instantly even while that fetch is pending or failing.
@@ -304,23 +328,8 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 }
 
                 val approvals = d.optJSONArray("approvals").objects().filter { it.optString("id") !in answered }
-                if (approvals.isNotEmpty()) Label("Approvals · ${approvals.size}", Mc.Warn)
-                // A card that expired or was answered at the PC while the phone was away: say so instead of showing nothing.
-                val nowS = System.currentTimeMillis() / 1000.0
-                d.optJSONArray("recent_approvals").objects()
-                    .filter { it.optString("status") == "withdrawn" && nowS - it.optDouble("closed_at", 0.0) < 900 && it.optString("id") !in answered }
-                    .forEach { r -> McCard { Text("Expired: ${r.optString("title")}", color = Mc.Muted, fontSize = 14.sp); Text("It was answered at the PC or timed out before you opened it.", color = Mc.Muted, fontSize = 12.sp) } }
                 val asks = (live?.optJSONArray("gates")?.length() ?: 0) + (live?.optJSONArray("proposals")?.length() ?: 0)
                 if (approvals.isEmpty() && asks == 0 && newNeedsCount == 0 && d.optJSONArray("questions").objects().none { it.optString("state") != "answered" }) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
-                approvals.forEach { a ->
-                    key(a.optString("id")) {
-                        ApprovalCard(a, legacyPending[a.optString("id")], legacyOption[a.optString("id")],
-                            onAnswer = { dec, opt -> answer(a, dec, opt) },
-                            onReply = { replyId = a.optString("id") },
-                            onPicture = { n -> bigPicId = a.getString("id"); bigPicN = n })
-                    }
-                }
-
                 val questions = d.optJSONArray("questions").objects()
                 if (questions.isNotEmpty()) Label("Helper questions · ${questions.count { it.optString("state") != "answered" }}", Mc.Warn)
                 questions.forEach { q -> HelperQuestionCard(q, helperPending[q.optString("id")]) { text, done -> sendAnswer(q.getString("id"), text, done) } }

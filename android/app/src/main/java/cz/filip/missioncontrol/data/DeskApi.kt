@@ -160,14 +160,16 @@ class DeskChatSummary(
     val queueCount: Int? = null,
     /** Round 2 organisation: absent on an old Pi/daemon parses as false (never invented as on). */
     val pinned: Boolean = false, val archived: Boolean = false,
+    /** The peer a chat runs on ("laptop"); "" = the PC's own chat (or an old Pi/daemon). */
+    val host: String = "",
 ) {
     /** Same row with a new AUTO state (the toggle's confirmed answer, before the next list refresh). */
-    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a, lastActivity, contextPct, agent, queueCount, pinned, archived)
+    fun withAuto(a: Boolean) = DeskChatSummary(id, engine, model, effort, folder, title, state, a, lastActivity, contextPct, agent, queueCount, pinned, archived, host)
 
     /** Same row with org fields replaced; a null argument keeps the current value (optimistic row). */
     fun withOrg(pinned: Boolean? = null, archived: Boolean? = null, title: String? = null) = DeskChatSummary(
         id, engine, model, effort, folder, title ?: this.title, state, auto, lastActivity,
-        contextPct, agent, queueCount, pinned ?: this.pinned, archived ?: this.archived,
+        contextPct, agent, queueCount, pinned ?: this.pinned, archived ?: this.archived, host,
     )
 }
 
@@ -310,6 +312,7 @@ object DeskParse {
                     // Absent/wrong-typed ("true"/1) reads as false, like auto: never a phantom pin.
                     pinned = c.boolStrict("pinned") == true,
                     archived = c.boolStrict("archived") == true,
+                    host = c.strStrict("host"),
                 )
             }
             .distinctBy { it.id }

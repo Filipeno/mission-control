@@ -14,6 +14,13 @@ object NeedsLogic {
     const val KIND_QUESTION = "question"
     const val KIND_INFO = "info"
 
+    /** The Needs tab's card blocks, top first: the signed hub cards (admin commands), then chat requests. */
+    enum class Block { HubApprovals, ChatRequests }
+    val blocks = listOf(Block.HubApprovals, Block.ChatRequests)
+
+    /** A gate marked informational is a notice only; its real card is in Needs. */
+    fun gateHasButtons(g: org.json.JSONObject): Boolean = g.opt("informational") != true
+
     /**
      * Approvals, then questions, then rows this phone cannot answer (informational / unknown kind). Newest first inside a group;
      * [wantedId] (a notification tap) goes to the top of its group.
