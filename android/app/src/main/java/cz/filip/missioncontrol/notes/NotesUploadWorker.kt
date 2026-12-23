@@ -38,6 +38,7 @@ class NotesUploadWorker(
                 mimeType = item.mimeType,
                 recordedAt = item.recordedAt,
                 subject = item.subject,
+                transcribeMode = item.transcribeMode,
             )
         }
         if (needRetry) Result.retry() else Result.success()

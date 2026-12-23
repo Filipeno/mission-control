@@ -65,8 +65,8 @@ object MediaImport {
     }
 
     /** Blocking (copies the file): call off the main thread. */
-    fun enqueue(c: Context, u: Uri, subject: String = "") {
+    fun enqueue(c: Context, u: Uri, subject: String = "", transcribeMode: TranscribeMode = TranscribeMode.Auto) {
         val name = displayName(c, u)
-        NotesQueue.enqueueAndUpload(c, copyToStorage(c, u, name), name, mimeOf(c, u, name), recordedAt(c, u), subject)
+        NotesQueue.enqueueAndUpload(c, copyToStorage(c, u, name), name, mimeOf(c, u, name), recordedAt(c, u), subject, transcribeMode)
     }
 }

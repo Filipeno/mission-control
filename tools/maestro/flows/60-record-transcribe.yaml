@@ -1,0 +1,82 @@
+# Voice picker B: the record screen shows one line "Transcribe on ... Auto";
+# one tap opens the list with all five explained choices, one tap picks and
+# closes. Rotation keeps the choice, a recording takes it along (locked while
+# recording), and the next recording starts on Auto again. Nothing is
+# uploaded: the fixture build has no mc-desk address. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp:
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-overview"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Record class"
+    timeout: 60000
+- tapOn: "Record class"
+- extendedWaitUntil:
+    visible:
+      id: "mc-record-transcribe"
+    timeout: 20000
+- assertVisible: "Auto ▾"
+- takeScreenshot: phone-record-class-closed
+- tapOn:
+    id: "mc-record-transcribe"
+- extendedWaitUntil:
+    visible:
+      id: "mc-record-transcribe-ram"
+    timeout: 20000
+- assertVisible: "Mission Control picks the computer that is free. Normal choice."
+- assertVisible: "Leaves this PC alone. If the laptop is off, the PC does it."
+- assertVisible: "Normal model on the PC. Waits until the PC is free."
+- assertVisible: "Biggest models on the PC. Waits until the PC is idle."
+- assertVisible: "Big model without the graphics card. Slower."
+- waitForAnimationToEnd
+- takeScreenshot: phone-record-class-open
+- tapOn:
+    id: "mc-record-transcribe-laptop"
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-record-transcribe-ram"
+    timeout: 20000
+- assertVisible: "Laptop ▾"
+- takeScreenshot: phone-record-class-laptop
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Laptop ▾"
+    timeout: 30000
+- tapOn:
+    id: "mc-record-transcribe"
+- waitForAnimationToEnd
+- takeScreenshot: phone-record-class-landscape-open
+- scrollUntilVisible:
+    element:
+      id: "mc-record-transcribe-ram"
+    timeout: 30000
+- back
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "mc-record-start"
+    timeout: 30000
+- assertVisible: "Laptop ▾"
+- tapOn:
+    id: "mc-record-start"
+- extendedWaitUntil:
+    visible:
+      id: "mc-record-stop"
+    timeout: 20000
+- assertVisible: "Laptop"
+- takeScreenshot: phone-record-class-recording
+- tapOn:
+    id: "mc-record-stop"
+- extendedWaitUntil:
+    visible:
+      id: "mc-record-start"
+    timeout: 20000
+- assertVisible: "Auto ▾"

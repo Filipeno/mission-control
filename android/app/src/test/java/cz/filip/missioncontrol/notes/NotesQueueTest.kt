@@ -145,6 +145,7 @@ class NotesQueueTest {
                 mimeType = "audio/mp4",
                 recordedAt = "2026-12-10T13:20:10+01:00",
                 subject = "Physics",
+                transcribeMode = TranscribeMode.Best,
             )
             assertTrue(res.isSuccess)
             assertEquals(201, res.code)
@@ -155,11 +156,42 @@ class NotesQueueTest {
             assertTrue(receivedBody.contains("2026-12-10T13:20:10+01:00"))
             assertTrue(receivedBody.contains("name=\"subject\""))
             assertTrue(receivedBody.contains("Physics"))
+            assertTrue(receivedBody.contains("name=\"transcribe_mode\"\r\n\r\nbig\r\n"))
             assertTrue(receivedBody.contains("name=\"file\"; filename=\"sample.m4a\""))
             assertNotNull(receivedBody)
         } finally {
             server.stop(0)
         }
+    }
+
+    /** mc-desk refuses any other value with 400, which the queue treats as a permanent failure. */
+    @Test
+    fun transcribeModeIdsAreTheOnesTheServerAccepts() {
+        assertEquals(listOf("auto", "laptop", "pc", "big", "ram"), TranscribeMode.entries.map { it.id })
+        assertEquals(TranscribeMode.Auto, TranscribeMode.of("cloud"))
+        assertEquals(TranscribeMode.Auto, TranscribeMode.of(null))
+    }
+
+    @Test
+    fun transcribeModeSurvivesRestartRetryAndReachesTheUploader() {
+        val queueFile = File(tmp.root, "notes_queue.json")
+        val audio = tmp.newFile("lecture5.m4a").apply { writeText("x") }
+        val item = NotesQueueStore(queueFile).enqueue(
+            audio.absolutePath, "lecture5.m4a", "audio/mp4", "2026-12-23T10:00:00+01:00", transcribeMode = TranscribeMode.Laptop,
+        )
+        val store = NotesQueueStore(queueFile)
+        store.markFailed(item.id, "HTTP 503")
+        store.retry(item.id)
+        val seen = mutableListOf<TranscribeMode>()
+        NotesUploadWorker.processPendingQueue(store) { seen += it.transcribeMode; UploadResult(201, "", isSuccess = true, isPermanentError = false) }
+        assertEquals(listOf(TranscribeMode.Laptop), seen)
+    }
+
+    @Test
+    fun queueFileFromAnOlderVersionLoadsAsAuto() {
+        val queueFile = File(tmp.root, "notes_queue.json")
+        queueFile.writeText("""[{"id":"a","filePath":"/x/a.m4a","fileName":"a.m4a","recordedAt":"","subject":"","state":"QUEUED","createdAtMs":1}]""")
+        assertEquals(TranscribeMode.Auto, NotesQueueStore(queueFile).get("a")?.transcribeMode)
     }
 
     @Test

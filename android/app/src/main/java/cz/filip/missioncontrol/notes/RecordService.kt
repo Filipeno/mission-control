@@ -35,6 +35,7 @@ object RecordState {
     var status by mutableStateOf(RecordStatus.IDLE)
     var elapsedMs by mutableLongStateOf(0L)
     var subject by mutableStateOf("")
+    var transcribeMode by mutableStateOf(TranscribeMode.Auto)
     var lastError by mutableStateOf<String?>(null)
 }
 
@@ -51,9 +52,11 @@ class RecordService : Service() {
         const val ACTION_RESUME = "cz.filip.missioncontrol.notes.RESUME"
         const val ACTION_STOP = "cz.filip.missioncontrol.notes.STOP"
         const val EXTRA_SUBJECT = "subject"
+        const val EXTRA_TRANSCRIBE = "transcribe_mode"
 
-        fun start(c: Context, subject: String = "") {
+        fun start(c: Context, subject: String = "", transcribeMode: TranscribeMode = TranscribeMode.Auto) {
             val i = Intent(c, RecordService::class.java).setAction(ACTION_START).putExtra(EXTRA_SUBJECT, subject)
+                .putExtra(EXTRA_TRANSCRIBE, transcribeMode.id)
             c.startForegroundService(i)
         }
 
@@ -114,7 +117,7 @@ class RecordService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 if (RecordState.status == RecordStatus.IDLE) {
-                    startRecording(intent.getStringExtra(EXTRA_SUBJECT).orEmpty())
+                    startRecording(intent.getStringExtra(EXTRA_SUBJECT).orEmpty(), TranscribeMode.of(intent.getStringExtra(EXTRA_TRANSCRIBE)))
                 }
             }
             ACTION_PAUSE -> pauseRecording()
@@ -130,9 +133,10 @@ class RecordService : Service() {
         super.onDestroy()
     }
 
-    private fun startRecording(subj: String) {
+    private fun startRecording(subj: String, mode: TranscribeMode) {
         RecordState.lastError = null
         RecordState.subject = subj.trim()
+        RecordState.transcribeMode = mode
         startedAtIso = NotesTime.nowIsoLocal()
 
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
@@ -224,6 +228,7 @@ class RecordService : Service() {
                 mimeType = "audio/mp4",
                 recordedAt = recAt,
                 subject = subj,
+                transcribeMode = RecordState.transcribeMode,
             )
         } else {
             runCatching { file?.delete() }

@@ -16,7 +16,7 @@ data class UploadResult(
 
 /**
  * Streams a multipart/form-data POST to `<mc-desk base URL>/api/notes/upload`.
- * Fields: `recorded_at`, optional `subject`, and `file`.
+ * Fields: `recorded_at`, optional `subject`, `transcribe_mode`, and `file`.
  */
 object NotesUploader {
     fun uploadMultipart(
@@ -27,6 +27,7 @@ object NotesUploader {
         mimeType: String,
         recordedAt: String,
         subject: String,
+        transcribeMode: TranscribeMode = TranscribeMode.Auto,
         connectTimeoutMs: Int = 8_000,
         readTimeoutMs: Int = 120_000,
     ): UploadResult {
@@ -42,6 +43,7 @@ object NotesUploader {
             if (subject.isNotBlank()) {
                 appendTextField(boundary, "subject", subject.trim())
             }
+            appendTextField(boundary, "transcribe_mode", transcribeMode.id)
             append("--").append(boundary).append("\r\n")
             append("Content-Disposition: form-data; name=\"file\"; filename=\"").append(safeName).append("\"\r\n")
             append("Content-Type: ").append(safeMime).append("\r\n\r\n")

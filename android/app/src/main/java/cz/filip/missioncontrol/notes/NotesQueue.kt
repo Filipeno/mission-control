@@ -32,6 +32,7 @@ data class NoteUploadItem(
     val lastError: String?,
     val createdAtMs: Long,
     val updatedAtMs: Long,
+    val transcribeMode: TranscribeMode = TranscribeMode.Auto,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -45,6 +46,7 @@ data class NoteUploadItem(
         .put("lastError", lastError ?: JSONObject.NULL)
         .put("createdAtMs", createdAtMs)
         .put("updatedAtMs", updatedAtMs)
+        .put("transcribeMode", transcribeMode.id)
 
     companion object {
         fun fromJson(o: JSONObject): NoteUploadItem = NoteUploadItem(
@@ -59,6 +61,7 @@ data class NoteUploadItem(
             lastError = if (o.isNull("lastError")) null else o.optString("lastError").takeIf { it.isNotBlank() },
             createdAtMs = o.optLong("createdAtMs", 0L),
             updatedAtMs = o.optLong("updatedAtMs", 0L),
+            transcribeMode = TranscribeMode.of(o.optString("transcribeMode")),
         )
     }
 }
@@ -100,6 +103,7 @@ class NotesQueueStore(
         mimeType: String,
         recordedAt: String,
         subject: String = "",
+        transcribeMode: TranscribeMode = TranscribeMode.Auto,
     ): NoteUploadItem = synchronized(lock) {
         val now = nowMs()
         val item = NoteUploadItem(
@@ -114,6 +118,7 @@ class NotesQueueStore(
             lastError = null,
             createdAtMs = now,
             updatedAtMs = now,
+            transcribeMode = transcribeMode,
         )
         val items = readLocked().toMutableList()
         items.add(item)
@@ -255,6 +260,7 @@ object NotesQueue {
         mimeType: String,
         recordedAt: String,
         subject: String = "",
+        transcribeMode: TranscribeMode = TranscribeMode.Auto,
     ): NoteUploadItem {
         val item = store(c).enqueue(
             filePath = file.absolutePath,
@@ -262,6 +268,7 @@ object NotesQueue {
             mimeType = mimeType,
             recordedAt = recordedAt,
             subject = subject,
+            transcribeMode = transcribeMode,
         )
         NotesUploadWorker.schedule(c)
         return item

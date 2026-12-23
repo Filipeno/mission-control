@@ -39,6 +39,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -68,6 +79,7 @@ import cz.filip.missioncontrol.notes.NotesUploadWorker
 import cz.filip.missioncontrol.notes.RecordService
 import cz.filip.missioncontrol.notes.RecordState
 import cz.filip.missioncontrol.notes.RecordStatus
+import cz.filip.missioncontrol.notes.TranscribeMode
 import cz.filip.missioncontrol.notes.UploadState
 
 @Composable
@@ -184,9 +196,17 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val items = NotesQueue.items
     val status = RecordState.status
     var subject by remember { mutableStateOf(RecordState.subject) }
+    // Every new recording starts on Auto; saveable so rotating or the file picker does not lose the choice.
+    var mode by rememberSaveable { mutableStateOf(TranscribeMode.Auto) }
+    var modeSheet by rememberSaveable { mutableStateOf(false) }
+    var lastStatus by rememberSaveable { mutableStateOf(status) }
+    LaunchedEffect(status) {
+        if (status != lastStatus && status == RecordStatus.IDLE) mode = TranscribeMode.Auto
+        lastStatus = status
+    }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) RecordService.start(ctx, subject)
+        if (granted) RecordService.start(ctx, subject, mode)
         else Toast.makeText(ctx, "Microphone permission is needed to record", Toast.LENGTH_LONG).show()
     }
 
@@ -230,7 +250,8 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val addLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             try {
-                withContext(Dispatchers.IO) { MediaImport.enqueue(ctx.applicationContext, uri, subject.trim()) }
+                withContext(Dispatchers.IO) { MediaImport.enqueue(ctx.applicationContext, uri, subject.trim(), mode) }
+                mode = TranscribeMode.Auto
                 NotesQueue.refresh(ctx)
                 Toast.makeText(ctx, "Queued for upload", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
@@ -241,7 +262,7 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
     fun startWithPerm() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            RecordService.start(ctx, subject)
+            RecordService.start(ctx, subject, mode)
         } else {
             permLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -308,6 +329,12 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().mcTag("mc-record-subject"),
             )
+            Spacer(Modifier.height(12.dp))
+            TranscribeLine(
+                mode = if (status == RecordStatus.IDLE) mode else RecordState.transcribeMode,
+                enabled = status == RecordStatus.IDLE,
+                onClick = { modeSheet = true },
+            )
             Spacer(Modifier.height(14.dp))
             if (status == RecordStatus.IDLE) {
                 Button(
@@ -372,6 +399,75 @@ fun RecordClassScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         onRemove = { NotesQueue.store(ctx).remove(item.id, deleteFile = true) },
                     )
                     if (idx < items.lastIndex) HorizontalDivider(color = Mc.Border)
+                }
+            }
+        }
+    }
+    if (modeSheet) TranscribeSheet(current = mode, onPick = { mode = it }, onClose = { modeSheet = false })
+}
+
+/** Closed picker: one line, "Transcribe on" and the current choice. */
+@Composable
+private fun TranscribeLine(mode: TranscribeMode, enabled: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, Mc.Field, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Choose where to transcribe", onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .mcTag("mc-record-transcribe"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Transcribe on", color = if (enabled) Mc.Text else Mc.Muted, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (enabled) "${mode.label} ▾" else mode.label,
+            color = if (enabled) Mc.Accent else Mc.Muted,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/** Open picker: every choice with its explanation. One tap picks and closes. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TranscribeSheet(current: TranscribeMode, onPick: (TranscribeMode) -> Unit, onClose: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, containerColor = Mc.Card, modifier = Modifier.mcTag("mc-sheet-transcribe")) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, bottom = 16.dp),
+        ) {
+            Text("Transcribe on", color = Mc.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
+            TranscribeMode.entries.forEach { m ->
+                HorizontalDivider(color = Mc.Border)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .selectable(selected = m == current, role = Role.RadioButton) {
+                            onPick(m)
+                            scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
+                        }
+                        .heightIn(min = 62.dp)
+                        .padding(vertical = 11.dp)
+                        .mcTag(keyedTag("mc-record-transcribe", m.id)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(
+                        selected = m == current,
+                        onClick = null,
+                        colors = RadioButtonDefaults.colors(selectedColor = Mc.Accent, unselectedColor = Mc.Muted),
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(m.label, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(m.detail, color = Mc.Muted, fontSize = 13.sp)
+                    }
                 }
             }
         }
