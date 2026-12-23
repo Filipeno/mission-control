@@ -12,6 +12,10 @@ appId: cz.filip.missioncontrol
     visible:
       id: "mc-tab-overview"
     timeout: 30000
+# With something waiting the app opens on Needs, so go to Overview.
+- waitForAnimationToEnd
+- tapOn:
+    id: "mc-tab-overview"
 - scrollUntilVisible:
     element:
       text: "Record class"
