@@ -120,7 +120,7 @@ object LegacyNeeds {
     fun countOf(d: JSONObject?, live: JSONObject?, answered: Set<String> = emptySet()): Int {
         val approvals = d?.optJSONArray("approvals").objects().count { it.optString("id") !in answered }
         val questions = d?.optJSONArray("questions").objects().count { it.optString("state") != "answered" }
-        val asks = (live?.optJSONArray("gates")?.length() ?: 0) + (live?.optJSONArray("proposals")?.length() ?: 0)
+        val asks = NeedsLogic.actionableGates(live).size + (live?.optJSONArray("proposals")?.length() ?: 0)
         return approvals + questions + asks
     }
 }
@@ -328,7 +328,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 }
 
                 val approvals = d.optJSONArray("approvals").objects().filter { it.optString("id") !in answered }
-                val asks = (live?.optJSONArray("gates")?.length() ?: 0) + (live?.optJSONArray("proposals")?.length() ?: 0)
+                val asks = NeedsLogic.actionableGates(live).size + (live?.optJSONArray("proposals")?.length() ?: 0)
                 if (approvals.isEmpty() && asks == 0 && newNeedsCount == 0 && d.optJSONArray("questions").objects().none { it.optString("state") != "answered" }) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
                 val questions = d.optJSONArray("questions").objects()
                 if (questions.isNotEmpty()) Label("Helper questions · ${questions.count { it.optString("state") != "answered" }}", Mc.Warn)

@@ -192,7 +192,7 @@ fun stateChip(state: String): Pair<String, Color> = when (state.lowercase()) {
  *  mc-desk card list, so back can never flash the old UI. */
 @Composable
 fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit) {
-    val gates = s.optJSONArray("gates").objs()
+    val gates = NeedsLogic.actionableGates(s)
     val props = s.optJSONArray("proposals").objs()
     if (!s.optBoolean("fresh")) Text("The PC is not reporting sessions right now (asleep or helper off).", color = Mc.Warn, fontSize = 13.sp)
     if (gates.isNotEmpty() || props.isNotEmpty()) {

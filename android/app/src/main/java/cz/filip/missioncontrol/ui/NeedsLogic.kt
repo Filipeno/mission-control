@@ -18,6 +18,12 @@ object NeedsLogic {
     enum class Block { HubApprovals, ChatRequests }
     val blocks = listOf(Block.HubApprovals, Block.ChatRequests)
 
+    /** The gates that ask for something: what Needs lists and counts (a notice is not a second request). */
+    fun actionableGates(live: org.json.JSONObject?): List<org.json.JSONObject> {
+        val gates = live?.optJSONArray("gates") ?: return emptyList()
+        return (0 until gates.length()).mapNotNull { gates.optJSONObject(it) }.filter(::gateHasButtons)
+    }
+
     /** A gate marked informational is a notice only; its real card is in Needs. */
     fun gateHasButtons(g: org.json.JSONObject): Boolean = g.opt("informational") != true
 

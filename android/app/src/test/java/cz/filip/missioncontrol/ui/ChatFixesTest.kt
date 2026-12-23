@@ -25,6 +25,12 @@ class ChatFixesTest {
         assertTrue(NeedsLogic.gateHasButtons(JSONObject("""{"kind":"permission","tool":"Bash"}""")))
     }
 
+    @Test fun noticeGateIsNotListedOrCounted() {
+        val live = JSONObject("""{"gates":[{"id":"a","tool":"hub_admin_run","informational":true},{"id":"b","tool":"Bash"}]}""")
+        assertEquals(listOf("b"), NeedsLogic.actionableGates(live).map { it.getString("id") })
+        assertEquals(1, LegacyNeeds.countOf(null, live))
+    }
+
     @Test fun hubApprovalCardsComeFirstInNeeds() {
         assertEquals(listOf(NeedsLogic.Block.HubApprovals, NeedsLogic.Block.ChatRequests), NeedsLogic.blocks)
     }

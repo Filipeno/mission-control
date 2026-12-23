@@ -51,6 +51,15 @@ class LaptopChatRow(unittest.TestCase):
         self.assertEqual(row.get("host"), "laptop")
         self.assertNotIn("host", clean(d, {"id": "pc1", "engine": "claude"}))
 
+    def test_recent_laptop_chat_survives_the_session_cap(self):
+        h = hub()
+        old = [sess(f"00000000-0000-0000-0000-{i:012d}", "old", updated=1000 + i) for i in range(60)]
+        lap = sess(SID, "laptop chat", updated=time.time())     # appended last, as mc-desk does
+        h.on_snapshot({"sessions": old + [lap]})
+        ids = [s["id"] for s in h.list_view()["sessions"]]
+        self.assertEqual(len(ids), 60)
+        self.assertEqual(ids[-1], SID)
+
 
 if __name__ == "__main__":
     unittest.main()
