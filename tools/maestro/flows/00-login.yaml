@@ -14,10 +14,16 @@ appId: cz.filip.missioncontrol
 # taps land before the login fields existed; wait for each field.
 - extendedWaitUntil:
     visible:
-      id: "mc-login-url-clear"
-    timeout: 30000
-- tapOn:
-    id: "mc-login-url-clear"
+      id: "mc-login-url"
+    timeout: 60000
+# The clear button exists only when the build has a Pi address filled in.
+- runFlow:
+    when:
+      visible:
+        id: "mc-login-url-clear"
+    commands:
+      - tapOn:
+          id: "mc-login-url-clear"
 - tapOn:
     id: "mc-login-url"
 - inputText: "http://10.0.2.2:8780"
