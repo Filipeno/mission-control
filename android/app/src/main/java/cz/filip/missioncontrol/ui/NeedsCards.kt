@@ -25,10 +25,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import cz.filip.missioncontrol.data.ApprovalNeed
 import cz.filip.missioncontrol.data.Need
 import cz.filip.missioncontrol.data.QuestionNeed
+import cz.filip.missioncontrol.data.UnknownNeed
 
 /**
  * What a card shows besides its content: the pending tap (verb + side, shown in its button,
@@ -54,8 +58,9 @@ private fun CardFrame(highlight: Boolean, content: @Composable androidx.compose.
 
 @Composable
 private fun Where(n: Need) {
+    // The chat's name is the group heading above, so the card repeats it small.
     val age = NeedsLogic.relTime(n.createdAt)
-    Text(n.chatTitle.ifBlank { "Chat" } + if (age.isNotEmpty()) " · $age" else "", color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+    Text(listOf(if (n.chatTitle.isBlank()) "" else "in ${n.chatTitle}", age).filter { it.isNotEmpty() }.joinToString(" · "), color = Mc.Muted, fontSize = 13.sp,
         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
     if (n.folder.isNotBlank()) Text(n.folder, color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
@@ -76,6 +81,32 @@ private fun StateLine(st: CardState, onRetry: () -> Unit) {
     }
 }
 
+/** The heading of one chat's requests: its name, how many wait and since when. */
+@Composable
+fun NeedGroupHeader(g: NeedsLogic.Group) {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).semantics(mergeDescendants = true) { heading() }) {
+        Text(g.title, color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(NeedsLogic.groupSub(g), color = Mc.Warn, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** What the request does, readable; the raw input opens under Details (Cockpit B: JSON behind expand). */
+@Composable
+private fun NeedInput(n: ApprovalNeed) {
+    var open by rememberSaveable(n.id) { mutableStateOf(false) }
+    var cut by remember(n.id) { mutableStateOf(false) }
+    val summary = remember(n.input) { NeedsLogic.inputSummary(n.input) }
+    if (summary.isNotEmpty()) Text(summary, color = Mc.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+        maxLines = 4, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow }, modifier = Modifier.padding(top = 8.dp))
+    if (cut && !open) Text("There is more: open Details to read all of it.", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+    if ("truncated: full input not shown" in n.input) Text("Shortened by mc-desk: the full input is on the PC.", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+    if (cut || open || summary != n.input.trim()) TextButton(onClick = { open = !open },
+        modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-needs-details", n.approvalId))) {
+        Text(if (open) "Hide details" else "Details", color = Mc.Accent, fontSize = 14.sp)
+    }
+    if (open) CodeBox(n.input)
+}
+
 /** An approval: Allow once and Deny at opposite ends, "Always for this folder" alone below (only when canAlways). */
 @Composable
 fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
@@ -87,7 +118,7 @@ fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
     CardFrame(highlight) {
         Label("Approval · ${cz.filip.missioncontrol.ui.toolShort(n.tool)}", Mc.Warn)
         Where(n)
-        if (n.input.isNotBlank()) CodeBox(n.input)
+        if (n.input.isNotBlank()) NeedInput(n)
         StateLine(st, onRetry)
         if (st.waiting) return@CardFrame   // decided, kept on the phone: Retry above is the action
         if (reasonOpen) {
@@ -190,8 +221,14 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
 @Composable
 fun NeedInfoCard(n: Need) {
     McCard {
-        Label("${n.kind.replaceFirstChar { it.uppercase() }} · ${cz.filip.missioncontrol.ui.toolShort(n.tool)}", Mc.Muted)
+        Label(listOf(NeedsLogic.kindLabel(n.kind), toolShort(n.tool)).filter { it.isNotBlank() }.joinToString(" · "), Mc.Muted)
+        if (n is UnknownNeed) {
+            if (n.subject.isNotBlank()) Text(n.subject, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            if (n.detail.isNotBlank()) Text(n.detail, color = Mc.Muted, fontSize = 13.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+        }
         Where(n)
-        Text(if (n.expired) "Expired: it can no longer be answered." else "Answer this one on the PC.", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        if (n.expired || n !is UnknownNeed) Text(if (n.expired) "Expired: it can no longer be answered." else "Answer this one on the PC.",
+            color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }

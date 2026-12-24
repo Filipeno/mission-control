@@ -8,11 +8,19 @@ import java.time.Instant
 
 /** Pure decisions behind the Needs screen (no Android), so they are unit-tested on the JVM. */
 object NeedsLogic {
-    class Group(val kind: String, val label: String, val items: List<Need>)
+    /** One chat's requests, oldest first. [key] is stable across refreshes. */
+    class Group(val key: String, val title: String, val items: List<Need>)
 
-    const val KIND_APPROVAL = "approval"
-    const val KIND_QUESTION = "question"
-    const val KIND_INFO = "info"
+    /** Headings for rows that belong to no chat (same words as the web). */
+    private val kindLabels = mapOf(
+        "question" to "Questions", "approval" to "Approvals", "note_needs_filip" to "Notes need you",
+        "chat_escalate" to "Escalate to Opus", "chat_blocked" to "Blocked chats", "chat_stale" to "Stale chats",
+        "job_failed" to "Failed jobs", "note_failed" to "Failed notes",
+    )
+    fun kindLabel(kind: String): String = kindLabels[kind] ?: kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+    /** The only rows that get buttons: decided per row, never by the group it sits in. */
+    fun answerable(n: Need): Boolean = (n is ApprovalNeed || n is QuestionNeed) && !n.informational && n.decidable && !n.expired
 
     /** The Needs tab's card blocks, top first: the signed hub cards (admin commands), then chat requests. */
     enum class Block { HubApprovals, ChatRequests }
@@ -27,23 +35,36 @@ object NeedsLogic {
     /** A gate marked informational is a notice only; its real card is in Needs. */
     fun gateHasButtons(g: org.json.JSONObject): Boolean = g.opt("informational") != true
 
+    private fun createdMs(n: Need): Long? = runCatching { Instant.parse(n.createdAt).toEpochMilli() }.getOrNull()
+
+    /** Failed jobs and notes older than a day: listed under one closed line, not as cards. */
+    fun isOldFailure(n: Need, nowMs: Long = System.currentTimeMillis()): Boolean =
+        (n.kind == "job_failed" || n.kind == "note_failed") && (createdMs(n)?.let { nowMs - it > 24 * 3600_000L } ?: false)
+
     /**
-     * Approvals, then questions, then rows this phone cannot answer (informational / unknown kind). Newest first inside a group;
-     * [wantedId] (a notification tap) goes to the top of its group.
+     * Needs grouped by chat (Filip's pick R6k A, same rule as the web): oldest request first inside a chat, the chat that
+     * waits longest on top; rows without a time go last. [wantedId] (a notification tap) brings its chat and its card to the top.
      */
     fun groups(items: List<Need>, wantedId: String = ""): List<Group> {
-        fun order(l: List<Need>) = l.sortedByDescending { it.createdAt }.let { s ->
-            val w = s.firstOrNull { wantedId.isNotBlank() && (it.id == wantedId || it.approvalId == wantedId) }
-            if (w == null) s else listOf(w) + s.filter { it !== w }
-        }
-        val approvals = items.filter { it is ApprovalNeed && !it.informational && it.decidable && !it.expired }
-        val questions = items.filter { it is QuestionNeed && !it.informational && it.decidable && !it.expired }
-        val info = items.filter { it !in approvals && it !in questions }
-        return listOf(
-            Group(KIND_APPROVAL, "Approvals", order(approvals)),
-            Group(KIND_QUESTION, "Questions", order(questions)),
-            Group(KIND_INFO, "Answer on the PC", order(info)),
-        ).filter { it.items.isNotEmpty() }
+        fun wanted(n: Need) = wantedId.isNotBlank() && (n.id == wantedId || n.approvalId == wantedId)
+        val order = compareBy<Need>({ !wanted(it) }, { createdMs(it) ?: Long.MAX_VALUE })
+        return items.groupBy { n -> n.chatId.ifBlank { n.chatTitle }.ifBlank { "kind:${n.kind}" } }
+            .map { (key, l) -> Group(key, l.firstNotNullOfOrNull { n -> n.chatTitle.takeIf { it.isNotBlank() } } ?: kindLabel(l[0].kind), l.sortedWith(order)) }
+            .sortedWith(compareBy(order) { it.items[0] })
+    }
+
+    /** "3 waiting · oldest 48 min ago" under a chat's name. */
+    fun groupSub(g: Group, nowSec: Long = System.currentTimeMillis() / 1000): String {
+        val oldest = g.items.filter { createdMs(it) != null }.minByOrNull { createdMs(it)!! }?.let { relTime(it.createdAt, nowSec) }.orEmpty()
+        return "${g.items.size} waiting" + if (oldest.isNotEmpty()) " · oldest $oldest" else ""
+    }
+
+    /** What a request does in readable words (the command, the file), never raw JSON; the raw input is behind Details. */
+    fun inputSummary(input: String): String {
+        val raw = input.replace(Regex("""\s*\[mc-desk:[^\]]*]\s*$"""), "").trim()
+        val o = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return raw
+        return listOf("command", "file_path", "path", "pattern", "description", "url")
+            .firstNotNullOfOrNull { k -> (o.opt(k) as? String)?.trim()?.takeIf { it.isNotEmpty() } } ?: ""
     }
 
     /** "mc-desk offline, last seen 4 min" / relay problem / null when all is well. */

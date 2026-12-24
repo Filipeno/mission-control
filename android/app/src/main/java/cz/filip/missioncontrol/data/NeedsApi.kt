@@ -68,6 +68,8 @@ class UnknownNeed(
     override val tool: String, override val folder: String, override val chatId: String, override val chatTitle: String,
     override val createdAt: String, override val informational: Boolean, override val source: String,
     override val decidable: Boolean = false, override val expiresAt: String? = null, override val expired: Boolean = false,
+    /** What the row is about (note subject, helper name) and what went wrong, as the daemon sent it. */
+    val subject: String = "", val detail: String = "",
 ) : Need()
 
 class NeedsSnapshot(
@@ -144,7 +146,9 @@ object NeedsParse {
                     decidable = decidable, expiresAt = expiresAt, expired = expired)
             }
             else -> UnknownNeed(kind, id, aid, ver, tool, folder, chatId, chatTitle, created, info, source,
-                decidable = false, expiresAt = expiresAt, expired = expired)
+                decidable = false, expiresAt = expiresAt, expired = expired,
+                subject = listOf("subject", "topic", "helper", "job_kind").firstNotNullOfOrNull { k -> o.str(k)?.takeIf { it.isNotBlank() } } ?: "",
+                detail = listOf("state", "reason", "error", "note", "line").mapNotNull { k -> o.str(k)?.takeIf { it.isNotBlank() } }.distinct().joinToString(" · "))
         }
     }
 

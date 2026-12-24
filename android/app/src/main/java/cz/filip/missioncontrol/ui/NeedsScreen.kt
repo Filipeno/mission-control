@@ -15,7 +15,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -168,20 +170,32 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
         return
     }
     if (s == null) return
-    val groups = NeedsLogic.groups(s.items, wanted)
+    val old = s.items.filter { NeedsLogic.isOldFailure(it) }
+    val groups = NeedsLogic.groups(s.items - old.toSet(), wanted)
     if (s.truncated) Text("Showing ${s.items.size} of ${s.total}.", color = Mc.Muted, fontSize = 13.sp)
     groups.forEach { g ->
-        Label("${g.label} · ${g.items.size}", Mc.Warn)
-        g.items.forEach { n ->
+        key(g.key) { NeedGroupHeader(g) }
+        // Keyed per request: a typed reason or a picked option must stay with its card when a card above goes away.
+        g.items.forEach { n -> key(n.id) {
             when {
-                n is ApprovalNeed && g.kind == NeedsLogic.KIND_APPROVAL -> NeedApprovalCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
+                n is ApprovalNeed && NeedsLogic.answerable(n) -> NeedApprovalCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
                     onAllow = { approve(n, "allow", false, "") }, onDeny = { t -> approve(n, "deny", false, t) },
                     onAlways = { approve(n, "allow", true, "") }, onRetry = { retry(n.approvalId) })
-                n is QuestionNeed && g.kind == NeedsLogic.KIND_QUESTION -> NeedQuestionCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
+                n is QuestionNeed && NeedsLogic.answerable(n) -> NeedQuestionCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
                     onSend = { a, o -> answer(n, a, o, false) }, onSkip = { answer(n, emptyMap(), emptyMap(), true) }, onRetry = { retry(n.approvalId) })
                 else -> NeedInfoCard(n)
             }
-        }
+        } }
     }
-    if (groups.isEmpty() && s.error == null) Text("No chat requests waiting.", color = Mc.Muted, fontSize = 14.sp)
+    if (old.isNotEmpty()) {
+        var oldOpen by rememberSaveable { mutableStateOf(false) }
+        McCard(onClick = { oldOpen = !oldOpen }, modifier = Modifier.mcTag("mc-needs-old-failures")) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("${old.size} older failed ${if (old.size == 1) "job" else "jobs"}", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text(if (oldOpen) "Hide" else "Show", color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (oldOpen) old.forEach { n -> key(n.id) { NeedInfoCard(n) } }
+    }
+    if (groups.isEmpty() && old.isEmpty() && s.error == null) Text("No chat requests waiting.", color = Mc.Muted, fontSize = 14.sp)
 }
