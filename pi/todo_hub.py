@@ -83,7 +83,7 @@ class TodoHub:
     def ack(self, ids: list) -> None:
         with self.lock:
             for tid in ids:
-                if tid in self.items:
+                if tid in self.items and self.items[tid]["status"] != "open":   # reopened meanwhile: the next result still goes out
                     self.items[tid]["pc_ack"] = True
             self._prune()
             self._save()

@@ -25,7 +25,7 @@ import threading
 import time
 
 import tiers
-from needs_hub import DesktopRules
+from needs_hub import DesktopRules, first_question
 
 SID_RE = re.compile(r"^[0-9a-f-]{36}$")
 GID_RE = re.compile(r"^(?:[0-9]{8}-[0-9]{6}-[0-9a-f]{4}|ac-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
@@ -51,8 +51,8 @@ class SessionsHub:
         self.rows = {}                              # sessionId -> {"rows": [...], "at": t}
         self.watch_id, self.watch_at = "", 0.0
         self.results = {}                           # queue key -> {"ok", "detail", "at", "sid", "text", "kind"}
-        self.seen = set(self.load("sessions-seen.json", []))     # gate ids / proposal keys already notified
-        self.hidden = set(self.load("proposals-hidden.json", []))
+        self.seen = dict.fromkeys(self.load("sessions-seen.json", []))     # gate ids / proposal keys already notified, oldest first
+        self.hidden = dict.fromkeys(self.load("proposals-hidden.json", []))
         self.config = self.load("gate-config.json", {"auto": "readonly", "enabled": True})
         self.card_answers = {}                      # app card gate id -> queue key of Filip's answer (its result = card status)
         self.card_shots = {}                        # gate id -> (jpeg bytes or b"" when the PC was locked, at); any gate kind (11e)
@@ -75,7 +75,7 @@ class SessionsHub:
                 g["tier"] = tiers.allow_tier(g)
                 g["session"] = titles.get(g.get("session_id")) or g.get("card_title") or "Claude"
                 if g["id"] not in self.seen:
-                    self.seen.add(g["id"])
+                    self.seen[g["id"]] = None
                     if g.get("informational"):
                         continue                  # its signed card sends the notification
                     rule = self._auto_rule(g)
@@ -90,7 +90,7 @@ class SessionsHub:
             self.auto_gates = {k: v for k, v in self.auto_gates.items() if k in {x["id"] for x in gates}}
             for p in props:
                 if p["key"] not in self.seen and p["key"] not in self.hidden:
-                    self.seen.add(p["key"])
+                    self.seen[p["key"]] = None
                     notify.append(("proposal", p))
             self.snap = {"sessions": sessions, "gates": gates, "proposals": props, "at": time.time()}
             live = {g["id"] for g in gates}          # a screenshot lives only as long as its card (answered / expired = gone)
@@ -103,8 +103,12 @@ class SessionsHub:
             for k in [k for k, v in self.rows.items() if time.time() - v["at"] > 600]:
                 del self.rows[k]                    # nothing about a chat stays on the Pi for long
             if notify:
-                self.seen = set(list(self.seen)[-500:])
-                self.save("sessions-seen.json", sorted(self.seen))
+                for k in [*ids, *(p["key"] for p in props)]:     # what is still open is never the one that is forgotten
+                    if k in self.seen:
+                        del self.seen[k]
+                        self.seen[k] = None
+                self.seen = dict.fromkeys(list(self.seen)[-500:])
+                self.save("sessions-seen.json", list(self.seen))
         for item in queue:
             self.claude.enqueue(item)
         for g, rule in auto:
@@ -116,8 +120,7 @@ class SessionsHub:
         for kind, x in notify:
             if kind == "gate":
                 if x["kind"] == "question":
-                    qs = (x.get("input") or {}).get("questions") or [{}]
-                    title, body = f"{x['session']} asks", str(qs[0].get("question") or "a question")[:200]
+                    title, body = f"{x['session']} asks", (first_question(x["input"].get("questions")) or "a question")[:200]
                 elif x["kind"] == "plan":
                     title, body = f"{x['session']}: plan ready", "Tap to read the plan, comment and approve or reject it."
                 elif x["kind"] == "appcard":
@@ -336,14 +339,14 @@ class SessionsHub:
         text = f'Start the proposed session "{p["title"]}" (proposal {key}). (Sent from Mission Control on my phone.)'
         r = self._type(p["session_id"], text, "start")
         with self.lock:
-            self.hidden.add(key)
-            self.save("proposals-hidden.json", sorted(self.hidden)[-300:])
+            self.hidden[key] = None
+            self.save("proposals-hidden.json", list(self.hidden)[-300:])
         return r
 
     def hide_proposal(self, key: str) -> None:
         with self.lock:
-            self.hidden.add(key)
-            self.save("proposals-hidden.json", sorted(self.hidden)[-300:])
+            self.hidden[key] = None
+            self.save("proposals-hidden.json", list(self.hidden)[-300:])
 
     def set_config(self, token_hash: str, d: dict) -> dict:
         auto, enabled = str(d.get("auto", "")), bool(d.get("enabled", True))
@@ -601,8 +604,7 @@ def _summary(tool: str, inp: dict) -> str:
     if inp.get("file_path"):
         return re.split(r"[\\/]", str(inp.get("file_path")))[-1][:200]
     if tool == "AskUserQuestion":
-        qs = inp.get("questions") or [{}]
-        return _s(qs[0].get("question"), 300)
+        return first_question(inp.get("questions"))[:300]
     if tool == "mcp__ccd_session__start_session" and (inp.get("title") or inp.get("prompt")):
         return "Start session: " + _s(inp.get("title") or inp.get("prompt"), 280)
     if tool == "ExitPlanMode":

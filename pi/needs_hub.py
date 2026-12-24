@@ -74,6 +74,12 @@ def content_hash(content: dict) -> str:
     return hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def first_question(qs) -> str:
+    """The text of the first question. The list is what a model wrote: one odd shape must not cost the whole snapshot."""
+    q = qs[0] if isinstance(qs, list) and qs else None
+    return str((q.get("question") if isinstance(q, dict) else q) or "")
+
+
 # ---------------------------------------------------------------- folders + desktop rules
 
 def norm_folder(folder: str):
@@ -331,8 +337,7 @@ class NeedsHub:
         aid = self._aid(item)
         who = str(item.get("chat_title") or "Claude")[:60]
         if item.get("kind") == KIND_QUESTION:
-            qs = item.get("questions") or [{}]
-            title, body = f"{who} asks", str((qs[0] or {}).get("question") or "a question")[:200]
+            title, body = f"{who} asks", (first_question(item.get("questions")) or "a question")[:200]
         else:
             title = "Claude needs your approval"
             body = f"{who}: {item.get('tool', '')}"[:200]

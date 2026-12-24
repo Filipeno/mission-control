@@ -15,8 +15,11 @@ import needs_hub as nh
 import test_needs_hub as tn
 import test_notes_hub as tno
 import test_plan_hub as tp
+from claude_hub import ClaudeHub
 from docs_hub import DocsHub
 from needs_hub import NeedsError
+from sessions_hub import SessionsHub
+from todo_hub import TodoHub
 
 TH = "th-test-login"
 
@@ -169,6 +172,78 @@ class DocNames(StateBase):
         with self.assertRaises(LookupError):
             d.resolve("nope", "c1")
         self.assertEqual(list((mcpi.STATE / "docs").glob("nope*")), [])
+
+
+class Sessions(unittest.TestCase):
+    def setUp(self):
+        self.saved, self.out = {}, []
+        self.hub = SessionsHub(mock.Mock(), lambda n, d: self.saved.get(n, d), self.saved.__setitem__, self.out.append)
+
+    @staticmethod
+    def prop(i):
+        return {"key": f"task_{i:06x}", "title": f"P{i}", "session_id": "s", "session": "S"}
+
+    def test_an_open_proposal_is_announced_once_however_many_came_after_it(self):
+        old = self.prop(0)
+        for i in range(1, 700):
+            self.hub.on_snapshot({"proposals": [old, self.prop(i)]})
+        self.assertEqual(sum(e["group"] == "proposal:task_000000" for e in self.out), 1)
+        self.assertLessEqual(len(self.hub.seen), 501)
+        again = SessionsHub(mock.Mock(), lambda n, d: self.saved.get(n, d), self.saved.__setitem__, self.out.append)
+        again.on_snapshot({"proposals": [old, self.prop(699)]})             # the same after a restart of the Pi
+        self.assertEqual(sum(e["group"] == "proposal:task_000000" for e in self.out), 1)
+
+    def test_the_newest_hidden_proposals_stay_hidden_after_a_restart(self):
+        for i in range(400, 0, -1):                                         # newest = alphabetically first
+            self.hub.hide_proposal(self.prop(i)["key"])
+        again = SessionsHub(mock.Mock(), lambda n, d: self.saved.get(n, d), self.saved.__setitem__, self.out.append)
+        again.on_snapshot({"proposals": [self.prop(1)]})
+        self.assertEqual(again.list_view()["proposals"], [])
+
+    def test_a_question_in_a_strange_shape_does_not_hide_every_session(self):
+        for bad in ("[{}]", ["Colour?"], {"question": "x"}, [None]):
+            self.hub.on_snapshot({"gates": [{"id": "20261224-120000-abcd", "kind": "question", "tool": "AskUserQuestion",
+                                             "input": {"questions": bad}}]})
+            self.assertEqual(len(self.hub.list_view()["gates"]), 1)
+
+
+class NeedsShape(tn.Base):
+    def test_a_question_in_a_strange_shape_does_not_break_the_list(self):
+        self.hub.refetch()
+        self.stub.items.append(dict(tn.item_question("q9"), questions=["Colour?"]))
+        self.assertTrue(self.hub.refetch())
+        self.assertIn("q9", [i["approval_id"] for i in self.hub.items])
+
+
+class Approvals(StateBase):
+    A = {"id": "20261224-120000-abcd", "type": "question", "title": "T", "options": ["Yes"], "created": 1.0}
+
+    def test_an_approval_missing_from_one_report_comes_back(self):
+        """The PC skips a request file it cannot read at that moment. The card was then gone for good, while the
+        session on the PC kept waiting for the answer."""
+        h = ClaudeHub(mcpi.STATE, mcpi.load_json, mcpi.save_json)
+        self.assertEqual(len(h.on_report({"approvals": [self.A]})), 1)
+        h.on_report({"approvals": []})
+        self.assertEqual(h.view()["approvals"], [])
+        self.assertEqual(h.on_report({"approvals": [self.A]}), [], "no second notification")
+        self.assertEqual([a["id"] for a in h.view()["approvals"]], [self.A["id"]])
+        h.answer(TH, self.A["id"], {"decision": "option", "option": "Yes"})
+        h.on_report({"approvals": [self.A]})                                # answered on the phone, the PC has not taken it yet
+        self.assertEqual(h.view()["approvals"], [])
+
+
+class Todos(StateBase):
+    T = {"id": "20261224-120000-abcd", "title": "Test the app"}
+
+    def test_a_result_changed_while_the_pc_takes_it_is_still_delivered(self):
+        h = TodoHub(mcpi.STATE)
+        h.upload(self.T)
+        h.result(self.T["id"], "done")
+        taken = [c["id"] for c in h.changes()]
+        h.reopen(self.T["id"])                                              # a mistaken tap, before the PC said it has it
+        h.ack(taken)
+        h.result(self.T["id"], "cant")
+        self.assertEqual([c["status"] for c in h.changes()], ["cant"])
 
 
 if __name__ == "__main__":

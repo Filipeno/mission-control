@@ -120,8 +120,11 @@ class ClaudeHub:
                 if not fresh and ("admin" in cur or "admin" in fields):
                     if any(cur.get(k) != v for k, v in fields.items() if k != "created"):
                         print(f"ignored a change to approval {aid} after it was first shown", flush=True)
-                    continue
+                        continue
                 cur.update(fields)
+                if cur["status"] == "withdrawn":            # the PC missed it in one report (file in use); it still waits
+                    cur["status"] = "pending"
+                    cur.pop("closed_at", None)
                 self.approvals[aid] = cur
             # Gone from the PC without an answer from the phone = withdrawn (answered at the PC, or stopped).
             for aid, cur in self.approvals.items():
