@@ -88,6 +88,11 @@ private val KIND_LABEL = mapOf(
     "engine" to "Engines", "graphify" to "Graphify", "artifact" to "Artifacts", "action" to "More",
 )
 
+/** Shown when the daemon sends no text of its own. AUTO never answers a question (Filip 2026-12-23).
+ *  Pinned by AutoTextTest. */
+internal const val AUTO_CONFIRM_TEXT =
+    "AUTO on allows every pending approval in this chat at once. Questions still wait for you."
+
 private fun recentIds(ctx: Context): List<String> =
     ctx.getSharedPreferences("mc", Context.MODE_PRIVATE)
         .getString("palette_recent", "")?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
@@ -284,9 +289,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                 McCard(Modifier.padding(top = 10.dp)) {
                     Text("Turn AUTO on?", color = Mc.Text, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold)
-                    Text(detail.ifBlank {
-                        "AUTO on allows every pending approval in this chat at once. Questions still wait for you."
-                    }, color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(detail.ifBlank { AUTO_CONFIRM_TEXT }, color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                     Row(Modifier.padding(top = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {

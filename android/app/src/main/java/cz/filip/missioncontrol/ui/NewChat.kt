@@ -71,6 +71,10 @@ private const val MAX_FIRST_MESSAGE = 8000
 private const val MAX_TITLE = 120
 private const val MAX_FOLDER = 260
 
+/** AUTO never answers a question (Filip 2026-12-23). Pinned by AutoTextTest. */
+internal const val NEW_CHAT_AUTO_TEXT =
+    "Approvals are allowed automatically. Questions wait for your answer. AUTO stays on until you turn it off."
+
 /** One engine as a tappable card; the picked one carries a check, an unavailable one is a
  *  single greyed line saying why and cannot be picked (D06). */
 @Composable
@@ -521,9 +525,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(if (auto) "AUTO on" else "AUTO mode", color = Mc.Text, fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Approvals are allowed automatically. Questions wait for your answer. " +
-                                "AUTO stays on until you turn it off.",
-                                color = Mc.Muted, fontSize = 13.sp)
+                            Text(NEW_CHAT_AUTO_TEXT, color = Mc.Muted, fontSize = 13.sp)
                         }
                         Spacer(Modifier.width(10.dp))
                         Switch(
