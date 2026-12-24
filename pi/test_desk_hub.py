@@ -1633,14 +1633,20 @@ class Http(Base):
         self.state.desk.opener = FakeOpener(
             (200, {"chats": [dict(CHAT, auto=True)]}),
             (200, {"id": "c-1", "auto": True}),
+            (200, {"id": "c-1", "auto": True}),
             (200, {"id": "c-1", "auto": False}))
         self.assertEqual(self.c.get("/api/desk/chats").status_code, 401)
         self.assertEqual(self.c.post("/api/desk/chats/c-1/auto", json={}).status_code, 401)
         r = self.c.get("/api/desk/chats", headers=self.h)
         self.assertEqual((r.status_code, r.json()["chats"][0]["auto"]), (200, True))
-        # ON without a fingerprint is refused at the Pi; the daemon toggle is not called for it.
+        # A wrong signature is refused at the Pi; the daemon toggle is not called for it.
+        calls = len(self.state.desk.opener.calls)
+        r = self.c.post("/api/desk/chats/c-1/auto", headers=self.h, json=dict(self.signed_auto(auto=True), auto=False))
+        self.assertEqual((r.status_code, r.json()["error"], r.json()["tier"]), (403, "fingerprint", "0"))
+        self.assertEqual(len(self.state.desk.opener.calls), calls)
+        # ON needs no fingerprint (Filip 2026-12-18), with one it works too.
         r = self.c.post("/api/desk/chats/c-1/auto", headers=self.h, json=self.signed_auto(auto=True, sig=False))
-        self.assertEqual((r.status_code, r.json()["error"], r.json()["tier"]), (403, "fingerprint", "H"))
+        self.assertEqual((r.status_code, r.json()), (200, {"id": "c-1", "auto": True}))
         r = self.c.post("/api/desk/chats/c-1/auto", headers=self.h, json=self.signed_auto(auto=True))
         self.assertEqual((r.status_code, r.json()), (200, {"id": "c-1", "auto": True}))
         # OFF needs no fingerprint.
@@ -1725,7 +1731,7 @@ class Http(Base):
     def test_commands_and_queue_routes_auth_and_not_configured(self):
         self.state.desk.opener = FakeOpener(
             (200, COMMANDS), (200, QUEUE),
-            (200, dict(QUEUE, queued=True, qid="q-2")), (200, QUEUE))
+            (200, dict(QUEUE, queued=True, qid="q-2")), (200, dict(QUEUE, queued=True, qid="q-3")), (200, QUEUE))
         self.assertEqual(self.c.get("/api/desk/commands").status_code, 401)
         self.assertEqual(self.c.get("/api/desk/chats/c-1/queue").status_code, 401)
         self.assertEqual(self.c.post("/api/desk/chats/c-1/queue", json={}).status_code, 401)
@@ -1734,12 +1740,17 @@ class Http(Base):
         self.assertEqual((r.status_code, r.json()["commands"][0]["name"]), (200, "think"))
         r = self.c.get("/api/desk/chats/c-1/queue", headers=self.h)
         self.assertEqual((r.status_code, r.json()["queue"][0]["qid"]), (200, "q-1"))
-        # An add without a fingerprint is refused at the Pi; the daemon queue is not called for it.
+        # An add with a wrong signature is refused at the Pi; the daemon queue is not called for it.
+        calls = len(self.state.desk.opener.calls)
         r = self.c.post("/api/desk/chats/c-1/queue", headers=self.h,
-                        json=self.signed_queue_add(sig=False))
-        self.assertEqual((r.status_code, r.json()["error"], r.json()["tier"]), (403, "fingerprint", "M"))
-        r = self.c.post("/api/desk/chats/c-1/queue", headers=self.h, json=self.signed_queue_add())
+                        json=dict(self.signed_queue_add(), text="something else"))
+        self.assertEqual((r.status_code, r.json()["error"], r.json()["tier"]), (403, "fingerprint", "0"))
+        self.assertEqual(len(self.state.desk.opener.calls), calls)
+        # An add needs no fingerprint (Filip 2026-12-18), with one it works too.
+        r = self.c.post("/api/desk/chats/c-1/queue", headers=self.h, json=self.signed_queue_add(sig=False))
         self.assertEqual((r.status_code, r.json()["queued"], r.json()["qid"]), (200, True, "q-2"))
+        r = self.c.post("/api/desk/chats/c-1/queue", headers=self.h, json=self.signed_queue_add())
+        self.assertEqual((r.status_code, r.json()["queued"], r.json()["qid"]), (200, True, "q-3"))
         # Remove needs no fingerprint.
         r = self.c.post("/api/desk/chats/c-1/queue/q-1", headers=self.h,
                         json=self.signed_queue_action(action="remove", sig=False))
