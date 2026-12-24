@@ -1038,7 +1038,10 @@ class Http(Base):
         return d
 
     def test_health_caps_and_auth(self):
-        self.assertEqual(self.c.get("/api/health").json(), {"ok": True, "service": "mc-pi", "caps": ["needs", "plan", "notes"]})
+        # The whole list on purpose: a new name must be added here too.
+        self.assertEqual(self.c.get("/api/health").json(), {"ok": True, "service": "mc-pi", "caps": [
+            "needs", "plan", "notes", "palette", "artifacts", "extras", "brainstorm", "devicelab", "advisor",
+            "extensions", "agentbrowser", "habits", "ideas", "stage18", "final23"]})
         off = mcpi.AppState(dict(mcpi.DEFAULTS, PC_TOKEN="x"))
         self.assertEqual(TestClient(mcpi.make_app(off)).get("/api/health").json()["caps"], [])
         self.assertEqual(self.c.get("/api/needs").status_code, 401)
