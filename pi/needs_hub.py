@@ -193,6 +193,7 @@ class NeedsHub:
         self.down_until = 0.0
         self.mc_epoch = c.get("epoch_sse")
         self.last_id = None
+        self._sse_open = False               # the current / last push connection got at least one line
         self._saved_sig, self._saved_at = None, 0.0
         self._sig = self._signature(self.items)
         self.on_seq(self.pi_seq)
@@ -466,9 +467,10 @@ class NeedsHub:
             raise
 
     def _fresh_item(self, aid: str) -> dict:
-        out = self._call("hub_needs", {})
-        items = [i for i in out.get("items") or [] if isinstance(i, dict)]
-        self._apply(items, out)
+        with self.fetch_lock:                # as refetch: an older list must not be applied after a newer one
+            out = self._call("hub_needs", {})
+            items = [i for i in out.get("items") or [] if isinstance(i, dict)]
+            self._apply(items, out)
         for i in items:
             if self._aid(i) == aid and i.get("kind") in (KIND_APPROVAL, KIND_QUESTION):
                 return i
@@ -625,15 +627,16 @@ class NeedsHub:
                 delay = 1.0
             except NeedsError as e:
                 self._mark(False, e.code)
-                delay = min(delay * 2, 30.0)
+                delay = 1.0 if self._sse_open else min(delay * 2, 30.0)   # a connection that worked and broke: try soon
             except Exception as e:   # noqa: BLE001 - keep the loop alive
                 self._mark(False, "mc_offline")
                 print(f"needs sse: {self._redact(e)[:160]}", flush=True)
-                delay = min(delay * 2, 30.0)
+                delay = 1.0 if self._sse_open else min(delay * 2, 30.0)
             self.stop_ev.wait(delay)
 
     def sse_once(self) -> None:
         """One connection: handles frames until it closes. Raises when it can't connect or the stream dies."""
+        self._sse_open = False
         hdrs = self._headers({"Accept": "text/event-stream"})
         hdrs.pop("X-MC-Envelope", None)
         if self.last_id is not None:
@@ -649,6 +652,7 @@ class NeedsHub:
             event, data, fid = "message", [], None
             try:
                 for raw in resp:
+                    self._sse_open = True
                     line = raw.decode("utf-8", "replace").rstrip("\r\n")
                     if line == "":
                         if data:

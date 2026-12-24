@@ -420,7 +420,8 @@ class PlanHub:
         try:
             out = self._call(tool, args)
         except NeedsError as e:
-            self._mark(False, e.code)
+            # 4xx is mc-desk answering "no" (a version conflict, an unknown item): it is online, so the next read is fresh.
+            self._mark(e.status < 500, e.code)
             if sig and e.status not in (400, 404, 409):
                 self.claude.release_sig(sig)   # nothing was written: the stored signature may be tried again
             raise

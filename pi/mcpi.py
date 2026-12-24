@@ -137,13 +137,17 @@ def load_json(name: str, default):
         return default
 
 
+_save_lock = threading.Lock()
+
+
 def save_json(name: str, obj) -> None:
-    STATE.mkdir(parents=True, exist_ok=True)
-    tmp = STATE / (name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False)
-    tmp.replace(STATE / name)
+    with _save_lock:                         # two threads saving one file share its .tmp: one would move the other's half-written file
+        STATE.mkdir(parents=True, exist_ok=True)
+        tmp = STATE / (name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False)
+        tmp.replace(STATE / name)
 
 
 # ---------------------------------------------------------------- pc-waker
@@ -488,8 +492,11 @@ class AppState:
                 self.tokens = load_json("tokens.json", {})   # a CLI token-add since start
                 rec = self.tokens.get(h)
             if rec and (rec.get("used") or 0) < time.time() - 3600:
-                rec["used"] = time.time()
-                save_json("tokens.json", self.tokens)
+                self.tokens = load_json("tokens.json", self.tokens)   # a CLI token-revoke since start must not be written back
+                rec = self.tokens.get(h)
+                if rec:
+                    rec["used"] = time.time()
+                    save_json("tokens.json", self.tokens)
         return rec is not None
 
     def locked_out(self, ip: str) -> bool:
@@ -705,6 +712,7 @@ def make_app(state: AppState):
     def logout(req: Request):
         need_app(req)
         with state.lock:
+            state.tokens = load_json("tokens.json", state.tokens)
             state.tokens.pop(_hash_token(bearer(req)), None)
             save_json("tokens.json", state.tokens)
         state.claude.drop_keys(_hash_token(bearer(req)))
@@ -1777,8 +1785,9 @@ def make_app(state: AppState):
         src = m.get("source") or ""
         text = (f'Mission Control: Filip commented on "{m["title"]}" on his phone and no Claude session owns it. Please start a session for it with '
                 f"start_session (folder: {folder}) and this brief: apply or answer his comments"
-                + (f" on {src}" if src else "") + f", then tell him it started. (Sent from Mission Control on my phone.)\n\nComments:\n{batch}\n"
-                + f"(Also in D:{chr(92)}ai-hub{chr(92)}files{chr(92)}docs{chr(92)}{slug}{chr(92)}comments.md)")[:3900]
+                + (f" on {src}" if src else "") + f", then tell him it started. (Sent from Mission Control on my phone.)\n"
+                # Before the comments: a long batch is cut at the end, and all of them count as handed over.
+                + f"(All comments are also in D:{chr(92)}ai-hub{chr(92)}files{chr(92)}docs{chr(92)}{slug}{chr(92)}comments.md)\n\nComments:\n{batch}")[:3900]
         r = sess_call(lambda: state.sessions.start_from_doc(_hash_token(bearer(req)), slug, text, d))
         state.docs.mark_sent(slug, set(ids))
         state.system.log("doc", f"Doc handed to the boss session: {slug}")
