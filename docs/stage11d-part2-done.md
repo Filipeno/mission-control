@@ -21,7 +21,7 @@ Nothing is committed, pushed, released or version-bumped (app still 0.10.0 in th
 - The plan card in the session view: "Open plan" button, Approve / Reject there too (Approve asks first when comments are open; Reject with open comments opens the plan so they go with it).
 
 **2. Line comments to the session**
-- Owner of a Doc: the session that published it (`mc-doc.ps1` uses `CLAUDE_CODE_SESSION_ID`), for plans the slug, otherwise the newest live session whose folder contains the file
+- Owner of a Doc: the session that published it (`mc-doc.ps1` uses `CLAUDE_CODE_SESSION_ID`), for plans the slug, otherwise the one live session in the file's own project or subject folder (since 2026-12-24: broad folders such as `D:\projekty`, the school root or a home folder never count, a tie is nobody; `docs_hub.folder_owner`)
   (deepest folder first). A Doc shows "Owner: <session> · running / working / idle / ended / none".
 - **Send to session** delivers all new comments as ONE Markdown file in `D:\ai-hub\to-session\<owner id>\` (batch format as above, first line "Mission Control: Filip commented on ..."),
   so a waiting `mc-wait.ps1`, the typing fallback or `inbox\claude\` (session ended) takes it. Comments are marked "sent" and are not sent twice.

@@ -43,7 +43,7 @@ from desk_hub import DeskHub
 from palette_artifacts_hub import PaletteArtifactsHub
 from plan_hub import PlanHub
 from notes_hub import NotesHub
-from docs_hub import DocsHub
+from docs_hub import DocsHub, folder_owner
 from todo_hub import TodoHub
 from system_hub import SystemHub
 from health_hub import HealthHub
@@ -1719,13 +1719,9 @@ def make_app(state: AppState):
         except (ValueError, TypeError) as e:
             raise HTTPException(400, str(e))
 
-    def inside(session_cwd: str, folder: str) -> bool:
-        a, b = session_cwd.lower().rstrip("/" + chr(92)), folder.lower().rstrip("/" + chr(92))
-        return bool(a) and (b == a or b.startswith(a + chr(92)) or b.startswith(a + "/"))
-
     def owner_view(meta: dict) -> dict:
         """Who owns a doc and whether that session is running: from the session that published it, else the
-        newest live session whose folder contains the file (the deepest folder first), else nobody."""
+        one live session in the file's own project or subject folder (docs_hub.folder_owner), else nobody."""
         o = meta.get("owner") or {}
         sessions, fresh = state.sessions.sessions_snapshot()
         sid = o.get("sid") or ""
@@ -1737,9 +1733,8 @@ def make_app(state: AppState):
                     "state": "ended" if fresh else "unknown", "busy": "", "kind": ""}
         folder = ntpath.dirname(meta.get("source") or "") or o.get("cwd") or ""
         if folder and fresh:
-            c = [x for x in sessions if inside(x["cwd"], folder)]
-            if c:
-                s = max(c, key=lambda x: (len(x["cwd"]), x["updated"]))
+            s = folder_owner(sessions, folder)
+            if s:
                 return {"sid": s["id"], "title": s["title"], "cwd": s["cwd"], "state": "running", "busy": s["state"], "kind": s["kind"],
                         "by_folder": True}
         return {"sid": "", "title": "", "cwd": folder, "state": "none", "busy": "", "kind": ""}

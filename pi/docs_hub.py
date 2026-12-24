@@ -64,6 +64,40 @@ def clean_owner(o) -> dict:
     return {"sid": sid if SID_RE.match(sid) else "", "title": str(o.get("title") or "")[:100], "cwd": str(o.get("cwd") or "")[:260]}
 
 
+# Folders that hold many unrelated tasks although they are deep enough to look like a project (see is_broad).
+SHARED_DIRS = {("ai-hub", "files"), ("ai-hub", "files", "claude-tasks")}
+
+
+def _parts(path: str) -> tuple:
+    """(drive, folders) of a Windows or POSIX path, lower case, without a trailing separator or "..": comparable."""
+    drive, rest = ntpath.splitdrive(ntpath.normpath(path)) if path else ("", "")
+    return drive.lower(), tuple(x for x in rest.lower().split(chr(92)) if x and x != ".")
+
+
+def is_broad(cwd: str) -> bool:
+    """A folder that holds unrelated work, so a session working there says nothing about who owns a file below it: a drive
+    root, a top-level folder (the school, projects and hub roots), a home folder or a folder right in it (.claude, Documents)."""
+    _, p = _parts(cwd)
+    if p in SHARED_DIRS:
+        return True
+    if p and p[0] in ("users", "home"):
+        p = p[2:]
+    return len(p) < 2
+
+
+def folder_owner(sessions: list, folder: str):
+    """The live session that works in the project or subject folder containing this folder (the deepest one), or None.
+    Broad folders never count, and two sessions in the same folder are a tie: no owner is better than a wrong one."""
+    drive, want = _parts(folder)
+    best, depth = [], 0
+    for s in sessions:
+        d, p = _parts(s.get("cwd") or "")
+        if d != drive or want[:len(p)] != p or is_broad(s["cwd"]) or len(p) < depth:
+            continue
+        best, depth = (best + [s] if len(p) == depth else [s]), len(p)
+    return best[0] if len(best) == 1 else None
+
+
 def quote_line(text: str, line) -> str:
     lines = text.splitlines()
     if isinstance(line, int) and 0 <= line < len(lines):
