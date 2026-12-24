@@ -113,7 +113,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
     var pickChatFor by remember { mutableStateOf<PaletteItem?>(null) }
     // AUTO-on confirm: daemon 409 auto_pending_confirm (count in the
     // detail) parks the run here until Filip explicitly confirms
-    // answering every pending approval/question, or cancels.
+    // allowing every pending approval, or cancels (questions keep waiting for him).
     var confirmFor by remember { mutableStateOf<Triple<PaletteItem, Map<String, Any?>, String>?>(null) }
     var argsFor by remember { mutableStateOf<Pair<PaletteItem, String>?>(null) }   // item to chatId
     var argsText by remember { mutableStateOf("") }
@@ -285,7 +285,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                     Text("Turn AUTO on?", color = Mc.Text, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold)
                     Text(detail.ifBlank {
-                        "AUTO on answers every pending approval/question in this chat at once."
+                        "AUTO on allows every pending approval in this chat at once. Questions still wait for you."
                     }, color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                     Row(Modifier.padding(top = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -298,7 +298,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Mc.Accent, contentColor = Mc.OnAccent)) {
-                            Text("Answer all + AUTO on", maxLines = 1)
+                            Text("Allow all + AUTO on", maxLines = 1)
                         }
                         OutlinedButton(onClick = {
                             confirmFor = null

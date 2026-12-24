@@ -7,8 +7,8 @@ Implementation: `pi/desk_hub.py` (+ routes in `pi/mcpi.py`). The Chats tab also 
 (summaries only) with each chat's AUTO state and toggle. Claude sessions keep their own list / send
 (`GET /api/sessions`, `POST /api/sessions/{sid}/message` via the PC helper).
 
-**AUTO mode** is per chat: with AUTO on, the daemon auto-allows the chat's tool approvals and the chat
-decides its own questions instead of asking, so it can run overnight without babysitting. It can be armed
+**AUTO mode** is per chat: with AUTO on, the daemon auto-allows the chat's tool approvals. Its
+questions are never answered automatically: they wait in Needs for Filip. It can be armed
 at creation (the sheet's AUTO toggle, `auto: true`) or toggled on a live chat from the Chats list.
 
 Deploy order: **Pi before app** (an older Pi answers 404 on these routes; the app must treat that as

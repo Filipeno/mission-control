@@ -48,8 +48,8 @@ import kotlin.coroutines.resume
  *   GET /api/desk/routines/templates, POST /api/desk/routines/from-template
  *                              (routines: scheduled script/AI steps; every mutation tier 0, see DeskRoutines)
  * Starting a writer chat, loading a local model and toggling per-chat AUTO are tier 0: no fingerprint
- * (Filip 2026-12-18; sig ""). Per-chat AUTO mode (the chat auto-allows its tool approvals and answers
- * its own questions, so it runs overnight without babysitting): arming and disarming are both tier 0.
+ * (Filip 2026-12-18; sig ""). Per-chat AUTO mode (the chat auto-allows its tool approvals;
+ * its questions still wait for Filip): arming and disarming are both tier 0.
  * The signed texts stay as the mutation envelope:
  *   desk-chat|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of
  *     {engine,model,folder,title,first_message,effort,auto}>

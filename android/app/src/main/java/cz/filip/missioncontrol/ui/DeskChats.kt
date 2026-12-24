@@ -353,7 +353,7 @@ private fun DeskChatRow(
 
 /**
  * AUTO pill inside an open mc-desk chat header (Variant A, compact). AUTO on means the chat auto-allows its tool approvals
- * and answers its own questions, so it can run overnight without babysitting. Turning AUTO on
+ * while its questions still wait for Filip. Turning AUTO on
  * is one tap either way (tier 0, Filip 2026-12-18).
  * [initial] is the summary the chat was opened from, when known; otherwise the state is fetched
  * and matched by id, so the toggle works from any entry point. Hidden when this session is not

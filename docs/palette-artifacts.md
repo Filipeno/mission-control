@@ -49,7 +49,7 @@ Health caps gain `"palette"` and `"artifacts"` when the relay is configured.
   asks which chat), `queue_message` (target = chat id, `params.text`).
 - Tier-H actions (`register_key`, `gate_config`, aliases, and slash commands
   named `gate-config`/`register-key`/…) are refused Pi-side before relay.
-- AUTO on answers pending approvals/questions at once: toggle rows carry
+- AUTO on allows pending approvals at once (questions keep waiting for Filip): toggle rows carry
   `params.pending_count` (>0, or -1 = unknown) and say "answers N pending"
   in the title; an unconfirmed AUTO-on run (`toggle_auto`, `run_command`
   `/auto on`, queued `"/auto on"`) is refused `409 auto_pending_confirm`

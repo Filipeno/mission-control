@@ -521,8 +521,8 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(if (auto) "AUTO on" else "AUTO mode", color = Mc.Text, fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Approvals are allowed automatically and questions are decided by the chat itself. " +
-                                "It runs without babysitting until you turn AUTO off.",
+                            Text("Approvals are allowed automatically. Questions wait for your answer. " +
+                                "AUTO stays on until you turn it off.",
                                 color = Mc.Muted, fontSize = 13.sp)
                         }
                         Spacer(Modifier.width(10.dp))
