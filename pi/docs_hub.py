@@ -155,6 +155,7 @@ class DocsHub:
                title: str = "", pdf_failed: str = "", file: str = "") -> dict:
         if kind not in KINDS or len(text) > MAX_TEXT:
             raise ValueError("bad upload")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")     # as _text reads it back, else a Windows file is "new" on every re-send
         if kind == "skola" and not text.strip():
             text = "(No review came with this output.)"
         slug = slugify(name)
