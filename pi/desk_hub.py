@@ -9,6 +9,9 @@ these calls to the daemon, with only the validated fields and no app headers:
   POST /api/desk/chats            -> daemon POST /api/chats            (tier 0: no fingerprint)
   POST /api/desk/chats/{id}/auto  -> daemon POST /api/chats/{id}/auto  (tier 0: arm and disarm)
   POST /api/desk/chats/{id}/org   -> daemon POST /api/chats/{id}/org   (tier 0: pin/archive/rename)
+  GET  /api/desk/work             -> daemon POST /api/tools/hub_dispatch_list (read; the work queue)
+  POST /api/desk/work/switch      -> daemon POST /api/tools/hub_dispatch_control (tier 0: pause/resume)
+  POST /api/desk/work/add         -> daemon POST /api/tools/hub_dispatch_add    (tier 0: one item)
   POST /api/desk/chats/{id}/fork  -> daemon POST /api/chats/{id}/fork  (tier 0: fork at a message)
   GET  /api/desk/agents           -> daemon GET  /api/bots/queue       (read; bots queue/running/sessions, sanitised)
   POST /api/desk/agents/kill-switch
@@ -286,6 +289,8 @@ class DeskHub:
         self._offload_muts = {}
         self._queue_lock = threading.Lock()    # queue add/action likewise, sharing one cache (a mutation_id
         self._queue_muts = {}                  # used for an add can never replay as an action, or vice versa)
+        self._work_lock = threading.Lock()     # work queue switch/add likewise, in their own cache
+        self._work_muts = {}
         self._routine_lock = threading.Lock()  # routine mutations likewise, in their own cache
         self._routine_muts = {}
         self._alerts_at = 0.0                  # routine_alerts() cache (Needs payload, best-effort)
@@ -691,6 +696,102 @@ class DeskHub:
                 raise
             cache[(token_hash, mid)] = {"hash": phash, "result": (status, result), "at": time.time()}
             return status, result
+
+    # ------------------------------------------------------------ /api/desk/work (mc-desk's work queue)
+
+    def work(self) -> dict:
+        """GET /api/desk/work -> sanitized hub_dispatch_list (read, app bearer): the switch, the
+        accounts and the items. An mc-desk without the queue is {"available": false}."""
+        try:
+            _, out = self._call("POST", "/api/tools/hub_dispatch_list", {}, ENGINES_TIMEOUT, pass_404=True)
+        except NeedsError as e:
+            if e.status == 404 and e.code != "not_configured":
+                return {"available": False, "paused": True, "accounts": [], "items": []}
+            raise
+        return self._clean_work(out)
+
+    def _clean_work(self, out: dict) -> dict:
+        control, accounts, items = out.get("control"), out.get("accounts"), out.get("items")
+        if not isinstance(control, dict) or not isinstance(control.get("paused"), bool) \
+                or not isinstance(items, list):
+            raise NeedsError(502, "relay_bad_response", "mc-desk did not return the work queue")
+        acc = []
+        for a in (accounts if isinstance(accounts, list) else [])[:8]:
+            if not isinstance(a, dict) or not self._clean(a.get("id"), 40):
+                continue
+            row = {"id": self._clean(a.get("id"), 40), "own": self._bounded_count(a.get("own"), 1000),
+                   "cap": self._bounded_count(a.get("cap"), 1000)}
+            usage = a.get("usage") if isinstance(a.get("usage"), dict) else {}
+            five = usage.get("five_hour") if isinstance(usage.get("five_hour"), dict) else {}
+            used = five.get("used_pct")
+            if isinstance(used, (int, float)) and not isinstance(used, bool) and 0 <= used <= 1000:
+                row["five_hour_pct"] = int(round(used))
+            acc.append(row)
+        rows = []
+        for i in items:
+            if not isinstance(i, dict) or not self._clean(i.get("id"), 64):
+                continue
+            claims = i.get("claims") if isinstance(i.get("claims"), list) else []
+            rows.append({"id": self._clean(i.get("id"), 64),
+                         "title": self._clean(i.get("title"), 200),
+                         "goal": self._clean(i.get("goal"), 500),
+                         "folder": self._clean(i.get("folder"), 300),
+                         "claims": [self._clean(c, 300) for c in claims[:10] if isinstance(c, str)],
+                         "state": self._clean(i.get("state"), 20),
+                         "reason": self._clean(i.get("reason"), 500),
+                         "account": self._clean(i.get("on_account") or i.get("account"), 40),
+                         "chat_id": self._clean(i.get("chat_id"), 64)})
+        # Finished items go last, so the cap never hides open work.
+        rows.sort(key=lambda r: r["state"] in ("done", "cancelled"))
+        return {"available": True, "paused": control["paused"], "accounts": acc, "items": rows[:60]}
+
+    def set_work_switch(self, token_hash: str, d) -> tuple:
+        """POST /api/desk/work/switch {on} -> the queue as work() shows it. on = the queue starts
+        chats by itself. Tier 0, like starting a chat."""
+        if not isinstance(d, dict) or set(d) - {"on", "mutation_id", "ts", "sig"} \
+                or not isinstance(d.get("on"), bool):
+            raise NeedsError(400, "bad_args", "on (a boolean) is required")
+        on = d["on"]
+
+        def forward(mid):
+            _, out = self._call("POST", "/api/tools/hub_dispatch_control",
+                                {"action": "resume" if on else "pause"}, CREATE_TIMEOUT, pass_404=True)
+            result = self._clean_work(out)
+            if result["paused"] == on:
+                raise NeedsError(502, "relay_bad_response", "mc-desk did not switch the queue")
+            self.log("desk", "work queue " + ("on" if on else "paused"))
+            return 200, result
+
+        return self._signed_mutation(self._work_lock, self._work_muts, token_hash, d, {"on": on},
+                                     "desk-work-switch", tiers.new_chat_tier(), forward)
+
+    def add_work(self, token_hash: str, d) -> tuple:
+        """POST /api/desk/work/add {title, goal, folder, account?} -> {"ids"}. Tier 0, like
+        starting a chat; mc-desk checks the folder."""
+        limits = {"title": 200, "goal": 2000, "folder": MAX_FOLDER, "account": 40}
+        if not isinstance(d, dict) or set(d) - set(limits) - {"mutation_id", "ts", "sig"}:
+            raise NeedsError(400, "bad_args", "title, goal and folder are required")
+        item = {}
+        for k, cap in limits.items():
+            v = d.get(k, "")
+            if not isinstance(v, str) or len(v) > cap or _control(v, allowed="\n\r\t" if k == "goal" else ""):
+                raise NeedsError(400, "bad_args", f"{k}: text of at most {cap} characters")
+            if v.strip():
+                item[k] = v
+            elif k != "account":
+                raise NeedsError(400, "bad_args", f"{k} is required")
+
+        def forward(mid):
+            _, out = self._call("POST", "/api/tools/hub_dispatch_add", {"items": [item]},
+                                CREATE_TIMEOUT, pass_404=True)
+            ids = out.get("ids")
+            if not isinstance(ids, list) or not ids:
+                raise NeedsError(502, "relay_bad_response", "mc-desk did not confirm the new item")
+            self.log("desk", "work item added")
+            return 200, {"ids": [self._clean(x, 64) for x in ids[:5]]}
+
+        return self._signed_mutation(self._work_lock, self._work_muts, token_hash, d, item,
+                                     "desk-work-add", tiers.new_chat_tier(), forward)
 
     # ------------------------------------------------------------ POST /api/desk/chats/{id}/org
 

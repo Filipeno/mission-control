@@ -1334,6 +1334,24 @@ def make_app(state: AppState):
             return JSONResponse(result, status_code=status)
         return desk_call(req, fork)
 
+    @app.get("/api/desk/work")
+    def desk_work(req: Request):
+        return desk_call(req, state.desk.work)
+
+    @app.post("/api/desk/work/switch")
+    def desk_work_switch(req: Request, d: dict = Body(default={})):
+        def flip():
+            status, result = state.desk.set_work_switch(_hash_token(bearer(req)), d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, flip)
+
+    @app.post("/api/desk/work/add")
+    def desk_work_add(req: Request, d: dict = Body(default={})):
+        def add():
+            status, result = state.desk.add_work(_hash_token(bearer(req)), d)
+            return JSONResponse(result, status_code=status)
+        return desk_call(req, add)
+
     @app.get("/api/desk/agents")
     def desk_agents(req: Request):
         return desk_call(req, state.desk.agents)
