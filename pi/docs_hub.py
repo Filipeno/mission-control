@@ -219,8 +219,8 @@ class DocsHub:
             if slug not in self.index:
                 raise LookupError("not found")
             del self.index[slug]
-            for p in list(self.dir.glob(f"{slug}.*")) + [self.dir / "pdf" / f"{slug}.pdf"] + list((self.dir / "shots").glob(f"{slug}-*.jpg")):
-                if p.is_file() and (p.name == f"{slug}.pdf" or p.name.startswith(slug + ".") or p.name.startswith(slug + "-")):
+            for p in list(self.dir.glob(f"{slug}.*")) + [self.dir / "pdf" / f"{slug}.pdf"] + [self.dir / "shots" / n for n in self._shots(slug)]:
+                if p.is_file():
                     p.unlink(missing_ok=True)
             self.events = [e for e in self.events if e.get("slug") != slug]
             self._save("index.json", self.index)
@@ -253,12 +253,17 @@ class DocsHub:
             self.events = [e for e in self.events if e["key"] not in set(keys)]
             self._save("events.json", self.events)
 
+    @staticmethod
+    def _own_shot(slug: str, file: str) -> bool:
+        """<slug>-<item>-<6 hex>.jpg exactly: "phone-2-0-ab12cd.jpg" belongs to phone-2, not to phone."""
+        return bool(re.fullmatch(re.escape(slug) + r"--?\d+-[0-9a-f]{6}\.jpg", file))
+
     def shot_path(self, slug: str, file: str):
         p = self.dir / "shots" / file
-        return p if re.match(r"^[a-z0-9-]+-\d+-[a-z0-9]+\.jpg$", file) and file.startswith(slug + "-") and p.is_file() else None
+        return p if self._own_shot(slug, file) and p.is_file() else None
 
     def _shots(self, slug):
-        return sorted(p.name for p in (self.dir / "shots").glob(f"{slug}-*.jpg"))
+        return sorted(p.name for p in (self.dir / "shots").glob(f"{slug}-*.jpg") if self._own_shot(slug, p.name))
 
     # ------------------------------------------------------------ data per file
     def _data(self, slug):
@@ -365,6 +370,7 @@ class DocsHub:
 
     def resolve(self, slug, cid):
         with self.lock:
+            self._meta(slug)
             d = self._data(slug)
             for c in d["comments"]:
                 if c["id"] == cid:

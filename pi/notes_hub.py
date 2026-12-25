@@ -383,7 +383,7 @@ class NotesHub:
             try:
                 out = self._call("notes.homework", dict(content, action="add" if action == "create" else action))
             except NeedsError as e:
-                self._mark(False, e.code)
+                self._mark(e.status < 500, e.code)   # 4xx is mc-desk answering "no": it is online
                 if sig and e.status not in (400, 404, 409):
                     self.claude.release_sig(sig)   # nothing was written: the stored signature may be tried again
                 raise
