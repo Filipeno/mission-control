@@ -153,39 +153,33 @@ class ViewTests(Hub):
 
 
 class NotifyTests(Hub):
-    def test_new_flag_notifies_once(self):
-        self.feed()
+    HIGH = {"five_hour_pct": 75, "seven_day_pct": 10, "five_hour_resets": NOON + 1, "seven_day_resets": NOON + 2}
+    LOW = dict(HIGH, five_hour_pct=10)
+
+    def test_chat_flags_never_push(self):
+        s = self.flagged(ctx=True, opus=True, limit_high=True)
+        s[1]["flags"] = ["opus", "limit_high"]
+        self.feed(sessions=s)
         self.assertEqual(self.pushed, [])
-        s = self.flagged()
-        self.feed(sessions=s)
-        self.assertEqual(len(self.pushed), 1)
-        n = self.pushed[0]
-        self.assertEqual((n["kind"], n["cat"], n["tab"]), ("usage-warn", "system", 5))
-        self.assertIn("Slime Keepers", n["body"])
-        self.assertIn("46%", n["body"])
-        self.feed(sessions=s)
+
+    def test_limit_notifies_once_while_on(self):
+        self.feed(limits=self.HIGH)
+        self.assertEqual((self.pushed[0]["kind"], self.pushed[0]["cat"], self.pushed[0]["tab"]), ("usage-warn", "system", 5))
         self.clock.t += 60
-        self.feed(sessions=s)
-        self.assertEqual(len(self.pushed), 1)                        # still on: no second one
+        self.feed(limits=self.HIGH)
+        self.assertEqual(len(self.pushed), 1)
 
     def test_reappearing_within_30_min_is_silent_then_notifies(self):
-        s = self.flagged()
-        self.feed(sessions=s)
+        self.feed(limits=self.HIGH)
         self.clock.t += 120
-        self.feed()                                                  # flag cleared (handed off)
+        self.feed(limits=self.LOW)
         self.clock.t += 120
-        self.feed(sessions=s)                                        # back after 4 min
+        self.feed(limits=self.HIGH)                                  # back after 4 min
         self.assertEqual(len(self.pushed), 1)
-        self.feed()
+        self.feed(limits=self.LOW)
         self.clock.t += 31 * 60
-        self.feed(sessions=s)                                        # back after > 30 min
+        self.feed(limits=self.HIGH)                                  # back after > 30 min
         self.assertEqual(len(self.pushed), 2)
-
-    def test_each_flag_and_chat_has_its_own_slot(self):
-        s = self.flagged(ctx=True, opus=True)
-        s[1]["flags"] = ["context_high"]
-        self.feed(sessions=s)
-        self.assertEqual(len(self.pushed), 3)
 
     def test_limits_use_settings_thresholds(self):
         lim = {"five_hour_pct": 69, "seven_day_pct": 79, "five_hour_resets": NOON + 1, "seven_day_resets": NOON + 2}
@@ -212,19 +206,16 @@ class NotifyTests(Hub):
         self.assertEqual(len(self.pushed), 1)                       # too old to be news
 
     def test_restart_does_not_respam(self):
-        s = self.flagged()
-        self.feed(sessions=s)
-        self.assertEqual(len(self.pushed), 1)
+        self.feed(limits=self.HIGH)
         self.make()                                                  # Pi restarts: state comes from disk
         self.clock.t += 600
-        self.feed(sessions=s)
+        self.feed(limits=self.HIGH)
         self.assertEqual(len(self.pushed), 1)
 
     def test_missing_guard_does_not_clear_flags(self):
-        s = self.flagged()
-        self.feed(sessions=s)
+        self.feed(limits=self.HIGH)
         self.h.on_snapshot({"exists": False})
-        self.feed(sessions=s)
+        self.feed(limits=self.HIGH)
         self.assertEqual(len(self.pushed), 1)
 
 

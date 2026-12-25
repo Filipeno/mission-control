@@ -30,7 +30,6 @@ EVENT_FRESH = 600           # an event older than this is never notified (a rest
 SETTINGS_TTL = 120          # a settings change the PC never answers is shown as failed after this
 DEFAULTS = {"auto_handoff": False, "ctx_warn_pct": 40, "opus_block": False, "opus_allowed_sessions": [],
             "limit_warn_5h": 70, "limit_warn_7d": 80}
-FLAG_TEXT = {"context_high": "context is high", "opus": "is running on Opus", "limit_high": "is near a usage limit"}
 
 
 def _num(v):
@@ -218,15 +217,10 @@ class UsageHub:
 
     # ------------------------------------------------------------ notifications
     def _flags(self, s, now):
-        """{key: (title, body, chat id)} of every flag that is on now. Keys: "<chat id>|<flag>" or "_|limit_5h"."""
+        """{key: (title, body, chat id)} worth a push now: the account limits and a blocked Opus turn.
+        Per-chat flags (Opus, context, near a limit) show on the Usage screen only: one push per chat was noise."""
         out = {}
         st, lim = s["settings"], s["limits"]
-        for x in s["sessions"]:
-            title = x["title"] or "Claude chat"
-            for f in x["flags"]:
-                if f in FLAG_TEXT:
-                    body = f"{title} {FLAG_TEXT[f]}" + (f" ({x['context_pct']:.0f}%)" if f == "context_high" and x["context_pct"] is not None else "")
-                    out[f"{x['id']}|{f}"] = ("Claude usage", body + (": hand it off" if x["suggest"] == "handoff" else ""), x["id"])
         for k, name, thr in (("five_hour_pct", "limit_5h", st["limit_warn_5h"]), ("seven_day_pct", "limit_7d", st["limit_warn_7d"])):
             p = lim.get(k)
             if p is not None and p >= thr:
