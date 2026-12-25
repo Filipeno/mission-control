@@ -97,7 +97,7 @@ class DesignS0LogicTest {
     @Test fun aShortWindowKeepsTheComposerOnScreen() {
         // phone on its side: 360 high, keyboard ~200, bars ~24, composer ~66; the header is hidden while typing
         assertTrue(360 - 200 - 24 - 66 - panelMaxDp(imeOpen = true, slash = true, windowDp = 360) >= 0)
-        assertTrue(360 - 48 - 75 - 66 - panelMaxDp(imeOpen = false, slash = false, windowDp = 360) >= 50)
+        assertTrue(360 - 48 - 75 - 66 - 48 - panelMaxDp(imeOpen = false, slash = false, windowDp = 360) >= 48)
         assertFalse(shortWindow(640)); assertTrue(shortWindow(360))
     }
 

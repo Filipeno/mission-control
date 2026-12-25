@@ -31,7 +31,11 @@ appId: cz.filip.missioncontrol
       text: "Fixture option A"
     direction: DOWN
     timeout: 30000
-- assertVisible: "Fixture option B"
+- scrollUntilVisible:
+    element:
+      text: "Fixture option B"
+    direction: DOWN
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: "mc-needs-other"

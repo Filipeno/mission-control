@@ -54,7 +54,7 @@ private val DRIVE = Regex("""\b([A-Za-z]):\\""")
  * (header ~70 + panel cap + composer ~66 + keyboard ~300 leaves the rest to the transcript).
  */
 fun panelMaxDp(imeOpen: Boolean, slash: Boolean, windowDp: Int = 740): Int = when {
-    shortWindow(windowDp) -> if (imeOpen) 64 else 110
+    shortWindow(windowDp) -> 64
     slash && imeOpen -> 132
     slash -> 232
     imeOpen -> 160
