@@ -164,7 +164,7 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         val l = list ?: return@Column
         if (tab == 0) {
             val cl = l.optJSONArray("checklists").objs()
-            if (cl.isEmpty()) Text("No checklists yet. Claude sends them through D:\\ai-hub\\to-phone\\checklists.", color = Mc.Muted, fontSize = 14.sp)
+            if (cl.isEmpty()) Text(wholeDrive("No checklists yet. Claude sends them through D:\\ai-hub\\to-phone\\checklists."), color = Mc.Muted, fontSize = 14.sp)
             cl.forEach { c ->
                 McCard(onClick = { open = c.getString("slug") }) {
                     Label(c.optString("title"))
@@ -180,7 +180,7 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             }
         } else if (tab == 1) {
             val docs = l.optJSONArray("docs").objs()
-            if (docs.isEmpty()) Text("No docs yet. Claude sends them with mc-doc.ps1 or through D:\\ai-hub\\to-phone\\docs.", color = Mc.Muted, fontSize = 14.sp)
+            if (docs.isEmpty()) Text(wholeDrive("No docs yet. Claude sends them with mc-doc.ps1 or through D:\\ai-hub\\to-phone\\docs."), color = Mc.Muted, fontSize = 14.sp)
             DocRows(docs) { open = it }
         } else if (tab == 2) {
             val plans = l.optJSONArray("plans").objs()

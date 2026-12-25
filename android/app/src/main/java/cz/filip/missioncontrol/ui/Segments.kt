@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,8 +54,10 @@ fun SegmentBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mo
                 val size = if (options.size > 5) 12.sp else 14.sp
                 val measurer = rememberTextMeasurer()
                 val density = LocalDensity.current
-                val longest = remember(options, size, density) {
-                    options.maxOfOrNull { measurer.measure(it, TextStyle(fontSize = size, fontWeight = FontWeight.SemiBold), softWrap = false, maxLines = 1).size.width } ?: 0
+                // The drawn text inherits this style too: its letter spacing decides whether a long label fits.
+                val style = LocalTextStyle.current.merge(TextStyle(fontSize = size, fontWeight = FontWeight.SemiBold))
+                val longest = remember(options, style, density) {
+                    options.maxOfOrNull { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } ?: 0
                 }
                 val rows = SegmentLogic.rows(options.size, longest, constraints.maxWidth, with(density) { 10.dp.roundToPx() })
                 Column {

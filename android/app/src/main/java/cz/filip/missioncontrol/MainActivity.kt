@@ -299,7 +299,7 @@ private fun App(onLoggedIn: () -> Unit) {
         },
     ) { inner ->
         // consumeWindowInsets: the screens' own imePadding must not add the bottom bar's height a second time.
-        Column(Modifier.padding(inner).consumeWindowInsets(inner).nestedScroll(SearchFab.scroll), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.padding(inner).consumeWindowInsets(inner).fillMaxSize().nestedScroll(SearchFab.scroll), horizontalAlignment = Alignment.CenterHorizontally) {
             if (loggedIn && Updater.updateAvailable && !(selected == Tabs.MORE && moreSeg == MORE_SETTINGS)) {
                 Text("Update ${Updater.latest?.name} available · tap to install", color = Mc.OnAccent, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Mc.Warn).mcTag("mc-main-open-settings").clickable { openSettings() }

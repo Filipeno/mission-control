@@ -105,7 +105,7 @@ fun RulesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.Chip).padding(horizontal = 10.dp, vertical = 4.dp))
                 }
                 Text(toolShort(r.tool), color = Mc.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                Text(r.folder.ifBlank { "any folder" }, color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(wholeDrive(r.folder).ifBlank { "any folder" }, color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val last = r.lastUsedAt?.let { NeedsLogic.relTime(it).ifEmpty { it } } ?: "never"
                 Text("last used $last · used ${r.useCount}×", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 busy[r.id]?.let { Text(it, color = Mc.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }

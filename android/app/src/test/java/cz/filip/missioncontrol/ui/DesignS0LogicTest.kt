@@ -93,4 +93,18 @@ class DesignS0LogicTest {
         assertNull(weekPct(org.json.JSONObject("{}")))
         assertEquals(2, workingCount(listOf("working", "idle", "Busy", "sleeping")))
     }
+
+    @Test fun aShortWindowKeepsTheComposerOnScreen() {
+        // phone on its side: 360 high, keyboard ~200, bars ~24, composer ~66; the header is hidden while typing
+        assertTrue(360 - 200 - 24 - 66 - panelMaxDp(imeOpen = true, slash = true, windowDp = 360) >= 0)
+        assertTrue(360 - 48 - 75 - 66 - panelMaxDp(imeOpen = false, slash = false, windowDp = 360) >= 50)
+        assertFalse(shortWindow(640)); assertTrue(shortWindow(360))
+    }
+
+    @Test fun modelNamesAndPathsStayReadable() {
+        assertEquals("sonnet-5-6", shortModel("claude-sonnet-5-6"))
+        assertEquals("gpt-5.4-codex", shortModel("gpt-5.4-codex"))
+        assertEquals("Bash in D:\u2060\\a\\b", wholeDrive("Bash in D:\\a\\b"))
+        assertEquals("http://x", wholeDrive("http://x"))
+    }
 }

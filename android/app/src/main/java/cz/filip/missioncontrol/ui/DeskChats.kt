@@ -282,7 +282,7 @@ private fun DeskChatRow(
                     color = if (chat.archived) Mc.Muted else Mc.Text, fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sub = listOf(
-                    chat.model.ifBlank { chat.engine }, chat.state,
+                    shortModel(chat.model).ifBlank { chat.engine }, chat.state,
                     NeedsLogic.relTime(chat.lastActivity),
                     chat.queueCount?.takeIf { it > 0 }?.let { "queued $it" } ?: "",
                     if (chat.host.isNotBlank()) "on ${chat.host}" else "",

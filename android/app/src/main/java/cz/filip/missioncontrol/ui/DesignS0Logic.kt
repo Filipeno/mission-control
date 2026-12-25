@@ -38,12 +38,23 @@ fun decidedKey(kind: String, id: String): String = "$kind:$id"
 fun queueCollapsed(imeOpen: Boolean, userExpandedIme: Boolean, manualCollapsed: Boolean): Boolean =
     if (imeOpen) !userExpandedIme else manualCollapsed
 
+/** A phone on its side or half of a split screen: too low for header, panel, composer and keyboard at once. */
+fun shortWindow(windowDp: Int): Boolean = windowDp < 480
+
+/** "claude-sonnet-5-6" -> "sonnet-5-6": the part that says which model stays readable in a narrow row. */
+fun shortModel(model: String): String = model.removePrefix("claude-")
+
+/** Keeps "D:\\" together: without the invisible joiner a line may end after "D:". For text that is only shown, never copied. */
+fun wholeDrive(text: String): String = text.replace(DRIVE, "$1:\u2060\\\\")
+private val DRIVE = Regex("""\b([A-Za-z]):\\""")
+
 /**
  * Height cap (dp) for the panel above the composer (D02): with the keyboard open the slash
  * menu / expanded queue stay short so the transcript keeps at least ~120dp on a 360x740 phone
  * (header ~70 + panel cap + composer ~66 + keyboard ~300 leaves the rest to the transcript).
  */
-fun panelMaxDp(imeOpen: Boolean, slash: Boolean): Int = when {
+fun panelMaxDp(imeOpen: Boolean, slash: Boolean, windowDp: Int = 740): Int = when {
+    shortWindow(windowDp) -> if (imeOpen) 64 else 110
     slash && imeOpen -> 132
     slash -> 232
     imeOpen -> 160

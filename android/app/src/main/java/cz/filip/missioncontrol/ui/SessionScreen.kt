@@ -273,6 +273,8 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     // Every programmatic change goes through setComposer, which puts the cursor at the
     // end of the new text (replacing "/t" with "/think " left it after "/" - 2026-12-20).
     fun setComposer(newText: String) { composer = TextFieldValue(newText, TextRange(newText.length)) }
+    /** Puts an unsent message back; also as the saved draft, because this chat may be closed by the time the refusal comes. */
+    fun restore(t: String) { val now = composer.text; val all = if (now.isBlank()) t else "$t\n$now"; setComposer(all); Store.setDraft(ctx, sid, all) }
     var sendBusy by remember { mutableStateOf(false) }           // composer send only; gates never block it (D09)
     // Per-card pending (D09): key -> verb/side of the tap in flight on that one card. Answering
     // one gate disables only that card; the composer and every other card stay usable.
@@ -319,6 +321,8 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     // Keyboard state drives the D02 layout: queue collapses, slash replaces it, caps shrink.
     val density = LocalDensity.current
     val imeOpen = WindowInsets.ime.getBottom(density) > 0
+    val windowDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+    val typingShort = imeOpen && shortWindow(windowDp)
     var queueExpandedIme by rememberSaveable(sid) { mutableStateOf(false) }
     var queueManualCollapsed by rememberSaveable(sid) { mutableStateOf(false) }
     LaunchedEffect(imeOpen) { if (imeOpen) queueExpandedIme = false }
@@ -524,7 +528,8 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             ?: rows.lastOrNull { it.has("context_pct") && !it.isNull("context_pct") }
                 ?.optInt("context_pct", -1)?.takeIf { it in 0..100 }
         val state = s?.optString("state")?.takeIf { it.isNotBlank() } ?: desk?.state ?: ""
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Typing in a short window (phone on its side): the header gives its place to the text field.
+        if (!typingShort) Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-session-back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Accent) }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
                 Text(title, color = Mc.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -536,7 +541,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                             modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg).padding(horizontal = 8.dp, vertical = 3.dp))
                         Spacer(Modifier.width(8.dp))
                     }
-                    if (model.isNotBlank()) Text(model, color = Mc.Muted, fontSize = 13.sp, maxLines = 1,
+                    if (model.isNotBlank()) Text(shortModel(model), color = Mc.Muted, fontSize = 13.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     // Distinct ctx chip (Filip 2026-12-20: context was nowhere visible on
                     // the phone): always its own pill, never buried in the meta line.
@@ -563,7 +568,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             }
             Box(Modifier.padding(start = 8.dp)) { autoToggle() }   // AUTO pill (DeskChats.kt); nothing for non-desk sessions
         }
-        HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 4.dp))
+        if (!typingShort) HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 4.dp))
         Column(Modifier.weight(1f).widthIn(max = 860.dp).align(Alignment.CenterHorizontally).verticalScroll(scroll).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             error?.let { e ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -778,15 +783,15 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
             // while working. The transcript (weight 1f above) keeps the remaining height.
             if (desktop) {
                 val items = queueItems.value.orEmpty()
-                if (slashOpen && items.isNotEmpty()) Text("Queued · ${items.size} — sends in order",
+                if (slashOpen && items.isNotEmpty() && !typingShort) Text("Queued · ${items.size} — sends in order",
                     color = Mc.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 if (slashOpen) SlashMenu(DeskCommands.filter(commands, text), loaded = commandsFor == commandsEngine,
-                    maxDp = panelMaxDp(imeOpen, slash = true)) { cmd ->
+                    maxDp = panelMaxDp(imeOpen, slash = true, windowDp)) { cmd ->
                     setComposer(DeskCommands.insertText(cmd))
-                } else if (items.isNotEmpty()) QueuePanel(items, queuePending.value,
+                } else if (items.isNotEmpty() && !typingShort) QueuePanel(items, queuePending.value,
                     collapsed = queueCollapsed(imeOpen, queueExpandedIme, queueManualCollapsed),
-                    maxDp = panelMaxDp(imeOpen, slash = false),
+                    maxDp = panelMaxDp(imeOpen, slash = false, windowDp),
                     onToggleCollapsed = {
                         if (imeOpen) queueExpandedIme = !queueExpandedIme
                         else queueManualCollapsed = !queueManualCollapsed
@@ -827,7 +832,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         queueAddBusy = true; setComposer(""); queueError.value = null
                         queuePending.value = queuePending.value + (tempQid to "Queueing…")
                         queueItems.value = queueItems.value.orEmpty() + DeskQueuedItem(tempQid, t, "phone", "")
-                        scope.launch {
+                        DecidedCards.scope.launch {
                             var failed = false
                             try {
                                 when (val r = Desk.queueAdd(act, sid, t, "Queue message · $title".take(60))) {
@@ -861,7 +866,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                                 if (failed) {
                                     queueItems.value = queueItems.value.orEmpty().filter { it.qid != tempQid }
                                     // Never lose the failed text, even if he typed meanwhile.
-                                    setComposer(if (text.isBlank()) t else "$t\n$text")
+                                    restore(t)
                                     if (queueAvailable.value != false) loadQueue()
                                 }
                             }
@@ -879,7 +884,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         sendBusy = false
                         if (err != null) {
                             sending.remove(entry)
-                            setComposer(if (text.isBlank()) t else "$t\n$text")
+                            restore(t)
                             Toast.makeText(ctx, if (err == "cancelled") err else "Not sent: $err", Toast.LENGTH_LONG).show()
                         } else if (isCmd) {
                             // The daemon executes the command and posts its output as its own

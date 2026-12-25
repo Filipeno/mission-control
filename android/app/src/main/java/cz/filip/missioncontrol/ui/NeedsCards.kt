@@ -96,7 +96,7 @@ private fun NeedInput(n: ApprovalNeed) {
     var open by rememberSaveable(n.id) { mutableStateOf(false) }
     var cut by remember(n.id) { mutableStateOf(false) }
     val summary = remember(n.input) { NeedsLogic.inputSummary(n.input) }
-    if (summary.isNotEmpty()) Text(summary, color = Mc.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+    if (summary.isNotEmpty()) Text(wholeDrive(summary), color = Mc.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
         maxLines = 4, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow }, modifier = Modifier.padding(top = 8.dp))
     if (cut && !open) Text("There is more: open Details to read all of it.", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
     if ("truncated: full input not shown" in n.input) Text("Shortened by mc-desk: the full input is on the PC.", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
@@ -142,7 +142,7 @@ fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
             onAlways = onAlways,
         )
         if (n.canAlways && decided == null) {
-            Text("${cz.filip.missioncontrol.ui.toolShort(n.tool)} in ${n.folder}", color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
+            Text(wholeDrive("${toolShort(n.tool)} in ${n.folder}"), color = Mc.Muted, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
     }
