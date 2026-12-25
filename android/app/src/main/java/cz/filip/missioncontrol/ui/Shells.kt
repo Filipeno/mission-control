@@ -1,5 +1,9 @@
 package cz.filip.missioncontrol.ui
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -43,8 +47,15 @@ fun SystemsScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLogg
 
 /** More = Usage | Routines | Extras | Settings | Graphify (files and how they connect) | Agents (queue, running, kill switch) | Offload (hosts card, profile). */
 @Composable
-fun MoreScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+fun MoreScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
+               onOpenOverview: () -> Unit = {}, onOpenBoard: () -> Unit = {}) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.cockpitWidth().padding(horizontal = 16.dp).padding(top = 8.dp)) {
+            TextButton(onClick = onOpenOverview, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-more-overview")) { Text("Overview", color = Mc.Accent) }
+            TextButton(onClick = onOpenBoard, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-more-board")) {
+                Text(if (TodoCount.open > 0) "Board · ${TodoCount.open} to do" else "Board", color = Mc.Accent)
+            }
+        }
         SegmentBar(listOf("Usage", "Routines", "Extras", "Settings", "Graphify", "Agents", "Offload"), seg, onSeg, Modifier.cockpitWidth().padding(horizontal = 16.dp).padding(top = 12.dp))
         val m = if (seg == 4) Modifier.weight(1f) else Modifier.weight(1f).cockpitWidth()   // the graph uses the whole window
         when (seg) {

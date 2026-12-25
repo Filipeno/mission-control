@@ -137,7 +137,8 @@ private object PiAnswers {
 fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                  section: ClaudeSection = ClaudeSection.Chats, newNeedsCount: Int = 0,
                  onSessionOpenChanged: (Boolean) -> Unit = {},
-                 onRefreshExtra: suspend () -> Unit = {}, top: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {}) {
+                 onRefreshExtra: suspend () -> Unit = {}, top: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
+                 bottom: @Composable androidx.compose.foundation.layout.ColumnScope.((cz.filip.missioncontrol.data.DeskChatSummary) -> Unit) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -271,7 +272,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val d = data
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.weight(1f)) { Header(when (section) { ClaudeSection.Needs -> "Needs"; ClaudeSection.Chats -> "Chats"; ClaudeSection.Usage -> "Usage" }) }
+                    Box(Modifier.weight(1f)) { Header(when (section) { ClaudeSection.Needs -> "Home"; ClaudeSection.Chats -> "Chats"; ClaudeSection.Usage -> "Usage" }) }
                     IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-claude-settings").padding(bottom = 2.dp)) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
                     }
@@ -321,7 +322,12 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     return@Column
                 }
                 error?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }
-                if (d == null) { if (error == null && section != ClaudeSection.Needs) SkeletonCards(); return@Column }
+                val openRunning: (cz.filip.missioncontrol.data.DeskChatSummary) -> Unit = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }
+                if (d == null) {
+                    if (error == null && section != ClaudeSection.Needs) SkeletonCards()
+                    if (section == ClaudeSection.Needs) bottom(openRunning)
+                    return@Column
+                }
                 if (section != ClaudeSection.Usage && d.optBoolean("helper") == false && d.optBoolean("pc_online")) {
                     Text("The PC helper is not reporting, so this may be old.", color = Mc.Warn, fontSize = 13.sp)
                 }
@@ -342,6 +348,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 questions.forEach { q -> HelperQuestionCard(q, helperPending[q.optString("id")]) { text, done -> sendAnswer(q.getString("id"), text, done) } }
 
                 live?.let { SessionList(it, onOpen = { sid -> openDeskRaw = ""; openSid = sid }, onConfig = { gateConfig = true } ) }
+                if (section == ClaudeSection.Needs) bottom(openRunning)
             }
         }
         if (section == ClaudeSection.Chats) IdeaDock(audioMode = data?.optBoolean("ideas_audio") == true)

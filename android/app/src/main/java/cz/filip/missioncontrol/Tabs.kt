@@ -12,7 +12,13 @@ object Tabs {
     const val SYSTEMS = 4
     const val MORE = 5
     const val COUNT = 6
-    val titles = listOf("Overview", "Needs", "Chats", "Board", "Systems", "More")
+    val titles = listOf("Overview", "Home", "Chats", "Board", "Systems", "More")
+
+    /** The bottom bar, left to right. Needs is the Home screen; Overview and Board are reached from More. */
+    val bar = listOf(NEEDS, CHATS, SYSTEMS, MORE)
+
+    /** The bar item lit while [tab] shows. */
+    fun barFor(tab: Int): Int = if (tab in bar) tab else MORE
 
     /** Board segments. */
     const val BOARD_DOCS = 0
@@ -45,14 +51,14 @@ object Tabs {
     fun valid(t: Int) = t in 0 until COUNT
 
     /**
-     * Which tab the app opens on: a deep link / widget / notification target first; else Needs when anything waits
-     * (Filip's rule: web opens on Needs); else the tab the user left last.
+     * Which tab the app opens on: a deep link / widget / notification target first; else Home when anything waits;
+     * else the bar tab the user left last.
      */
     fun startTab(target: Int, waiting: Int, last: Int): Int = when {
         valid(target) -> target
         waiting > 0 -> NEEDS
-        valid(last) -> last
-        else -> OVERVIEW
+        last in bar -> last
+        else -> NEEDS
     }
 
     /** Needs badge: mc-desk's badge_total (still-decidable items; total on an old daemon) plus what the Pi's own gates/approvals/helper questions hold. */

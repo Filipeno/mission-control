@@ -8,7 +8,7 @@ import org.junit.Test
 
 class TabsTest {
     @Test fun sixTabsInOrder() {
-        assertEquals(listOf("Overview", "Needs", "Chats", "Board", "Systems", "More"), Tabs.titles)
+        assertEquals(listOf("Overview", "Home", "Chats", "Board", "Systems", "More"), Tabs.titles)
         assertEquals(listOf(0, 1, 2, 3, 4, 5), listOf(Tabs.OVERVIEW, Tabs.NEEDS, Tabs.CHATS, Tabs.BOARD, Tabs.SYSTEMS, Tabs.MORE))
         assertEquals(Tabs.COUNT, Tabs.titles.size)
         assertEquals(Tabs.NEEDS, cz.filip.missioncontrol.data.Needs.NEEDS_TAB)
@@ -26,9 +26,12 @@ class TabsTest {
 
     @Test fun openingRule() {
         assertEquals(Tabs.CHATS, Tabs.startTab(target = Tabs.CHATS, waiting = 5, last = Tabs.BOARD))   // a deep link wins
-        assertEquals(Tabs.NEEDS, Tabs.startTab(-1, 2, Tabs.BOARD))                                      // anything waiting: Needs
-        assertEquals(Tabs.BOARD, Tabs.startTab(-1, 0, Tabs.BOARD))                                      // else the last tab
-        assertEquals(Tabs.OVERVIEW, Tabs.startTab(-1, 0, 99))
+        assertEquals(Tabs.NEEDS, Tabs.startTab(-1, 2, Tabs.BOARD))                                      // anything waiting: Home
+        assertEquals(Tabs.SYSTEMS, Tabs.startTab(-1, 0, Tabs.SYSTEMS))                                  // else the last bar tab
+        assertEquals(Tabs.NEEDS, Tabs.startTab(-1, 0, 99))
+        assertEquals(Tabs.NEEDS, Tabs.startTab(-1, 0, Tabs.OVERVIEW))   // not on the bar: Home
+        assertEquals(listOf(Tabs.NEEDS, Tabs.CHATS, Tabs.SYSTEMS, Tabs.MORE), Tabs.bar)
+        assertEquals(Tabs.MORE, Tabs.barFor(Tabs.BOARD)); assertEquals(Tabs.CHATS, Tabs.barFor(Tabs.CHATS))
         assertTrue(Tabs.valid(5)); assertFalse(Tabs.valid(6)); assertFalse(Tabs.valid(-1))
     }
 

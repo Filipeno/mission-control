@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -99,8 +100,8 @@ import cz.filip.missioncontrol.widget.McWidget
 internal data class Tab(val title: String, val icon: ImageVector)
 
 internal val tabs = listOf(
-    Tab(Tabs.titles[Tabs.OVERVIEW], Icons.Filled.Home),
-    Tab(Tabs.titles[Tabs.NEEDS], Icons.Filled.Notifications),
+    Tab(Tabs.titles[Tabs.OVERVIEW], Icons.Filled.Info),
+    Tab(Tabs.titles[Tabs.NEEDS], Icons.Filled.Home),
     Tab(Tabs.titles[Tabs.CHATS], Icons.Filled.Email),
     Tab(Tabs.titles[Tabs.BOARD], Icons.Filled.List),
     Tab(Tabs.titles[Tabs.SYSTEMS], Icons.Filled.Build),
@@ -217,6 +218,7 @@ private fun App(onLoggedIn: () -> Unit) {
     val logout = { Store.setToken(ctx, null); Store.setDeskChats(ctx, ""); cz.filip.missioncontrol.ui.DeskChatsCache.chats = null; EventService.stop(ctx); loggedIn = false; recordClass = false }
     val openSettings = { selected = Tabs.MORE; moreSeg = MORE_SETTINGS; recordClass = false }
 
+    BackHandler(enabled = selected !in Tabs.bar && !recordClass && artifactsFor == null) { selected = Tabs.MORE }
     BackHandler(enabled = recordClass) { recordClass = false }
     BackHandler(enabled = artifactsFor != null) { artifactsFor = null }
     val want = MainActivity.wantTab.intValue
@@ -277,10 +279,11 @@ private fun App(onLoggedIn: () -> Unit) {
         },
         bottomBar = {
             if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected) NavigationBar(containerColor = Mc.Nav) {
-                tabs.forEachIndexed { i, tab ->
-                    val count = when (i) { Tabs.NEEDS -> badge; Tabs.BOARD -> TodoCount.open; else -> 0 }
+                Tabs.bar.forEach { i ->
+                    val tab = tabs[i]
+                    val count = if (i == Tabs.NEEDS) badge else 0
                     NavigationBarItem(
-                        selected = i == selected,
+                        selected = i == Tabs.barFor(selected),
                         onClick = { selected = i; userChose = true },
                         icon = {
                             if (count > 0) BadgedBox(badge = { Badge { Text("$count") } }) { Icon(tab.icon, contentDescription = null) }
@@ -331,7 +334,9 @@ private fun App(onLoggedIn: () -> Unit) {
                         onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.CHATS else if (sessionOpenTab == Tabs.CHATS) -1 else sessionOpenTab })
                     selected == Tabs.BOARD -> BoardScreen(seg = boardSeg, onSeg = { boardSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
                     selected == Tabs.SYSTEMS -> SystemsScreen(seg = sysSeg, onSeg = { sysSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
-                    else -> MoreScreen(seg = moreSeg, onSeg = { moreSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
+                    else -> MoreScreen(seg = moreSeg, onSeg = { moreSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m,
+                        onOpenOverview = { selected = Tabs.OVERVIEW; userChose = true },
+                        onOpenBoard = { selected = Tabs.BOARD; userChose = true })
                 }
             }
         }

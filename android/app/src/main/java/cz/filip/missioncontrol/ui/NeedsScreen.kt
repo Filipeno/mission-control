@@ -68,7 +68,8 @@ fun NeedsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modif
         onSessionOpenChanged = onSessionOpenChanged,
         newNeedsCount = NeedsLogic.total(snap),
         onRefreshExtra = { Needs.refresh(ctx); Needs.retryPending(ctx) },
-        top = { NeedsSection(onLoggedOut) })
+        top = { NeedsSection(onLoggedOut) },
+        bottom = { open -> RunningNow(open) })
 }
 
 /** The taps on their way and what came back, by request id. Kept outside the screen, so they are still there after a look at another tab. */
@@ -97,6 +98,9 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
         }
     }
     val wanted = MainActivity.wantNeedsId.value
+    // The one row opened into its full card. A notification's request starts open.
+    var openId by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(wanted) { if (wanted.isNotBlank()) openId = wanted }
 
     fun handle(id: String, label: String, r: NeedsResult<*>) {
         busy.remove(id)
@@ -188,11 +192,15 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
     val old = s.items.filter { NeedsLogic.isOldFailure(it) }
     val groups = NeedsLogic.groups(s.items - old.toSet(), wanted)
     if (s.truncated) Text("Showing ${s.items.size} of ${s.total}.", color = Mc.Muted, fontSize = 13.sp)
+    if (groups.isNotEmpty()) Label("Needs you · ${groups.sumOf { it.items.size }}")
     groups.forEach { g ->
-        key(g.key) { NeedGroupHeader(g) }
         // Keyed per request: a typed reason or a picked option must stay with its card when a card above goes away.
         g.items.forEach { n -> key(n.id) {
-            when {
+            if (n.id != openId && n.approvalId != openId) {
+                NeedRow(n, stateOf(n.approvalId), onOpen = { openId = n.id },
+                    onAllow = { if (n is ApprovalNeed) approve(n, "allow", false, "") },
+                    onDeny = { if (n is ApprovalNeed) approve(n, "deny", false, "") })
+            } else when {
                 n is ApprovalNeed && NeedsLogic.answerable(n) -> NeedApprovalCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
                     onAllow = { approve(n, "allow", false, "") }, onDeny = { t -> approve(n, "deny", false, t) },
                     onAlways = { approve(n, "allow", true, "") }, onRetry = { retry(n.approvalId) })
