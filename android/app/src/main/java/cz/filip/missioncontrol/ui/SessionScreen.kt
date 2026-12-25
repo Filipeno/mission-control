@@ -1214,6 +1214,33 @@ private fun SlashMenu(commands: List<DeskCommand>, loaded: Boolean, maxDp: Int, 
     }
 }
 
+/** Claude's text cut at its ``` fences, so code gets its own box instead of stray backticks. */
+object ChatText {
+    class Part(val code: Boolean, val text: String)
+
+    /** A fence that is still open (the reply is being written, or is shown shortened) runs to the end. */
+    fun parts(t: String): List<Part> {
+        val out = mutableListOf<Part>()
+        val cur = mutableListOf<String>()
+        var fence = ""
+        fun flush() {
+            val s = cur.joinToString("\n").let { if (fence.isEmpty()) it.trim('\n') else it }
+            if (s.isNotBlank()) out.add(Part(fence.isNotEmpty(), s))
+            cur.clear()
+        }
+        for (line in t.lines()) {
+            val l = line.trim()
+            when {
+                fence.isEmpty() && l.startsWith("```") && '`' !in l.trimStart('`') -> { flush(); fence = l.takeWhile { it == '`' } }
+                fence.isNotEmpty() && l.startsWith(fence) && l.all { it == '`' } -> { flush(); fence = "" }
+                else -> cur.add(line)
+            }
+        }
+        flush()
+        return out
+    }
+}
+
 /** Light Markdown for Claude's text: **bold**, `code`, # headings, bullet dashes. */
 private fun md(t: String) = buildAnnotatedString {
     t.lines().forEachIndexed { i, raw ->
@@ -1453,9 +1480,11 @@ private fun ActivityRow(r: JSONObject, nowMs: Long, rowKey: String,
             var open by rememberSaveable(rowKey) { mutableStateOf(false) }
             val long = t.length > 1200
             Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).copyWholeOnLongPress(t)) {
-                SelectionContainer {
-                    Text(md(if (open || !long) t else t.take(1200).substringBeforeLast(' ') + " …"),
-                        color = Mc.Text, fontSize = 13.5.sp, lineHeight = 20.sp)
+                val shown = if (open || !long) t else t.take(1200).substringBeforeLast(' ') + " …"
+                val parts = remember(shown) { ChatText.parts(shown) }
+                parts.forEach { p ->
+                    if (p.code) Box(Modifier.padding(bottom = 8.dp)) { CodeBox(p.text) }
+                    else SelectionContainer { Text(md(p.text), color = Mc.Text, fontSize = 13.5.sp, lineHeight = 20.sp) }
                 }
                 if (long) Text(if (open) "Show less" else "Show more", color = Mc.Accent, fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
