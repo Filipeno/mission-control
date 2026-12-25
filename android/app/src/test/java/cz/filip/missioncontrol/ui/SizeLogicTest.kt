@@ -47,4 +47,10 @@ class SizeLogicTest {
         assertTrue(chipsBelow(1.3f))
         assertTrue(chipsBelow(2.0f))
     }
+
+    @Test fun onlyA320DpWindowIsNarrow() {
+        assertTrue(narrowWindow(320))
+        assertFalse(narrowWindow(360))
+        assertFalse(narrowWindow(411))
+    }
 }

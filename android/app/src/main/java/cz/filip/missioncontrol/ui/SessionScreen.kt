@@ -563,7 +563,8 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
             }
-            if (localDeskChat) IconButton(onClick = { showArtifacts = true }, modifier = Modifier.mcTag("mc-session-artifacts").size(44.dp)) {
+            // Narrow window: ctx needs this place; Artifacts is also in the ⋮ menu beside the message box.
+            if (localDeskChat && !narrowWindow(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)) IconButton(onClick = { showArtifacts = true }, modifier = Modifier.mcTag("mc-session-artifacts").size(44.dp)) {
                 Text("▦", color = Mc.Accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { contentDescription = "Artifacts" })
             }

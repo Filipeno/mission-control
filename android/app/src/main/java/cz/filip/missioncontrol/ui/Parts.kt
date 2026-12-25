@@ -84,6 +84,9 @@ fun CapFontScale(max: Float = 1.0f, content: @Composable () -> Unit) {
 /** Largest text scale in rows that hold a title, chips and buttons side by side; beyond it they would push each other out. */
 const val ROW_FONT_SCALE = 1.3f
 
+/** A small phone set to "large display" is only about 320 dp wide: six tabs and a full chat header need every dp there. */
+fun narrowWindow(windowDp: Int): Boolean = windowDp < 340
+
 /** Large system text: a list row puts its chips under the title, so the title keeps the whole width. */
 fun chipsBelow(fontScale: Float): Boolean = fontScale >= ROW_FONT_SCALE
 

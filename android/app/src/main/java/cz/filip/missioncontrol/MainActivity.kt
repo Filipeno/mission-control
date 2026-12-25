@@ -286,7 +286,8 @@ private fun App(onLoggedIn: () -> Unit) {
                             if (count > 0) BadgedBox(badge = { Badge { Text("$count") } }) { Icon(tab.icon, contentDescription = null) }
                             else Icon(tab.icon, contentDescription = null)
                         },
-                        label = { cz.filip.missioncontrol.ui.CapFontScale { Text(tab.title, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
+                        label = { cz.filip.missioncontrol.ui.CapFontScale { val narrow = cz.filip.missioncontrol.ui.narrowWindow(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
+                            Text(tab.title, fontSize = if (narrow) 10.sp else 11.sp, letterSpacing = if (narrow) 0.sp else androidx.compose.ui.unit.TextUnit.Unspecified, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
                         modifier = Modifier.testTag("mc-tab-" + tab.title.lowercase()).semantics { if (count > 0) contentDescription = "${tab.title}, $count waiting" },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Mc.Accent, selectedTextColor = Mc.Accent,

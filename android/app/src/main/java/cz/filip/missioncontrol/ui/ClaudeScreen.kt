@@ -279,12 +279,12 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 if (section == ClaudeSection.Chats) {
                     // Two different starts, labelled as such: a chat on the PC (any engine) vs a Claude Code session.
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = { newChatSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-chat"), shape = RoundedCornerShape(8.dp),
+                        Button(onClick = { newChatSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-chat"), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Mc.Text, contentColor = Mc.Bg)) {
                             Icon(Icons.Filled.Add, contentDescription = null, tint = Mc.Bg)
                             CapFontScale(ROW_FONT_SCALE) { Text("New chat", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                         }
-                        OutlinedButton(onClick = { newSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-session"), shape = RoundedCornerShape(8.dp)) {
+                        OutlinedButton(onClick = { newSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-session"), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
                             CapFontScale(ROW_FONT_SCALE) { Text("New session", fontSize = 13.5.sp, maxLines = 1) }
                         }
                     }
