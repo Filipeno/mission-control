@@ -81,6 +81,12 @@ fun CapFontScale(max: Float = 1.0f, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides Density(d.density, minOf(d.fontScale, max)), content = content)
 }
 
+/** Largest text scale in rows that hold a title, chips and buttons side by side; beyond it they would push each other out. */
+const val ROW_FONT_SCALE = 1.3f
+
+/** Large system text: a list row puts its chips under the title, so the title keeps the whole width. */
+fun chipsBelow(fontScale: Float): Boolean = fontScale >= ROW_FONT_SCALE
+
 @Composable
 fun Label(text: String, color: Color = Mc.Muted) =
     Text(text.uppercase(), color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.em)
@@ -112,7 +118,7 @@ fun SkeletonCards(count: Int = 3) {
 fun Header(title: String) {
     Column {
         CapFontScale { Text("MISSION CONTROL", color = Mc.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.22.em, maxLines = 1, softWrap = false) }
-        Text(title, color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CapFontScale(ROW_FONT_SCALE) { Text(title, color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 

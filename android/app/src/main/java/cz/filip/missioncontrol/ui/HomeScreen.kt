@@ -161,11 +161,11 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             Row(verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f)) { Header(if (section == HomeSection.Overview) "Overview" else "Devices") }
                 val (net, good) = netLabel(ctx, error == null && data != null)
-                Text(
+                CapFontScale(ROW_FONT_SCALE) { Text(
                     net, color = if (good) Mc.Good else Mc.Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50))
                         .background(if (good) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
-                )
+                ) }
                 IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-home-settings").padding(bottom = 2.dp).size(48.dp)) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
                 }
@@ -254,14 +254,14 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
             ) {
                 Icon(PowerIcon, contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
-                Text(if (online) "PC is on" else "Wake PC", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                CapFontScale(ROW_FONT_SCALE) { Text(if (online) "PC is on" else "Wake PC", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             }
             OutlinedButton(
                 onClick = onSleep, enabled = !busy && online && pc.optBoolean("helper"),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
                 shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-home-sleep"),
-            ) { Text("Sleep", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+            ) { CapFontScale(ROW_FONT_SCALE) { Text("Sleep", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) } }
         }
         if (online && !pc.optBoolean("helper")) {
             Text("Sleep needs the PC helper (mc-pc), which is not reporting.", color = Mc.Muted, fontSize = 14.sp,

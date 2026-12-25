@@ -160,12 +160,12 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 if (d != null) {
                     val problems = d.optJSONArray("problems")?.length() ?: 0
                     val ok = problems == 0
-                    Text(
+                    CapFontScale(ROW_FONT_SCALE) { Text(
                         if (ok) "All OK" else "$problems problem${if (problems > 1) "s" else ""}",
                         color = if (ok) Mc.Good else Mc.Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50))
                             .background(if (ok) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    ) }
                 }
                 IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-system-settings").padding(bottom = 2.dp)) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
@@ -373,14 +373,14 @@ private fun PcCard(d: JSONObject, shot: ImageBitmap?, shotAt: Double, waiting: B
     val pc = d.optJSONObject("pc") ?: JSONObject()
     McCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Label("Gaming PC") }
+            Box(Modifier.weight(1f)) { CapFontScale(ROW_FONT_SCALE) { Label("Gaming PC") } }
             Button(
                 onClick = onShot, enabled = !waiting, modifier = Modifier.mcTag("mc-system-screenshot"),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text,
                     disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
                 shape = RoundedCornerShape(14.dp),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
-            ) { Text(if (waiting) "Taking…" else "New screenshot", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            ) { CapFontScale(ROW_FONT_SCALE) { Text(if (waiting) "Taking…" else "New screenshot", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) } }
         }
         Spacer(Modifier.height(12.dp))
         Box(

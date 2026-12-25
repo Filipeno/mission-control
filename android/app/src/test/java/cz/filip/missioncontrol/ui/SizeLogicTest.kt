@@ -40,4 +40,11 @@ class SizeLogicTest {
         assertTrue(FabLogic.hidden(now = true, dy = 1f))
         assertFalse(FabLogic.hidden(now = false, dy = -1f))
     }
+
+    @Test fun chipsGoUnderTheTitleOnlyWithLargeText() {
+        assertFalse(chipsBelow(1.0f))
+        assertFalse(chipsBelow(1.15f))
+        assertTrue(chipsBelow(1.3f))
+        assertTrue(chipsBelow(2.0f))
+    }
 }

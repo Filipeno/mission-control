@@ -193,7 +193,7 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         }
         McCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label("Saved today")
+                CapFontScale(ROW_FONT_SCALE) { Label("Saved today") }
                 Spacer(Modifier.width(12.dp))
                 Text("${v.handoffsToday} hand-off${if (v.handoffsToday == 1) "" else "s"}  ·  ${v.blockedToday} Opus turn${if (v.blockedToday == 1) "" else "s"} blocked",
                     modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End, color = Mc.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)

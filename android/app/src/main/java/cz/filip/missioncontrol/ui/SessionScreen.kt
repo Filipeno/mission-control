@@ -323,6 +323,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     val imeOpen = WindowInsets.ime.getBottom(density) > 0
     val windowDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     val typingShort = imeOpen && shortWindow(windowDp)
+    val tight = imeOpen || shortWindow(windowDp)   // the queue starts as one line, so the chat keeps its room
     var queueExpandedIme by rememberSaveable(sid) { mutableStateOf(false) }
     var queueManualCollapsed by rememberSaveable(sid) { mutableStateOf(false) }
     LaunchedEffect(imeOpen) { if (imeOpen) queueExpandedIme = false }
@@ -529,7 +530,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                 ?.optInt("context_pct", -1)?.takeIf { it in 0..100 }
         val state = s?.optString("state")?.takeIf { it.isNotBlank() } ?: desk?.state ?: ""
         // Typing in a short window (phone on its side): the header gives its place to the text field.
-        if (!typingShort) Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!typingShort) CapFontScale(ROW_FONT_SCALE) { Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-session-back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Accent) }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
                 Text(title, color = Mc.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -567,7 +568,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     modifier = Modifier.semantics { contentDescription = "Artifacts" })
             }
             Box(Modifier.padding(start = 8.dp)) { autoToggle() }   // AUTO pill (DeskChats.kt); nothing for non-desk sessions
-        }
+        } }
         if (!typingShort) HorizontalDivider(color = Mc.Border, modifier = Modifier.padding(top = 4.dp))
         Column(Modifier.weight(1f).widthIn(max = 860.dp).align(Alignment.CenterHorizontally).verticalScroll(scroll).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             error?.let { e ->
@@ -790,10 +791,10 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     maxDp = panelMaxDp(imeOpen, slash = true, windowDp)) { cmd ->
                     setComposer(DeskCommands.insertText(cmd))
                 } else if (items.isNotEmpty() && !typingShort) QueuePanel(items, queuePending.value,
-                    collapsed = queueCollapsed(imeOpen, queueExpandedIme, queueManualCollapsed),
+                    collapsed = queueCollapsed(tight, queueExpandedIme, queueManualCollapsed),
                     maxDp = panelMaxDp(imeOpen, slash = false, windowDp),
                     onToggleCollapsed = {
-                        if (imeOpen) queueExpandedIme = !queueExpandedIme
+                        if (tight) queueExpandedIme = !queueExpandedIme
                         else queueManualCollapsed = !queueManualCollapsed
                     },
                     onEdit = { item -> editingQid = item.qid; editText = item.text },
@@ -1010,11 +1011,12 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                                 CircularProgressIndicator(Modifier.size(15.dp), color = Mc.OnAccent, strokeWidth = 2.dp)
                                 Spacer(Modifier.width(7.dp))
                             }
-                            Text(if (queueAddBusy) "Queueing…" else "Queue",
+                            // Large text: the arrow alone, so the message keeps the width.
+                            if (!chipsBelow(density.fontScale)) Text(if (queueAddBusy) "Queueing…" else "Queue",
                                 color = if (queueEnabled || queueAddBusy) Mc.OnAccent else Mc.Muted,
                                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             if (!queueAddBusy) {
-                                Spacer(Modifier.width(6.dp))
+                                if (!chipsBelow(density.fontScale)) Spacer(Modifier.width(6.dp))
                                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Queue message",
                                     tint = if (queueEnabled) Mc.OnAccent else Mc.Muted, modifier = Modifier.size(17.dp))
                             }

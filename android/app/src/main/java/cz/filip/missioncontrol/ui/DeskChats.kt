@@ -267,6 +267,41 @@ private fun DeskChatRow(
     onPin: () -> Unit, onRename: () -> Unit, onArchive: () -> Unit,
 ) {
     var menuOpen by remember(chat.id) { mutableStateOf(false) }
+    val below = chipsBelow(androidx.compose.ui.platform.LocalDensity.current.fontScale)
+    val chips: @Composable () -> Unit = {
+        CapFontScale(ROW_FONT_SCALE) { Row(verticalAlignment = Alignment.CenterVertically) {
+            if (pendingVerb != null) {
+                if (!below) Spacer(Modifier.width(8.dp))
+                Row(
+                    Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg)
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(11.dp), color = Mc.Accent, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(5.dp))
+                    Text(pendingVerb, color = Mc.Accent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, softWrap = false)
+                }
+            } else {
+                chat.contextPct?.let { pct ->
+                    if (!below) Spacer(Modifier.width(8.dp))
+                    Text("ctx $pct%", color = if (pct >= 85) Mc.Bad else if (pct >= 65) Mc.Warn else Mc.Accent,
+                        fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg)
+                            .padding(horizontal = 7.dp, vertical = 4.dp))
+                }
+                if (chat.auto) {
+                    if (!below || chat.contextPct != null) Spacer(Modifier.width(8.dp))
+                    val working = chat.state.lowercase() in setOf("working", "running", "busy")
+                    Text("AUTO", color = if (working) Mc.OnAccent else Mc.Accent, fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                        modifier = Modifier.clip(RoundedCornerShape(5.dp))
+                            .background(if (working) Mc.Accent else Mc.AccentBg)
+                            .padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+            }
+        } }
+    }
     McCard(onClick = { onOpen(chat) }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val dotColor = when (chat.state.lowercase()) {
@@ -291,37 +326,9 @@ private fun DeskChatRow(
                 ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
                 if (sub.isNotBlank()) Text(sub, color = Mc.Muted, fontSize = 11.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (below && (pendingVerb != null || chat.contextPct != null || chat.auto)) Box(Modifier.padding(top = 4.dp)) { chips() }
             }
-            if (pendingVerb != null) {
-                Spacer(Modifier.width(8.dp))
-                Row(
-                    Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg)
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(Modifier.size(11.dp), color = Mc.Accent, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(5.dp))
-                    Text(pendingVerb, color = Mc.Accent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, softWrap = false)
-                }
-            } else {
-                chat.contextPct?.let { pct ->
-                    Spacer(Modifier.width(8.dp))
-                    Text("ctx $pct%", color = if (pct >= 85) Mc.Bad else if (pct >= 65) Mc.Warn else Mc.Accent,
-                        fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-                        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Mc.AccentBg)
-                            .padding(horizontal = 7.dp, vertical = 4.dp))
-                }
-                if (chat.auto) {
-                    Spacer(Modifier.width(8.dp))
-                    val working = chat.state.lowercase() in setOf("working", "running", "busy")
-                    Text("AUTO", color = if (working) Mc.OnAccent else Mc.Accent, fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-                        modifier = Modifier.clip(RoundedCornerShape(5.dp))
-                            .background(if (working) Mc.Accent else Mc.AccentBg)
-                            .padding(horizontal = 8.dp, vertical = 4.dp))
-                }
-            }
+            if (!below) chips()
             // Pin, rename and archive are kept by the host that runs the chat: not offered for a laptop row.
             if (chat.host.isBlank()) Box {
                 Box(

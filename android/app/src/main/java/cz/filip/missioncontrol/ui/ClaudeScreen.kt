@@ -282,10 +282,10 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                         Button(onClick = { newChatSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-chat"), shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Mc.Text, contentColor = Mc.Bg)) {
                             Icon(Icons.Filled.Add, contentDescription = null, tint = Mc.Bg)
-                            Text("New chat", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            CapFontScale(ROW_FONT_SCALE) { Text("New chat", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                         }
                         OutlinedButton(onClick = { newSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-session"), shape = RoundedCornerShape(8.dp)) {
-                            Text("New session", fontSize = 13.5.sp, maxLines = 1)
+                            CapFontScale(ROW_FONT_SCALE) { Text("New session", fontSize = 13.5.sp, maxLines = 1) }
                         }
                     }
                 }
@@ -561,7 +561,7 @@ private fun UsageCard(usage: JSONObject, parked: JSONObject) {
             val u = usage.optJSONObject(key)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = if (i == 0) 0.dp else 14.dp)) {
                 Text(title, color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                u?.optDouble("at")?.takeIf { !it.isNaN() }?.let { Text("updated ${clock(it)}", color = Mc.Muted, fontSize = 13.sp) }
+                u?.optDouble("at")?.takeIf { !it.isNaN() }?.let { CapFontScale(ROW_FONT_SCALE) { Text("updated ${clock(it)}", color = Mc.Muted, fontSize = 13.sp) } }
             }
             if (u == null) { Text("no data yet", color = Mc.Muted, fontSize = 13.sp); return@forEachIndexed }
             val wins = u.optJSONArray("windows").objects()
