@@ -4,16 +4,18 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-needs"
+    id: "mc-tab-home"
 - tapOn:
     id: "mc-tab-chats"
 - tapOn:
-    id: "mc-tab-board"
+    id: "mc-tab-more"
+- tapOn:
+    id: "mc-more-board"
 - tapOn:
     id: "mc-tab-systems"
 - tapOn:
     id: "mc-tab-more"
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

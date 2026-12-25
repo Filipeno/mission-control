@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,6 +75,13 @@ fun NeedsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modif
         bottom = { open -> RunningNow(open) })
 }
 
+/** The open chat's waiting requests, above its composer. Takes no room when there is none. */
+@Composable
+fun ChatNeeds(chatId: String, maxHeight: androidx.compose.ui.unit.Dp, onLoggedOut: () -> Unit) {
+    Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) { NeedsSection(onLoggedOut, only = chatId) }
+}
+
 /** The taps on their way and what came back, by request id. Kept outside the screen, so they are still there after a look at another tab. */
 private object NeedAnswers {
     val busy = mutableStateMapOf<String, CardPending>()
@@ -80,7 +90,7 @@ private object NeedAnswers {
 }
 
 @Composable
-private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
+private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = null) {
     val ctx = LocalContext.current
     val snap by Needs.snapshot.collectAsState()
     val pending by Needs.pending.collectAsState()
@@ -173,6 +183,20 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
     }
 
     val s = snap
+    // Inside an open chat: only that chat's requests, as full cards.
+    if (only != null) {
+        s?.items.orEmpty().filter { it.chatId == only && NeedsLogic.answerable(it) }.forEach { n -> key(n.id) {
+            when (n) {
+                is ApprovalNeed -> NeedApprovalCard(n, stateOf(n.approvalId), false,
+                    onAllow = { approve(n, "allow", false, "") }, onDeny = { t -> approve(n, "deny", false, t) },
+                    onAlways = { approve(n, "allow", true, "") }, onRetry = { retry(n.approvalId) })
+                is QuestionNeed -> NeedQuestionCard(n, stateOf(n.approvalId), false,
+                    onSend = { a, o -> answer(n, a, o, false) }, onSkip = { answer(n, emptyMap(), emptyMap(), true) }, onRetry = { retry(n.approvalId) })
+                else -> {}
+            }
+        } }
+        return
+    }
     NeedsLogic.banner(s)?.let { text ->
         McCard { Text(text, color = Mc.Warn, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
     }
@@ -194,6 +218,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
     if (s.truncated) Text("Showing ${s.items.size} of ${s.total}.", color = Mc.Muted, fontSize = 13.sp)
     if (groups.isNotEmpty()) Label("Needs you · ${groups.sumOf { it.items.size }}")
     groups.forEach { g ->
+        key(g.key) { Text(g.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2) }
         // Keyed per request: a typed reason or a picked option must stay with its card when a card above goes away.
         g.items.forEach { n -> key(n.id) {
             if (n.id != openId && n.approvalId != openId) {

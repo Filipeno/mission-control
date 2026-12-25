@@ -10,12 +10,14 @@ appId: cz.filip.missioncontrol
       all: allow
 - extendedWaitUntil:
     visible:
-      id: "mc-tab-overview"
+      id: "mc-tab-home"
     timeout: 30000
 # With something waiting the app opens on Needs, so go to Overview.
 - waitForAnimationToEnd
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-more"
+- tapOn:
+    id: "mc-more-overview"
 - scrollUntilVisible:
     element:
       text: "Record class"

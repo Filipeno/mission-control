@@ -54,6 +54,6 @@ appId: cz.filip.missioncontrol
     timeout: 10000
 - pressKey: Back
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

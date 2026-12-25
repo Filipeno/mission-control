@@ -22,7 +22,7 @@ appId: cz.filip.missioncontrol
     id: "mc-palette-close"
 - extendedWaitUntil:
     visible:
-      id: "mc-tab-overview"
+      id: "mc-tab-home"
     timeout: 10000
 - tapOn:
     id: "mc-tab-chats"
@@ -39,6 +39,6 @@ appId: cz.filip.missioncontrol
 - hideKeyboard
 - waitForAnimationToEnd
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

@@ -9,7 +9,9 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-board"
+    id: "mc-tab-more"
+- tapOn:
+    id: "mc-more-board"
 - extendedWaitUntil:
     visible:
       id: "mc-segment-docs"
@@ -37,6 +39,6 @@ appId: cz.filip.missioncontrol
       id: "mc-docs-settings"
     timeout: 15000
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

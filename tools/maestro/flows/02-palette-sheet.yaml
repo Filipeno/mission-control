@@ -12,5 +12,5 @@ appId: cz.filip.missioncontrol
 - pressKey: back
 - extendedWaitUntil:
     visible:
-      id: "mc-tab-overview"
+      id: "mc-tab-home"
     timeout: 10000

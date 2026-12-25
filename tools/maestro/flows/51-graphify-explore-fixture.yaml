@@ -36,6 +36,6 @@ appId: cz.filip.missioncontrol
 - assertVisible:
     id: "mc-graphify-search"
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

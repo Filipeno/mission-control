@@ -44,6 +44,6 @@ appId: cz.filip.missioncontrol
       id: "mc-home-settings"
     timeout: 15000
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

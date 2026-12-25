@@ -6,7 +6,7 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-home-settings"
 - tapOn:
@@ -23,6 +23,6 @@ appId: cz.filip.missioncontrol
 - assertVisible:
     id: "mc-settings-update-check"
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

@@ -43,40 +43,44 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
     val preview = approval?.let { remember(it.input) { NeedsLogic.inputSummary(it.input) } }.orEmpty()
     // Allow sits on the row only when the row shows the whole request; otherwise the card has to be opened.
     var cut by remember(n.id, preview) { mutableStateOf(true) }
-    val tool = toolShort(n.tool)
+    val tool = if (question != null) "" else toolShort(n.tool)
+    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
     McCard(onClick = onOpen, modifier = Modifier.mcTag(keyedTag("mc-home-row", n.id))) {
         Label(listOf(NeedsLogic.cardLabel(n.kind), tool, NeedsLogic.relTime(n.createdAt)).filter { it.isNotBlank() }.joinToString(" · "), Mc.Warn)
-        val title = question?.questions?.firstOrNull()?.question
-            ?: (n as? UnknownNeed)?.subject?.takeIf { it.isNotBlank() } ?: n.chatTitle
-        if (title.isNotBlank()) Text(title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        if (preview.isNotEmpty()) Text(wholeDrive(preview), color = Mc.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
-            maxLines = 4, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow }, modifier = Modifier.padding(top = 4.dp))
-        if (approval != null && n.folder.isNotBlank()) Text(wholeDrive(n.folder), color = Mc.Muted, fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (title != n.chatTitle && n.chatTitle.isNotBlank()) Text("in ${n.chatTitle}", color = Mc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        st.note?.let { Text(it, color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
         val decided = DecidedCards.label(decidedKey("need", n.approvalId))
-        when {
-            st.waiting -> Text("Waiting to send: open to retry.", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-            decided != null -> Text(decided, color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-            approval != null -> {
+        val open = !st.waiting && decided == null
+        // The text on the left, what one tap can do on the right. The chat's name is the heading above.
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                val title = question?.questions?.firstOrNull()?.question ?: (n as? UnknownNeed)?.subject.orEmpty()
+                if (title.isNotBlank()) Text(title, color = Mc.Text, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (preview.isNotEmpty()) Text(wholeDrive(preview), color = Mc.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                    maxLines = 4, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
+                if (approval != null && n.folder.isNotBlank()) Text(wholeDrive(n.folder), color = Mc.Muted, fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (title.isBlank() && preview.isEmpty()) Text("Tap to read it.", color = Mc.Muted, fontSize = 14.sp)
+            }
+            if (open && approval != null) {
                 val whole = preview.isNotEmpty() && !cut && "truncated: full input not shown" !in approval.input
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = onDeny, enabled = st.busy == null, modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-deny", n.approvalId))) {
-                        Text("Deny", color = Mc.Text)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Button(onClick = if (whole) onAllow else onOpen, enabled = st.busy == null,
-                        colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
-                        modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-allow", n.approvalId))) {
-                        Text(st.busy ?: if (whole) "Allow once" else "Read all")
-                    }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = onDeny, enabled = st.busy == null, contentPadding = pad,
+                    modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-deny", n.approvalId))) { Text("Deny", color = Mc.Text) }
+                Spacer(Modifier.width(6.dp))
+                Button(onClick = if (whole) onAllow else onOpen, enabled = st.busy == null, contentPadding = pad,
+                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
+                    modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-allow", n.approvalId))) {
+                    Text(st.busy ?: if (whole) "Allow" else "Read")
                 }
             }
-            question != null -> Button(onClick = onOpen, colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
-                modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp).mcTag(keyedTag("mc-home-answer", n.approvalId))) { Text("Answer") }
+            if (open && question != null) {
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onOpen, contentPadding = pad, colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
+                    modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-answer", n.approvalId))) { Text("Answer") }
+            }
         }
+        st.note?.let { Text(it, color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+        if (st.waiting) Text("Waiting to send: open to retry.", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        else if (decided != null) Text(decided, color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

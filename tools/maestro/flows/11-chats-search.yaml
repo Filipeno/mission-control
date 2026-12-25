@@ -30,6 +30,6 @@ appId: cz.filip.missioncontrol
     direction: DOWN
     timeout: 30000
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

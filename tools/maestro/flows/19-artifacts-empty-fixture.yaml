@@ -46,6 +46,6 @@ appId: cz.filip.missioncontrol
     visible: "Fixture pinned chat"
     timeout: 20000
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

@@ -35,6 +35,6 @@ appId: cz.filip.missioncontrol
     id: "mc-chats-archived-toggle"
 - assertNotVisible: "Fixture archived chat"
 - tapOn:
-    id: "mc-tab-overview"
+    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"
