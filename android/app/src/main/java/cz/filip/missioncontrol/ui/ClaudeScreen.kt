@@ -125,6 +125,13 @@ object LegacyNeeds {
     }
 }
 
+/** Answers to the Pi's own cards that are on their way, by id; they outlive the tab like the ones in NeedsScreen. */
+private object PiAnswers {
+    val pending = mutableStateMapOf<String, CardPending>()
+    val option = mutableStateMapOf<String, String>()
+    val helper = mutableStateMapOf<String, String>()
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
@@ -138,9 +145,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     var refreshing by remember { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(false) }
     // Per-card pending (D09): legacy approval id -> verb/side (+ chosen option), helper id -> verb.
-    val legacyPending = remember { mutableStateMapOf<String, CardPending>() }
-    val legacyOption = remember { mutableStateMapOf<String, String>() }
-    val helperPending = remember { mutableStateMapOf<String, String>() }
+    val legacyPending = PiAnswers.pending
+    val legacyOption = PiAnswers.option
+    val helperPending = PiAnswers.helper
     var replyId by rememberSaveable { mutableStateOf<String?>(null) }
     var bigPicId by rememberSaveable { mutableStateOf<String?>(null) }
     var bigPicN by rememberSaveable { mutableStateOf(0) }
@@ -216,7 +223,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         })
         // The card stays on screen with its pending verb until the Pi answers (D09); only a
         // confirmed send hides it, a failure makes it answerable again.
-        scope.launch {
+        DecidedCards.scope.launch {
             try {
                 val r = withContext(Dispatchers.IO) {
                     val body = JSONObject().put("decision", decision).put("option", option).put("text", text).put("ts", ts)
@@ -238,7 +245,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     fun sendAnswer(id: String, text: String, done: (Boolean) -> Unit) {
         if (id in helperPending) { done(false); return }
         helperPending[id] = "Sending answer…"
-        scope.launch {
+        DecidedCards.scope.launch {
             var ok = false
             try {
                 val r = withContext(Dispatchers.IO) { Api.post(ctx, "/api/claude/questions/$id/answer", JSONObject().put("text", text)) }

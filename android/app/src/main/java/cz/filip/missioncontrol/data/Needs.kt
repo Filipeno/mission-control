@@ -5,6 +5,7 @@ import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -26,6 +27,12 @@ object Needs {
     private val _available = MutableStateFlow(false)
     private val _needsSeq = MutableStateFlow(-1L)
     private val _pending = MutableStateFlow<List<PendingTap>>(emptyList())
+
+    private val _refused = MutableStateFlow<Map<String, NeedsResult<*>>>(emptyMap())
+
+    /** Kept taps the Pi refused on a later try, by need id: their cards must become answerable again and say why. */
+    val refused: StateFlow<Map<String, NeedsResult<*>>> = _refused
+    fun refusalShown(ids: Set<String>) = _refused.update { it - ids }
 
     val snapshot: StateFlow<NeedsSnapshot?> = _snapshot
     val rules: StateFlow<RulesSnapshot?> = _rules
@@ -121,6 +128,8 @@ object Needs {
         if (cl.pending.all().isEmpty()) return
         val done = cl.retryPending()
         _pending.value = cl.pending.all()
+        val no = done.filter { it.second.refused }.associate { it.first.needId to it.second }
+        if (no.isNotEmpty()) _refused.update { it + no }
         if (done.any { it.second is NeedsResult.Ok || it.second is NeedsResult.AlreadyDecided }) {
             done.forEach { (t, r) -> if (r is NeedsResult.Ok || r is NeedsResult.AlreadyDecided) cancelNotification(c, t.needId) }
             refreshBlocking(c)

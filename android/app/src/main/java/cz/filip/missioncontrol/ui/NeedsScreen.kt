@@ -18,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +31,7 @@ import cz.filip.missioncontrol.data.ApprovalNeed
 import cz.filip.missioncontrol.data.Needs
 import cz.filip.missioncontrol.data.NeedsResult
 import cz.filip.missioncontrol.data.QuestionNeed
+import cz.filip.missioncontrol.data.refused
 import cz.filip.missioncontrol.data.shouldLogOut
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,17 +71,23 @@ fun NeedsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modif
         top = { NeedsSection(onLoggedOut) })
 }
 
+/** The taps on their way and what came back, by request id. Kept outside the screen, so they are still there after a look at another tab. */
+private object NeedAnswers {
+    val busy = mutableStateMapOf<String, CardPending>()
+    val notes = mutableStateMapOf<String, String>()
+    val notices = mutableStateListOf<String>()
+}
+
 @Composable
 private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val snap by Needs.snapshot.collectAsState()
     val pending by Needs.pending.collectAsState()
     val available by Needs.needsAvailable.collectAsState()
     // Per-card pending (D09): approval id -> verb/side; one card never blocks another.
-    val busy = remember { mutableStateMapOf<String, CardPending>() }
-    val notes = remember { mutableStateMapOf<String, String>() }
-    val notices = remember { mutableStateListOf<String>() }
+    val busy = NeedAnswers.busy
+    val notes = NeedAnswers.notes
+    val notices = NeedAnswers.notices
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
     LaunchedEffect(resumed) {
@@ -96,8 +102,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
         busy.remove(id)
         // Ok / AlreadyDecided / offline-kept stay decided (every copy disabled, D01); a refusal
         // or cancellation makes the card answerable again.
-        if (r !is NeedsResult.Ok && r !is NeedsResult.AlreadyDecided &&
-            r !is NeedsResult.Offline && r !is NeedsResult.RelayAuth) {
+        if (r.refused) {
             DecidedCards.unmark(decidedKey("need", id))
         }
         when (r) {
@@ -105,12 +110,12 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
             is NeedsResult.AlreadyDecided -> {
                 notices.add("Decided elsewhere: $label")
                 Toast.makeText(ctx, "Decided elsewhere", Toast.LENGTH_SHORT).show()
-                scope.launch { Needs.refresh(ctx) }
+                DecidedCards.scope.launch { Needs.refresh(ctx) }
             }
             is NeedsResult.Offline -> notes[id] = "Offline: your answer is kept on this phone. Tap Retry when mc-pi is reachable."
             is NeedsResult.RelayAuth -> notes[id] = "mc-pi cannot sign in to mc-desk right now. Your answer is kept; tap Retry later."
             is NeedsResult.Fingerprint -> notes[id] = "Refused by the Pi. ${r.detail}".trim()
-            is NeedsResult.Invalid -> { notes[id] = "Not sent: ${r.code.replace('_', ' ')} ${r.detail}".trim(); scope.launch { Needs.refresh(ctx) } }
+            is NeedsResult.Invalid -> { notes[id] = "Not sent: ${r.code.replace('_', ' ')} ${r.detail}".trim(); DecidedCards.scope.launch { Needs.refresh(ctx) } }
             is NeedsResult.Cancelled -> {}
             is NeedsResult.Unauthorized -> onLoggedOut()
             is NeedsResult.Error -> notes[id] = "Error ${r.status} ${r.code} ${r.detail}".trim()
@@ -133,7 +138,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
             else -> CardPending("Denying…", PendingSide.Deny)
         }
         DecidedCards.mark(decidedKey("need", id), if (decision == "allow") "Allowed" else "Denied")
-        scope.launch { handle(id, "${toolShort(n.tool)} · ${n.chatTitle}".trim(), Needs.answerApproval(act, n, decision, always, text)) }
+        DecidedCards.scope.launch { handle(id, "${toolShort(n.tool)} · ${n.chatTitle}".trim(), Needs.answerApproval(act, n, decision, always, text)) }
     }
 
     fun answer(n: QuestionNeed, answers: Map<String, List<String>>, other: Map<String, String>, skip: Boolean) {
@@ -143,14 +148,24 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit) {
         notes.remove(id)
         busy[id] = if (skip) CardPending("Skipping…", PendingSide.Deny) else CardPending("Sending answer…", PendingSide.Allow)
         DecidedCards.mark(decidedKey("need", id), if (skip) "Skipped" else "Answered")
-        scope.launch { handle(id, "question ${n.chatTitle}".trim(), Needs.answerQuestion(act, n, answers, other, skip)) }
+        DecidedCards.scope.launch { handle(id, "question ${n.chatTitle}".trim(), Needs.answerQuestion(act, n, answers, other, skip)) }
     }
 
     fun retry(id: String) {
         if (id in busy) return
         notes.remove(id)
         busy[id] = CardPending("Retrying…", PendingSide.Allow)
-        scope.launch { Needs.retryPending(ctx); busy.remove(id) }
+        DecidedCards.scope.launch {
+            Needs.retryPending(ctx)   // a refusal arrives through Needs.refused below
+            busy.remove(id)
+        }
+    }
+
+    val refused by Needs.refused.collectAsState()
+    LaunchedEffect(refused) {
+        if (refused.isEmpty()) return@LaunchedEffect
+        refused.forEach { (id, r) -> handle(id, "request", r) }
+        Needs.refusalShown(refused.keys)
     }
 
     val s = snap

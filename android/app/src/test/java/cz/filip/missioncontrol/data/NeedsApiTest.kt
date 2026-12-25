@@ -181,6 +181,17 @@ class NeedsApiTest {
         assertEquals(1, e.t.sent.size)
     }
 
+    @Test fun aKeptAnswerRefusedLaterReopensItsCard() {
+        val e = Env(); val c = e.client()
+        val tap = (c.prepareApproval(approval(), "allow") as NeedsResult.Ok).value.finish(null)
+        e.t.script.addLast(IOException("down")); e.t.script.addLast(reply(400, """{"error":"bad_answer"}"""))
+        assertFalse(c.send(tap).refused)                            // offline: kept, stays decided
+        val (kept, r) = c.retryPending().single()
+        assertTrue(r.refused); assertEquals(tap.needId, kept.needId)   // refused: answerable again, and nothing left to send
+        assertEquals(0, e.store().all().size)
+        assertFalse(NeedsResult.Ok(JSONObject()).refused)
+    }
+
     @Test fun finalAnswersClearTheTap() {
         for ((status, body) in listOf(400 to """{"error":"bad_answer"}""", 409 to """{"error":"already_decided","gone":true}""",
             409 to """{"error":"mutation_id_reused"}""", 403 to """{"error":"fingerprint","detail":"stale"}""", 200 to """{"ok":true}""")) {

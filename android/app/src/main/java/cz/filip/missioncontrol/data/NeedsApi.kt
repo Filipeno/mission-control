@@ -196,6 +196,8 @@ sealed interface NeedsResult<out T> {
 val NeedsResult<*>.shouldLogOut: Boolean get() = this is NeedsResult.Unauthorized
 /** Retry the SAME body + sig + mutation_id later (network error, 502, 503); every other result consumes the tap. */
 val NeedsResult<*>.keepsPending: Boolean get() = this is NeedsResult.Offline || this is NeedsResult.RelayAuth
+/** Not accepted and not kept for later either: the card must become answerable again. */
+val NeedsResult<*>.refused: Boolean get() = !keepsPending && this !is NeedsResult.Ok && this !is NeedsResult.AlreadyDecided
 
 object NeedsErrors {
     fun map(status: Int, j: JSONObject): NeedsResult<JSONObject> {

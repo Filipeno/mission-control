@@ -679,7 +679,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     }
                     AppCardGate(g, pending.value[key],
                         onAlways = {
-                            if (beginCard(key, "Always allowing…", PendingSide.Always)) scope.launch {
+                            if (beginCard(key, "Always allowing…", PendingSide.Always)) DecidedCards.scope.launch {
                                 gateAlwaysTap(ctx, gid); endCard(key); load()
                             }
                         },
@@ -691,7 +691,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     val key = decidedKey("gate", gid)
                     GateCard(g, pending.value[key],
                         onAlways = {
-                            if (beginCard(key, "Always allowing…", PendingSide.Always)) scope.launch {
+                            if (beginCard(key, "Always allowing…", PendingSide.Always)) DecidedCards.scope.launch {
                                 gateAlwaysTap(ctx, gid); endCard(key); load()
                             }
                         }) { decision, payload, label ->
@@ -747,7 +747,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         onHide = {
                             if (!beginCard(key, "Hiding…", PendingSide.Deny)) return@ProposalCard
                             DecidedCards.mark(key, "Hidden")
-                            scope.launch {
+                            DecidedCards.scope.launch {
                                 try {
                                     withContext(Dispatchers.IO) { Api.post(ctx, "/api/proposals/${p.optString("key")}/hide") }
                                     markGone(key)   // hide only once the POST landed

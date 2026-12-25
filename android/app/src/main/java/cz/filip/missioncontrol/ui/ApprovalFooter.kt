@@ -23,6 +23,12 @@ import androidx.compose.ui.unit.sp
  * can be answered again. Process-wide on purpose; the server state replaces it on refresh.
  */
 object DecidedCards {
+    /**
+     * Where answers are sent from: not the screen's own scope. Leaving the tab or turning the phone would cancel the
+     * code that hears a refusal, and the card would go on saying "Allowed".
+     */
+    val scope = kotlinx.coroutines.MainScope()
+
     private val labels = mutableStateMapOf<String, String>()
 
     fun mark(key: String, label: String) { labels[key] = label }
