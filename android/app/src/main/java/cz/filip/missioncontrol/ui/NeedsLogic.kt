@@ -4,6 +4,7 @@ import cz.filip.missioncontrol.data.ApprovalNeed
 import cz.filip.missioncontrol.data.Need
 import cz.filip.missioncontrol.data.NeedsSnapshot
 import cz.filip.missioncontrol.data.QuestionNeed
+import cz.filip.missioncontrol.data.UnknownNeed
 import java.time.Instant
 
 /** Pure decisions behind the Needs screen (no Android), so they are unit-tested on the JVM. */
@@ -21,6 +22,22 @@ object NeedsLogic {
 
     /** One card is one thing: "Approval", as on a card that can still be answered. */
     fun cardLabel(kind: String): String = when (kind) { "approval" -> "Approval"; "question" -> "Question"; "job_failed" -> "Failed job"; "note_failed" -> "Failed note"; else -> kindLabel(kind) }
+
+    /**
+     * A chat whose process is gone. A silent but still working one ("chat_stale") is not:
+     * a message would only queue behind its turn.
+     */
+    fun isStopped(n: Need): Boolean = n is UnknownNeed && n.kind == "chat_blocked" && n.state == "exited" && n.chatId.isNotBlank()
+
+    fun cardLabel(n: Need): String = when {
+        isStopped(n) -> "Stopped"
+        n.kind == "chat_stale" -> "No activity"
+        else -> cardLabel(n.kind)
+    }
+
+    const val STOPPED_TITLE = "This chat stopped"
+    /** What "Start again" sends: any message resumes a stopped chat. */
+    const val START_AGAIN_TEXT = "Continue where you stopped."
 
     /** The only rows that get buttons: decided per row, never by the group it sits in. */
     fun answerable(n: Need): Boolean = (n is ApprovalNeed || n is QuestionNeed) && !n.informational && n.decidable && !n.expired

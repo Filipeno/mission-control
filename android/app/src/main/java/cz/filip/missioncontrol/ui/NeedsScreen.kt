@@ -31,6 +31,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.MainActivity
 import cz.filip.missioncontrol.Tabs
 import cz.filip.missioncontrol.data.ApprovalNeed
+import cz.filip.missioncontrol.data.Need
+import cz.filip.missioncontrol.data.DeskResult
+import cz.filip.missioncontrol.data.Desk
 import cz.filip.missioncontrol.data.Needs
 import cz.filip.missioncontrol.data.NeedsResult
 import cz.filip.missioncontrol.data.QuestionNeed
@@ -87,6 +90,8 @@ private object NeedAnswers {
     val busy = mutableStateMapOf<String, CardPending>()
     val notes = mutableStateMapOf<String, String>()
     val notices = mutableStateListOf<String>()
+    /** "Start again" taps that went through. */
+    val started = mutableStateMapOf<String, String>()
 }
 
 @Composable
@@ -99,6 +104,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
     val busy = NeedAnswers.busy
     val notes = NeedAnswers.notes
     val notices = NeedAnswers.notices
+    val started = NeedAnswers.started
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
     LaunchedEffect(resumed) {
@@ -175,6 +181,41 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
         }
     }
 
+    // The same send as the chat's own composer (no fingerprint): a message resumes a stopped chat.
+    // Keyed with the row's time, so a chat that stops again gets its button back.
+    fun startKey(n: Need) = "start|${n.id}|${n.createdAt}"
+    fun startAgain(n: Need) {
+        val act = ctx as? FragmentActivity ?: return
+        val key = startKey(n)
+        if (key in busy) return
+        notes.remove(key)
+        busy[key] = CardPending("Starting…", PendingSide.Allow)
+        DecidedCards.scope.launch {
+            try {
+                when (val r = Desk.queueAdd(act, n.chatId, NeedsLogic.START_AGAIN_TEXT, "Start again · ${n.chatTitle}".take(60))) {
+                    is DeskResult.Ok -> { started[key] = if (r.value.queued == true) "Queued: it starts when the chat can." else "Started again."; Needs.refresh(ctx) }
+                    is DeskResult.Cancelled -> notes[key] = r.reason
+                    is DeskResult.NotConfigured -> notes[key] = "Messages are not set up on the Pi."
+                    is DeskResult.Unauthorized -> onLoggedOut()
+                    is DeskResult.Offline -> notes[key] = "${r.message} It may still have been sent."
+                    is DeskResult.Error -> notes[key] = r.detail.ifBlank { "Not started: ${r.code} (${r.status})" }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notes[key] = "Not started: ${e.message}"
+            } finally {
+                busy.remove(key)
+            }
+        }
+    }
+    fun rowState(n: Need): CardState {
+        if (!NeedsLogic.isStopped(n)) return stateOf(n.approvalId)
+        val key = startKey(n)
+        val done = started[key]
+        return CardState(busy = busy[key]?.verb, note = done ?: notes[key], noteIsError = done == null)
+    }
+
     val refused by Needs.refused.collectAsState()
     LaunchedEffect(refused) {
         if (refused.isEmpty()) return@LaunchedEffect
@@ -221,10 +262,12 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
         key(g.key) { Text(g.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2) }
         // Keyed per request: a typed reason or a picked option must stay with its card when a card above goes away.
         g.items.forEach { n -> key(n.id) {
-            if (openId.isEmpty() || (n.id != openId && n.approvalId != openId)) {
-                NeedRow(n, stateOf(n.approvalId), onOpen = { openId = n.id },
+            // A stopped chat has no fuller card: its row keeps the button.
+            if (NeedsLogic.isStopped(n) || openId.isEmpty() || (n.id != openId && n.approvalId != openId)) {
+                NeedRow(n, rowState(n), onOpen = { openId = n.id },
                     onAllow = { if (n is ApprovalNeed) approve(n, "allow", false, "") },
-                    onDeny = { if (n is ApprovalNeed) approve(n, "deny", false, "") })
+                    onDeny = { if (n is ApprovalNeed) approve(n, "deny", false, "") },
+                    onStartAgain = { startAgain(n) })
             } else when {
                 n is ApprovalNeed && NeedsLogic.answerable(n) -> NeedApprovalCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
                     onAllow = { approve(n, "allow", false, "") }, onDeny = { t -> approve(n, "deny", false, t) },

@@ -37,7 +37,8 @@ import kotlinx.coroutines.delay
 
 /** One thing that waits, short: kind and age, what it is, and its buttons. Tapping it opens the full card. */
 @Composable
-fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onDeny: () -> Unit) {
+fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onDeny: () -> Unit, onStartAgain: () -> Unit = {}) {
+    val stopped = NeedsLogic.isStopped(n)
     val approval = (n as? ApprovalNeed)?.takeIf { NeedsLogic.answerable(it) }
     val question = (n as? QuestionNeed)?.takeIf { NeedsLogic.answerable(it) }
     val preview = approval?.let { remember(it.input) { NeedsLogic.inputSummary(it.input) } }.orEmpty()
@@ -46,17 +47,17 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
     val tool = if (question != null) "" else toolShort(n.tool)
     val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
     McCard(onClick = onOpen, modifier = Modifier.mcTag(keyedTag("mc-home-row", n.id))) {
-        Label(listOf(NeedsLogic.cardLabel(n.kind), tool, NeedsLogic.relTime(n.createdAt)).filter { it.isNotBlank() }.joinToString(" · "), Mc.Warn)
+        Label(listOf(NeedsLogic.cardLabel(n), tool, NeedsLogic.relTime(n.createdAt)).filter { it.isNotBlank() }.joinToString(" · "), Mc.Warn)
         val decided = DecidedCards.label(decidedKey("need", n.approvalId))
         val open = !st.waiting && decided == null
         // The text on the left, what one tap can do on the right. The chat's name is the heading above.
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                val title = question?.questions?.firstOrNull()?.question ?: (n as? UnknownNeed)?.subject.orEmpty()
+                val title = if (stopped) NeedsLogic.STOPPED_TITLE else question?.questions?.firstOrNull()?.question ?: (n as? UnknownNeed)?.subject.orEmpty()
                 if (title.isNotBlank()) Text(title, color = Mc.Text, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (preview.isNotEmpty()) Text(wholeDrive(preview), color = Mc.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
                     maxLines = 4, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
-                (n as? UnknownNeed)?.detail?.takeIf { it.isNotBlank() }?.let {
+                (n as? UnknownNeed)?.let { if (stopped) it.note else it.detail }?.takeIf { it.isNotBlank() }?.let {
                     Text(it, color = Mc.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (approval != null && NeedsLogic.rowOffer(approval.input).more) Text("More in the request: tap to read", color = Mc.Warn, fontSize = 12.sp)
@@ -74,6 +75,14 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
                     colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                     modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-allow", n.approvalId))) {
                     Text(st.busy ?: if (whole) "Allow" else "Read")
+                }
+            }
+            // A sent one stays without its button until the list no longer has the row.
+            if (stopped && (st.note == null || st.noteIsError)) {
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = onStartAgain, enabled = st.busy == null, contentPadding = pad,
+                    modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-start-again", n.chatId))) {
+                    Text(st.busy ?: "Start again", color = Mc.Text)
                 }
             }
             if (open && question != null) {

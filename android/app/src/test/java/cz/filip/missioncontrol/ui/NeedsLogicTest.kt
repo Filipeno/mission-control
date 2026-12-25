@@ -166,4 +166,17 @@ class NeedsLogicTest {
         assertEquals("Failed job", NeedsLogic.cardLabel("job_failed"))
         assertEquals("Blocked chats", NeedsLogic.cardLabel("chat_blocked"))
     }
+
+    /** Rows as mc-desk's needs.go builds them: a stopped chat is "chat_blocked" with state "exited". */
+    @Test fun onlyAnExitedChatIsStoppedAndCanStartAgain() {
+        fun chat(kind: String, state: String, chatId: String = "c1") = needs(
+            """{"id":"chat:$chatId","kind":"$kind","chat_id":"$chatId","chat_title":"Backup","state":"$state","reason":"$state","note":"claude process exited: exit status 1","created_at":"2026-12-15T10:00:00Z"}""")[0]
+        val stopped = chat("chat_blocked", "exited")
+        assertTrue(NeedsLogic.isStopped(stopped)); assertEquals("Stopped", NeedsLogic.cardLabel(stopped))
+        assertEquals("claude process exited: exit status 1", (stopped as cz.filip.missioncontrol.data.UnknownNeed).note)
+        val silent = chat("chat_stale", "working")
+        assertFalse(NeedsLogic.isStopped(silent)); assertEquals("No activity", NeedsLogic.cardLabel(silent))
+        for (s in listOf("queued", "usage_queued", "waiting")) assertFalse(s, NeedsLogic.isStopped(chat("chat_blocked", s)))
+        assertFalse(NeedsLogic.isStopped(chat("chat_blocked", "exited", "")))
+    }
 }
