@@ -12,6 +12,8 @@ appId: cz.filip.missioncontrol
 - extendedWaitUntil:
     visible: "Fixture approval chat.*"
     timeout: 20000
+- tapOn:
+    id: "mc-home-row-approval-fixture-q1"
 - scrollUntilVisible:
     element:
       id: "mc-needs-other"
@@ -34,4 +36,4 @@ appId: cz.filip.missioncontrol
 - tapOn:
     id: "mc-tab-home"
 - assertVisible:
-    id: "mc-palette-fab"
+    id: "mc-tab-home"

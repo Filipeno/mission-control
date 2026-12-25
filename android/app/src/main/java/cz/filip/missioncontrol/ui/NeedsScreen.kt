@@ -221,7 +221,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
         key(g.key) { Text(g.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2) }
         // Keyed per request: a typed reason or a picked option must stay with its card when a card above goes away.
         g.items.forEach { n -> key(n.id) {
-            if (n.id != openId && n.approvalId != openId) {
+            if (openId.isEmpty() || (n.id != openId && n.approvalId != openId)) {
                 NeedRow(n, stateOf(n.approvalId), onOpen = { openId = n.id },
                     onAllow = { if (n is ApprovalNeed) approve(n, "allow", false, "") },
                     onDeny = { if (n is ApprovalNeed) approve(n, "deny", false, "") })

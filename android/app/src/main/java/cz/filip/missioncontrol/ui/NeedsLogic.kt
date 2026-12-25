@@ -70,6 +70,23 @@ object NeedsLogic {
             .firstNotNullOfOrNull { k -> (o.opt(k) as? String)?.trim()?.takeIf { it.isNotEmpty() } } ?: ""
     }
 
+    /** What a short row may offer: [allow] without opening the card, and whether to say there is [more] in the input. */
+    class RowOffer(val allow: Boolean, val more: Boolean)
+
+    /**
+     * A row shows one field of the request. Allow sits on it for plain text, for a command or a file path (with a
+     * "more" hint when the input has other fields), or when that one field is the whole input; else it must be read.
+     */
+    fun rowOffer(input: String): RowOffer {
+        val raw = input.replace(Regex("""\s*\[mc-desk:[^\]]*]\s*$"""), "").trim()
+        val summary = inputSummary(input)
+        if (summary.isEmpty() || "truncated: full input not shown" in input) return RowOffer(false, true)
+        val o = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return RowOffer(true, false)
+        val one = o.length() == 1
+        val named = listOf("command", "file_path").any { (o.opt(it) as? String)?.trim()?.isNotEmpty() == true }
+        return RowOffer(one || named, !one)
+    }
+
     /** "mc-desk offline, last seen 4 min" / relay problem / null when all is well. */
     fun banner(s: NeedsSnapshot?): String? {
         if (s == null) return null

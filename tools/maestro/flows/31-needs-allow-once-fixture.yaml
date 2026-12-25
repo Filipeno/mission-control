@@ -13,7 +13,8 @@ appId: cz.filip.missioncontrol
 - extendedWaitUntil:
     visible: "Fixture approval chat.*"
     timeout: 20000
-- tapOn: "Allow once"
+- tapOn:
+    id: "mc-home-allow-fixture-a1"
 - extendedWaitUntil:
     visible: ".*Allowing.*|.*Allowed.*"
     timeout: 10000

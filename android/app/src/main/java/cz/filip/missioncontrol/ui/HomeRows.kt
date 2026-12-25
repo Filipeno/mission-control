@@ -56,12 +56,16 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
                 if (title.isNotBlank()) Text(title, color = Mc.Text, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (preview.isNotEmpty()) Text(wholeDrive(preview), color = Mc.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
                     maxLines = 4, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
+                (n as? UnknownNeed)?.detail?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = Mc.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (approval != null && NeedsLogic.rowOffer(approval.input).more) Text("More in the request: tap to read", color = Mc.Warn, fontSize = 12.sp)
                 if (approval != null && n.folder.isNotBlank()) Text(wholeDrive(n.folder), color = Mc.Muted, fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (title.isBlank() && preview.isEmpty()) Text("Tap to read it.", color = Mc.Muted, fontSize = 14.sp)
+                if (title.isBlank() && preview.isEmpty() && (n as? UnknownNeed)?.detail.isNullOrBlank()) Text("Tap to read it.", color = Mc.Muted, fontSize = 14.sp)
             }
             if (open && approval != null) {
-                val whole = preview.isNotEmpty() && !cut && "truncated: full input not shown" !in approval.input
+                val whole = !cut && NeedsLogic.rowOffer(approval.input).allow
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = onDeny, enabled = st.busy == null, contentPadding = pad,
                     modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-deny", n.approvalId))) { Text("Deny", color = Mc.Text) }
