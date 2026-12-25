@@ -8,7 +8,7 @@ import org.junit.Test
 
 class TabsTest {
     @Test fun sixTabsInOrder() {
-        assertEquals(listOf("Overview", "Home", "Chats", "Board", "Systems", "More"), Tabs.titles)
+        assertEquals(listOf("Overview", "Home", "Chats", "Board", "Systems", "More", "Queue"), Tabs.titles)
         assertEquals(listOf(0, 1, 2, 3, 4, 5), listOf(Tabs.OVERVIEW, Tabs.NEEDS, Tabs.CHATS, Tabs.BOARD, Tabs.SYSTEMS, Tabs.MORE))
         assertEquals(Tabs.COUNT, Tabs.titles.size)
         assertEquals(Tabs.NEEDS, cz.filip.missioncontrol.data.Needs.NEEDS_TAB)
@@ -30,9 +30,9 @@ class TabsTest {
         assertEquals(Tabs.SYSTEMS, Tabs.startTab(-1, 0, Tabs.SYSTEMS))                                  // else the last bar tab
         assertEquals(Tabs.NEEDS, Tabs.startTab(-1, 0, 99))
         assertEquals(Tabs.NEEDS, Tabs.startTab(-1, 0, Tabs.OVERVIEW))   // not on the bar: Home
-        assertEquals(listOf(Tabs.NEEDS, Tabs.CHATS, Tabs.SYSTEMS, Tabs.MORE), Tabs.bar)
+        assertEquals(listOf(Tabs.NEEDS, Tabs.CHATS, Tabs.QUEUE, Tabs.SYSTEMS, Tabs.MORE), Tabs.bar)
         assertEquals(Tabs.MORE, Tabs.barFor(Tabs.BOARD)); assertEquals(Tabs.CHATS, Tabs.barFor(Tabs.CHATS))
-        assertTrue(Tabs.valid(5)); assertFalse(Tabs.valid(6)); assertFalse(Tabs.valid(-1))
+        assertTrue(Tabs.valid(6)); assertFalse(Tabs.valid(7)); assertFalse(Tabs.valid(-1))
     }
 
     @Test fun badgeCountsEverything() {

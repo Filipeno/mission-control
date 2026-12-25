@@ -11,11 +11,12 @@ object Tabs {
     const val BOARD = 3
     const val SYSTEMS = 4
     const val MORE = 5
-    const val COUNT = 6
-    val titles = listOf("Overview", "Home", "Chats", "Board", "Systems", "More")
+    const val QUEUE = 6
+    const val COUNT = 7
+    val titles = listOf("Overview", "Home", "Chats", "Board", "Systems", "More", "Queue")
 
     /** The bottom bar, left to right. Needs is the Home screen; Overview and Board are reached from More. */
-    val bar = listOf(NEEDS, CHATS, SYSTEMS, MORE)
+    val bar = listOf(NEEDS, CHATS, QUEUE, SYSTEMS, MORE)
 
     /** The bar item lit while [tab] shows. */
     fun barFor(tab: Int): Int = if (tab in bar) tab else MORE

@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Menu
+import cz.filip.missioncontrol.ui.WorkScreen
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -106,6 +108,7 @@ internal val tabs = listOf(
     Tab(Tabs.titles[Tabs.BOARD], Icons.Filled.List),
     Tab(Tabs.titles[Tabs.SYSTEMS], Icons.Filled.Build),
     Tab(Tabs.titles[Tabs.MORE], Icons.Filled.MoreVert),
+    Tab(Tabs.titles[Tabs.QUEUE], Icons.Filled.Menu),
 )
 
 private const val MORE_USAGE = 0
@@ -332,6 +335,8 @@ private fun App(onLoggedIn: () -> Unit) {
                         onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.NEEDS else if (sessionOpenTab == Tabs.NEEDS) -1 else sessionOpenTab })
                     selected == Tabs.CHATS -> ClaudeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m, section = ClaudeSection.Chats,
                         onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.CHATS else if (sessionOpenTab == Tabs.CHATS) -1 else sessionOpenTab })
+                    selected == Tabs.QUEUE -> WorkScreen(onLoggedOut = logout, modifier = m,
+                        onOpenChat = { id -> MainActivity.wantSession.value = id; selected = Tabs.CHATS; userChose = true })
                     selected == Tabs.BOARD -> BoardScreen(seg = boardSeg, onSeg = { boardSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
                     selected == Tabs.SYSTEMS -> SystemsScreen(seg = sysSeg, onSeg = { sysSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
                     else -> MoreScreen(seg = moreSeg, onSeg = { moreSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m,
