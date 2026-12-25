@@ -221,7 +221,7 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
 @Composable
 fun NeedInfoCard(n: Need) {
     McCard {
-        Label(listOf(NeedsLogic.cardLabel(n.kind), toolShort(n.tool)).filter { it.isNotBlank() }.joinToString(" · "), Mc.Muted)
+        Label(listOf(NeedsLogic.cardLabel(n), toolShort(n.tool)).filter { it.isNotBlank() }.joinToString(" · "), Mc.Muted)
         if (n is UnknownNeed) {
             if (n.subject.isNotBlank()) Text(n.subject, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))

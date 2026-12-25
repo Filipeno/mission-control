@@ -47,7 +47,7 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
     val tool = if (question != null) "" else toolShort(n.tool)
     val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
     McCard(onClick = onOpen, modifier = Modifier.mcTag(keyedTag("mc-home-row", n.id))) {
-        Label(listOf(NeedsLogic.cardLabel(n), tool, NeedsLogic.relTime(n.createdAt)).filter { it.isNotBlank() }.joinToString(" · "), Mc.Warn)
+        Label(listOf(NeedsLogic.cardLabel(n), tool, NeedsLogic.relTime(n.createdAt)).filter { it.isNotBlank() }.joinToString(" · "), if (stopped) Mc.Bad else Mc.Warn)
         val decided = DecidedCards.label(decidedKey("need", n.approvalId))
         val open = !st.waiting && decided == null
         // The text on the left, what one tap can do on the right. The chat's name is the heading above.
