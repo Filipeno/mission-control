@@ -59,7 +59,7 @@ fun SegmentBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mo
                 val longest = remember(options, style, density) {
                     options.maxOfOrNull { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } ?: 0
                 }
-                val rows = SegmentLogic.rows(options.size, longest, constraints.maxWidth, with(density) { 10.dp.roundToPx() })
+                val rows = SegmentLogic.rows(options.size, longest, constraints.maxWidth, with(density) { 4.dp.roundToPx() })
                 Column {
                     options.withIndex().chunked(SegmentLogic.perRow(options.size, rows)).forEach { part ->
                         Row {
@@ -68,7 +68,7 @@ fun SegmentBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mo
                                     Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
                                         .background(if (i == selected) Mc.ButtonDark else Color.Transparent)
                                         .mcTag(keyedTag("mc-segment", t)).clickable { onSelect(i) }
-                                        .semantics { role = Role.Tab; this.selected = i == selected }.padding(horizontal = 4.dp),
+                                        .semantics { role = Role.Tab; this.selected = i == selected }.padding(horizontal = 2.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(t, color = if (i == selected) Mc.Text else Mc.Muted, fontSize = size,
