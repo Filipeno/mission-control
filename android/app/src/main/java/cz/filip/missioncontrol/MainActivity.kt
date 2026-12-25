@@ -13,6 +13,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import cz.filip.missioncontrol.ui.SearchFab
+import cz.filip.missioncontrol.ui.cockpitWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Build
@@ -248,14 +259,20 @@ private fun App(onLoggedIn: () -> Unit) {
     LaunchedEffect(selected) { prefs(ctx).edit().putInt("last_tab", selected).apply() }
     LaunchedEffect(badge) { prefs(ctx).edit().putInt("last_needs", badge).apply() }
 
+    LaunchedEffect(selected, boardSeg, sysSeg, moreSeg, sessionOpenTab) { SearchFab.hidden = false }
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val typing by remember(ime, density) { androidx.compose.runtime.derivedStateOf { ime.getBottom(density) > 0 } }
     Scaffold(
         containerColor = Mc.Bg,
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
         floatingActionButton = {
             // Hidden inside an open session like the bottom nav: there it overlapped the composer's mic/send.
-            if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected) FloatingActionButton(
+            // Also away while typing or reading further down, and above the idea box: it covered that box's Send.
+            if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected && !typing && !SearchFab.hidden) FloatingActionButton(
                 onClick = { paletteOpen = true },
                 containerColor = Mc.Accent, contentColor = Mc.OnAccent,
-                modifier = Modifier.testTag("mc-palette-fab").semantics { contentDescription = "Search, command palette" },
+                modifier = Modifier.padding(bottom = if (selected == Tabs.CHATS) SearchFab.dock else 0.dp).testTag("mc-palette-fab").semantics { contentDescription = "Search, command palette" },
             ) { Icon(Icons.Filled.Search, contentDescription = null) }
         },
         bottomBar = {
@@ -281,13 +298,15 @@ private fun App(onLoggedIn: () -> Unit) {
             }
         },
     ) { inner ->
-        Column(Modifier.padding(inner)) {
+        // consumeWindowInsets: the screens' own imePadding must not add the bottom bar's height a second time.
+        Column(Modifier.padding(inner).consumeWindowInsets(inner).nestedScroll(SearchFab.scroll), horizontalAlignment = Alignment.CenterHorizontally) {
             if (loggedIn && Updater.updateAvailable && !(selected == Tabs.MORE && moreSeg == MORE_SETTINGS)) {
                 Text("Update ${Updater.latest?.name} available · tap to install", color = Mc.OnAccent, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Mc.Warn).mcTag("mc-main-open-settings").clickable { openSettings() }
                         .padding(horizontal = 16.dp, vertical = 12.dp))
             }
-            val m = Modifier.weight(1f)
+            val wide = loggedIn && artifactsFor == null && !recordClass && selected == Tabs.MORE   // More caps itself: its graph is full width
+            val m = if (wide) Modifier.weight(1f) else Modifier.weight(1f).cockpitWidth()
             val holderKey = when {
                 !loggedIn -> "login"
                 artifactsFor != null -> "artifacts"

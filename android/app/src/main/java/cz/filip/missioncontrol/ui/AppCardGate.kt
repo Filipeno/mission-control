@@ -86,7 +86,7 @@ internal fun AppCardGate(g: JSONObject, pending: CardPending?, onAllow: () -> Un
     val inp = g.optJSONObject("input") ?: JSONObject()
     val tool = g.optString("tool")
     val gid = g.optString("id")
-    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
+    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, McCardShape)) {
         Label("Claude app card · ${toolShort(tool)}", Mc.Warn)
         Text(g.optString("card_title").ifBlank { g.optString("session") }, color = Mc.Muted, fontSize = 13.sp)
         GateDetail(g, tool, inp) {

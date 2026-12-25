@@ -548,8 +548,9 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                                 .semantics { contentDescription = "Context $pct percent used" })
                     }
-                    Spacer(Modifier.weight(1f))
                     val rc = s?.optString("rc_id") ?: ""
+                    // The spacer shares the row with the model name: only there when something stands on the right.
+                    if (rc.isNotBlank()) Spacer(Modifier.weight(1f))
                     if (rc.isNotBlank()) Text("Claude app ↗", color = Mc.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).mcTag("mc-session-claude-app").clickable {
                             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/code/$rc"))) }
@@ -1546,7 +1547,7 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
     val tool = g.optString("tool")
     val decided = DecidedCards.label(decidedKey("gate", g.optString("id")))
     val locked = pending != null || decided != null
-    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
+    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, McCardShape)) {
         if (kind == "question") {
             val qs = inp.optJSONArray("questions").objs()
             var pickedRaw by rememberSaveable(g.optString("id")) { mutableStateOf("") }
@@ -1688,7 +1689,7 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
 
 @Composable
 private fun ProposalCard(p: JSONObject, pending: CardPending?, onStart: () -> Unit, onHide: () -> Unit) {
-    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp))) {
+    McCard(modifier = Modifier.border(1.dp, Mc.WarnBorder, McCardShape)) {
         Label("New session", Mc.Warn)
         Text(p.optString("title"), color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
         Text(listOf(p.optString("folder"), p.optString("context"), p.optString("model")).filter { it.isNotBlank() }.joinToString(" · "),

@@ -3,7 +3,11 @@ package cz.filip.missioncontrol.ui
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -49,9 +53,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Corner of every card; an extra border drawn around a card must use the same shape or two corners show. */
+val McCardShape = RoundedCornerShape(10.dp)
+
 @Composable
 fun McCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = McCardShape
     val border = BorderStroke(1.dp, Mc.Border)
     if (onClick != null) {
         Surface(onClick = onClick, color = Mc.Card, shape = shape, border = border, modifier = modifier.fillMaxWidth()) {
@@ -134,11 +141,12 @@ val PowerIcon: ImageVector = ImageVector.Builder("power", 24.dp, 24.dp, 24f, 24f
     fill = SolidColor(Color.Black),
 ).build()
 
-/** B Cockpit stats strip: 4 cells, wraps to 2x2 under 360dp so nothing clips at any aspect/DPI. */
+/** B Cockpit stats strip: 4 cells, wraps to 2x2 on screens under 360dp (or with large text) so nothing clips at any aspect/DPI. */
 @Composable
 fun StatStrip(cells: List<Pair<String, String>>) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val perRow = if (maxWidth < 360.dp) 2 else 4
+        // maxWidth is the content inside the screen padding (a 360 dp phone leaves 336 dp); larger text needs more room.
+        val perRow = if (maxWidth / LocalDensity.current.fontScale < 320.dp) 2 else 4
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             cells.chunked(perRow).forEach { rowCells ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -161,22 +169,37 @@ fun StatStrip(cells: List<Pair<String, String>>) {
     }
 }
 
-/**
- * Responsive content width by width+aspect: phone tall = full width, fold/tablet/laptop/PC
- * capped and centred so rows never stretch; half-screen snapped windows behave like phone.
- */
-@Composable
-fun CockpitColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val cap = when {
-            maxWidth < 600.dp -> maxWidth
-            maxWidth < 1000.dp -> 720.dp
-            maxWidth < 1600.dp -> 1100.dp
-            else -> 1280.dp
-        }
-        Column(
-            Modifier.widthIn(max = cap).fillMaxWidth().align(Alignment.TopCenter),
-            verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
-        )
+object WidthLogic {
+    /** Content width cap in dp for a window this wide: phone = full width, fold/tablet/laptop/PC capped so rows never stretch. */
+    fun cap(windowDp: Int): Int = when {
+        windowDp < 600 -> windowDp
+        windowDp < 1000 -> 720
+        windowDp < 1600 -> 1100
+        else -> 1280
     }
+}
+
+/** Caps a screen to the Cockpit content width; the parent centres it. A half-screen window counts as a phone. */
+@Composable
+fun Modifier.cockpitWidth(): Modifier =
+    this.widthIn(max = WidthLogic.cap(LocalConfiguration.current.screenWidthDp).dp).fillMaxWidth()
+
+/**
+ * The floating search button. It leaves while the finger scrolls down (so it never sits on the last row) and comes back on
+ * scrolling up; [dock] is the height of a bar fixed at the bottom of the tab (the idea box), which the button stays above.
+ */
+object SearchFab {
+    var hidden by mutableStateOf(false)
+    var dock by mutableStateOf(0.dp)
+    val scroll = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            hidden = FabLogic.hidden(hidden, available.y)
+            return Offset.Zero
+        }
+    }
+}
+
+object FabLogic {
+    /** [dy] is the finger movement in px: negative = reading further down. Tiny movements change nothing. */
+    fun hidden(now: Boolean, dy: Float): Boolean = if (dy < -4f) true else if (dy > 4f) false else now
 }

@@ -186,7 +186,7 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             val plans = l.optJSONArray("plans").objs()
             if (plans.isEmpty()) Text("No plans yet. Every plan Claude writes in plan mode shows up here.", color = Mc.Muted, fontSize = 14.sp)
             plans.forEach { p ->
-                McCard(onClick = { open = p.getString("slug") }, modifier = if (p.optBoolean("waiting")) Modifier.border(1.dp, Mc.WarnBorder, RoundedCornerShape(18.dp)) else Modifier) {
+                McCard(onClick = { open = p.getString("slug") }, modifier = if (p.optBoolean("waiting")) Modifier.border(1.dp, Mc.WarnBorder, McCardShape) else Modifier) {
                     if (p.optBoolean("waiting")) Label("Waiting for your decision", Mc.Warn)
                     Text(p.optString("title"), color = Mc.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp))

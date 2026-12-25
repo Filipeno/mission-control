@@ -53,7 +53,7 @@ class CardState(val busy: String? = null, val pendingSide: PendingSide? = null,
 
 @Composable
 private fun CardFrame(highlight: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    McCard(modifier = Modifier.border(if (highlight) 2.dp else 1.dp, if (highlight) Mc.Accent else Mc.WarnBorder, RoundedCornerShape(18.dp)), content = content)
+    McCard(modifier = Modifier.border(if (highlight) 2.dp else 1.dp, if (highlight) Mc.Accent else Mc.WarnBorder, McCardShape), content = content)
 }
 
 @Composable

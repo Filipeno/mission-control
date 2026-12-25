@@ -629,12 +629,20 @@ private fun HubStatus(logs: JSONObject, handoff: String) {
     }
 }
 
+/** An idea on its way to the Pi outlives the Chats tab: the state and a refused text wait here for the box to come back. */
+private object IdeaBox {
+    val scope = kotlinx.coroutines.MainScope()
+    var sending by mutableStateOf(false)
+    var returned by mutableStateOf("")
+}
+
 @Composable
 private fun IdeaDock(audioMode: Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
+    val sending = IdeaBox.sending
+    LaunchedEffect(IdeaBox.returned) { if (IdeaBox.returned.isNotBlank()) { text = listOf(IdeaBox.returned, text).filter { it.isNotBlank() }.joinToString("\n"); IdeaBox.returned = "" } }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     val audioFile = remember { File(ctx.cacheDir, "idea.m4a") }
 
@@ -649,19 +657,19 @@ private fun IdeaDock(audioMode: Boolean) {
 
     fun send(audio: ByteArray? = null) {
         val sent = text
-        sending = true
-        text = ""                       // the box empties and the toast shows at once; the text comes back if the Pi refuses
-        Toast.makeText(ctx, "Sent to Claude's inbox", Toast.LENGTH_SHORT).show()
-        scope.launch {
+        IdeaBox.sending = true
+        text = ""                       // the box empties at once and says it is sending; the text comes back if the Pi refuses
+        IdeaBox.scope.launch {          // not the screen's scope: leaving the tab must not drop an idea on its way
             try {
                 withContext(Dispatchers.IO) {
                     if (audio != null) Api.bytes(ctx, "/api/ideas?text=" + java.net.URLEncoder.encode(sent, "UTF-8"), audio, "audio/mp4")
                     else Api.post(ctx, "/api/ideas", JSONObject().put("text", sent.trim()))
                 }
+                Toast.makeText(ctx, "Sent to Claude's inbox", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                if (text.isBlank()) text = sent
+                IdeaBox.returned = sent
                 Toast.makeText(ctx, "Not sent: ${e.message}", Toast.LENGTH_LONG).show()
-            } finally { sending = false }
+            } finally { IdeaBox.sending = false }
         }
     }
 
@@ -693,9 +701,10 @@ private fun IdeaDock(audioMode: Boolean) {
         }
     }
 
-    Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 16.dp, vertical = 10.dp),
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Row(Modifier.fillMaxWidth().onGloballyPositioned { SearchFab.dock = with(density) { it.size.height.toDp() } }.background(Mc.Bg).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Idea for Claude's inbox…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text(if (sending) "Sending…" else "Idea for Claude's inbox…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             maxLines = 4, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).mcTag("mc-claude-inbox-input"))
         val recording = recorder != null
         IconButton(onClick = { mic() }, modifier = Modifier.mcTag("mc-claude-inbox-mic").size(50.dp).clip(RoundedCornerShape(14.dp))

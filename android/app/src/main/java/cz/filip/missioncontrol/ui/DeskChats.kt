@@ -91,7 +91,7 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
             }
             is DeskResult.NotConfigured -> { hidden = true; DeskChatsCache.hidden = true; DeskChatsCache.chats = null; Store.setDeskChats(ctx, "") }
             is DeskResult.Unauthorized -> error = "The login has expired. Log in again in Settings."
-            is DeskResult.Offline -> if (chats != null) error = r.message
+            is DeskResult.Offline -> error = r.message   // also with no saved list: the skeleton alone would wait for ever
             is DeskResult.Cancelled -> error = r.reason
             is DeskResult.Error -> error = r.detail.ifBlank { "mc-desk chats unavailable: ${r.code} (${r.status})" }
         }

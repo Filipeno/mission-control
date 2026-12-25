@@ -3,6 +3,7 @@ package cz.filip.missioncontrol.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cz.filip.missioncontrol.MainActivity
@@ -43,9 +44,9 @@ fun SystemsScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLogg
 /** More = Usage | Routines | Extras | Settings | Graphify (files and how they connect) | Agents (queue, running, kill switch) | Offload (hosts card, profile). */
 @Composable
 fun MoreScreen(seg: Int, onSeg: (Int) -> Unit, onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        SegmentBar(listOf("Usage", "Routines", "Extras", "Settings", "Graphify", "Agents", "Offload"), seg, onSeg, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp))
-        val m = Modifier.weight(1f)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        SegmentBar(listOf("Usage", "Routines", "Extras", "Settings", "Graphify", "Agents", "Offload"), seg, onSeg, Modifier.cockpitWidth().padding(horizontal = 16.dp).padding(top = 12.dp))
+        val m = if (seg == 4) Modifier.weight(1f) else Modifier.weight(1f).cockpitWidth()   // the graph uses the whole window
         when (seg) {
             1 -> RoutinesScreen(onLoggedOut = onLoggedOut, modifier = m)
             2 -> ExtrasScreen(onLoggedOut = onLoggedOut, modifier = m)

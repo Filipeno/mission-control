@@ -225,7 +225,7 @@ fun RoutinesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         error?.let { Text(it, color = Mc.Bad, fontSize = 13.sp) }
         when {
             notConfigured -> Text(rt.notConfigured, color = Mc.Muted, fontSize = 14.sp)
-            routines == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+            routines == null -> if (error == null) Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = Mc.Accent, strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(rt.loading, color = Mc.Muted, fontSize = 14.sp)
