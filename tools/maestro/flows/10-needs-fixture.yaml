@@ -10,7 +10,8 @@ appId: cz.filip.missioncontrol
 - extendedWaitUntil:
     visible: "Fixture approval chat.*"
     timeout: 20000
-- assertVisible: "Approvals.*"
+- assertVisible: "1 waiting.*"
+- assertVisible: "Approval · .*"
 - assertVisible:
     id: "mc-needs-add-reason"
 - tapOn:
@@ -24,7 +25,7 @@ appId: cz.filip.missioncontrol
       text: "Fixture question chat.*"
     direction: DOWN
     timeout: 30000
-- assertVisible: "Questions.*"
+- assertVisible: "Question"
 - scrollUntilVisible:
     element:
       text: "Fixture option A"

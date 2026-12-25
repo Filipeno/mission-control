@@ -201,7 +201,7 @@ fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit) {
             McCard(onClick = { onOpen(g.optString("session_id").ifBlank { g.optString("id") }) }) {
                 Label(when (g.optString("kind")) { "question" -> "Question"; "plan" -> "Plan"; "appcard" -> "Claude app card · ${toolShort(g.optString("tool"))}"
                     else -> "Permission · ${toolShort(g.optString("tool"))}" }, Mc.Warn)
-                Text(g.optString("summary"), color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 3,
+                Text(wholeDrive(g.optString("summary")), color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 3,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                 Text(g.optString("session"), color = Mc.Muted, fontSize = 13.sp)
             }

@@ -19,6 +19,9 @@ object NeedsLogic {
     )
     fun kindLabel(kind: String): String = kindLabels[kind] ?: kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
+    /** One card is one thing: "Approval", as on a card that can still be answered. */
+    fun cardLabel(kind: String): String = when (kind) { "approval" -> "Approval"; "question" -> "Question"; "job_failed" -> "Failed job"; "note_failed" -> "Failed note"; else -> kindLabel(kind) }
+
     /** The only rows that get buttons: decided per row, never by the group it sits in. */
     fun answerable(n: Need): Boolean = (n is ApprovalNeed || n is QuestionNeed) && !n.informational && n.decidable && !n.expired
 

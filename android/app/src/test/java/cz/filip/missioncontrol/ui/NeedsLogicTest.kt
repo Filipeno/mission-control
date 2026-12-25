@@ -160,4 +160,10 @@ class NeedsLogicTest {
         val r = NeedsParse.rules(JSONObject("""{"rules":[{"id":"d-1","source":"desktop","kind":"appcard","tool":"mcp__x__y","folder":"D:\\p","use_count":2}]}""")).rules[0]
         assertEquals("appcard", r.kind); assertEquals("desktop", r.source)
     }
+
+    @Test fun aCardIsLabelledInTheSingular() {
+        assertEquals("Approval", NeedsLogic.cardLabel("approval"))
+        assertEquals("Failed job", NeedsLogic.cardLabel("job_failed"))
+        assertEquals("Blocked chats", NeedsLogic.cardLabel("chat_blocked"))
+    }
 }
