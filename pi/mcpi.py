@@ -1860,12 +1860,15 @@ def make_app(state: AppState):
         docs_call(lambda: state.docs.event(slug, event, owner))
         state.system.log("doc", f"{'Checklist finished' if event == 'finish' else 'Comments sent to a session'}: {slug}")
         if event == "finish":                      # a checklist attached to a to-do item closes the item
-            tid = state.docs.todo_of(slug)
-            if tid:
-                _, changed = state.todos.close_from_checklist(tid, state.docs.result_phrase(slug))
-                if changed:
-                    state.system.log("todo", f"To-do closed by its checklist: {tid}")
+            close_checklist_todo(slug)
         return {"ok": True}
+
+    def close_checklist_todo(slug: str):
+        tid = state.docs.todo_of(slug)
+        if tid:
+            _, changed = state.todos.close_from_checklist(tid, state.docs.result_phrase(slug))
+            if changed:
+                state.system.log("todo", f"To-do closed by its checklist: {tid}")
 
     # Crash reports from the phone (see CrashLog.kt): saved here, then mc-pc fetches them into the hub (files/mc-crashes) and acks.
     def crash_dir() -> Path:
@@ -2000,6 +2003,91 @@ def make_app(state: AppState):
     def todos_reopen(req: Request, tid: str):
         need_app(req)
         todo_call(lambda: state.todos.reopen(tid))
+        return {"ok": True}
+
+    # ---- the same to-do screen on the PC: mc-desk passes these on with the PC token.
+    # Each does what the phone route of the same name does, on the same data.
+    def todo_checklist(tid: str) -> str:
+        slug = todo_call(lambda: state.todos.get(tid))["checklist"]
+        if not slug:
+            raise HTTPException(404, "no checklist")
+        return slug
+
+    def open_todo_checklist(tid: str) -> str:
+        if todo_call(lambda: state.todos.get(tid))["status"] != "open":
+            raise HTTPException(400, "this item is already closed")
+        return todo_checklist(tid)
+
+    @app.get("/api/pc/todos/ui/list")
+    def pc_ui_list(req: Request):
+        need_pc(req)
+        return state.todos.view()
+
+    @app.get("/api/pc/todos/ui/item/{tid}")
+    def pc_ui_get(req: Request, tid: str):
+        need_pc(req)
+        return todo_call(lambda: state.todos.get(tid))
+
+    @app.post("/api/pc/todos/ui/item/{tid}/note")
+    def pc_ui_note(req: Request, tid: str, d: dict = Body(default={})):
+        need_pc(req)
+        todo_call(lambda: state.todos.set_note(tid, str(d.get("note", ""))))
+        return {"ok": True}
+
+    @app.post("/api/pc/todos/ui/item/{tid}/photo")
+    async def pc_ui_photo(req: Request, tid: str):
+        need_pc(req)
+        data = await req.body()
+        return {"file": todo_call(lambda: state.todos.add_photo(tid, data))}
+
+    @app.post("/api/pc/todos/ui/item/{tid}/result")
+    def pc_ui_result(req: Request, tid: str, d: dict = Body(default={})):
+        need_pc(req)
+        item, changed = todo_call(lambda: state.todos.result(tid, str(d.get("status", "")), d.get("note")))
+        if changed:
+            state.system.log("todo", f"To-do {item['status']} on the PC: {item['title'][:60]}")
+        return {"ok": True, "status": item["status"], "changed": changed}
+
+    @app.post("/api/pc/todos/ui/item/{tid}/reopen")
+    def pc_ui_reopen(req: Request, tid: str):
+        need_pc(req)
+        todo_call(lambda: state.todos.reopen(tid))
+        return {"ok": True}
+
+    @app.get("/api/pc/todos/ui/item/{tid}/checklist")
+    def pc_ui_checklist(req: Request, tid: str):
+        need_pc(req)
+        slug = todo_checklist(tid)
+        return docs_call(lambda: state.docs.get(slug))
+
+    @app.post("/api/pc/todos/ui/item/{tid}/checklist/{item_id}")
+    def pc_ui_mark(req: Request, tid: str, item_id: int, d: dict = Body(default={})):
+        need_pc(req)
+        slug = open_todo_checklist(tid)
+        return docs_call(lambda: state.docs.set_item(slug, item_id, d.get("status"), d.get("note")))
+
+    @app.post("/api/pc/todos/ui/item/{tid}/checklist/{item_id}/shot")
+    async def pc_ui_shot(req: Request, tid: str, item_id: int):
+        need_pc(req)
+        slug = open_todo_checklist(tid)
+        data = await req.body()
+        return {"file": docs_call(lambda: state.docs.add_shot(slug, item_id, data))}
+
+    @app.get("/api/pc/todos/ui/item/{tid}/shot/{file}")
+    def pc_ui_shot_get(req: Request, tid: str, file: str):
+        need_pc(req)
+        p = state.docs.shot_path(todo_checklist(tid), file)
+        if not p:
+            raise HTTPException(404, "not found")
+        return FileResponse(p, media_type="image/jpeg")
+
+    @app.post("/api/pc/todos/ui/item/{tid}/finish")
+    def pc_ui_finish(req: Request, tid: str):
+        need_pc(req)
+        slug = open_todo_checklist(tid)
+        docs_call(lambda: state.docs.event(slug, "finish", None))
+        state.system.log("doc", f"Checklist finished on the PC: {slug}")
+        close_checklist_todo(slug)
         return {"ok": True}
 
     @app.post("/api/pc/todos/upload")
