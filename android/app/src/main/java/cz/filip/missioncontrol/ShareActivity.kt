@@ -97,15 +97,31 @@ class ShareActivity : FragmentActivity() {
             OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, maxLines = 10, modifier = Modifier.fillMaxWidth())
             Button(enabled = !busy && text.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent), onClick = {
+                    // Close at once; the idea is posted in the background and a toast reports a failure.
+                    val app = applicationContext
+                    val idea = text.trim()
+                    Toast.makeText(app, "Sent to Claude's inbox", Toast.LENGTH_SHORT).show()
+                    kotlin.concurrent.thread {
+                        try { Api.post(app, "/api/ideas", JSONObject().put("text", idea)) }
+                        catch (e: Exception) {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                Toast.makeText(app, "Idea not sent: ${e.message ?: "failed"}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                    finish()
+                }) { Text("Send to Claude's inbox", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            Button(enabled = !busy && text.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Card, contentColor = Mc.Text), onClick = {
                     // Stays open until the PC has it: it may be asleep, and the link must not be lost.
                     busy = true
                     val idea = text
                     scope.launch {
                         val err = try { withContext(Dispatchers.IO) { Stage12184.addShared(this@ShareActivity, idea) }; null }
-                        catch (e: Exception) { "Idea not sent: ${e.message ?: "failed"}" }
+                        catch (e: Exception) { "Idea not added: ${e.message ?: "failed"}" }
                         done("Added to Ideas")(err)
                     }
-                }) { Text("Send to Claude's inbox", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                }) { Text("Add to Ideas", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             Button(enabled = !busy && text.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Card, contentColor = Mc.Text), onClick = {
                     // Stage10: share sheet -> capture inbox -> brainstorm.
