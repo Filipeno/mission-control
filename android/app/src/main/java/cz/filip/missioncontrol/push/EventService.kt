@@ -106,7 +106,7 @@ class EventService : Service() {
         while (running) {
             val token = Store.token(this)
             if (token == null) { status("Log in to get notifications"); pause(60_000); continue }
-            val bases = listOf(Store.baseUrl(this), Store.remoteUrl(this)).filter { it.isNotBlank() }.distinct()
+            val bases = Store.eventBases(Store.baseUrl(this), Store.remoteUrl(this))
                 .let { if (preferRemote) it.reversed() else it }
             var ok = false
             for (base in bases) {

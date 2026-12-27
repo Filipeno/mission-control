@@ -29,3 +29,16 @@ class StoreRemoteUrlTest {
         assertEquals("https://events.domlab.cz", Store.resolveRemoteUrl("  ", ""))
     }
 }
+
+class StoreEventBasesTest {
+    @Test fun testServerNeverFallsBackToTheTunnel() {
+        for (base in listOf("http://10.0.2.2:8780", "http://127.0.0.1:8780", "http://localhost:8780"))
+            assertEquals(listOf(base), Store.eventBases(base, Store.DEFAULT_REMOTE_URL))
+    }
+
+    @Test fun realBaseKeepsTheTunnel() {
+        assertEquals(listOf("http://192.0.2.10:8780", "https://example.com"), Store.eventBases("http://192.0.2.10:8780", "https://example.com"))
+        assertEquals(listOf("https://example.com"), Store.eventBases("", "https://example.com"))
+        assertEquals(listOf("https://example.com"), Store.eventBases("https://example.com", "https://example.com"))
+    }
+}

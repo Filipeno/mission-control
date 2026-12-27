@@ -64,6 +64,15 @@ object Store {
             ?: DEFAULT_REMOTE_URL
     )
 
+    /**
+     * Addresses the notification long-poll may try. A loopback base (10.0.2.2 is the PC seen from the emulator) is a
+     * test server: it never falls back to the public tunnel, so a test token cannot reach the real events host.
+     */
+    fun eventBases(base: String, remote: String): List<String> {
+        val test = runCatching { java.net.URI(base).host?.lowercase() in setOf("10.0.2.2", "127.0.0.1", "localhost") }.getOrDefault(false)
+        return (if (test) listOf(base) else listOf(base, remote)).filter { it.isNotBlank() }.distinct()
+    }
+
     /** Public tunnel address: only /api/events is reachable there (notifications outside home). */
     fun remoteUrl(c: Context): String = resolveRemoteUrl(sp(c).getString("remote", null), BuildConfig.REMOTE_URL)
 

@@ -36,7 +36,8 @@ Usage: python fake-pi.py [port]   (default 8780)
 """
 import json
 import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 
@@ -252,6 +253,10 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         SETTINGS[k] = v
             return self._send({"settings": SETTINGS})
+        if urlparse(self.path).path == "/api/events" and method == "GET":
+            wait = float((parse_qs(urlparse(self.path).query).get("wait") or ["0"])[0])
+            time.sleep(min(wait, 20))          # a long poll, like mc-pi; without an answer the app would look elsewhere
+            return self._send({"events": [], "last": 0, "needs_seq": 1})
         if self.path == "/api/needs" and method == "GET":
             return self._send({"items": NEEDS, "total": len(NEEDS),
                                "counts": {"approval": 1, "question": 1},
@@ -488,4 +493,4 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8780
     print(f"fake-pi fixture on 127.0.0.1:{port} (emulator: http://10.0.2.2:{port})", flush=True)
-    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
