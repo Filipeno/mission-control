@@ -1,5 +1,6 @@
 package cz.filip.missioncontrol.ui
 
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.Pages
 import cz.filip.missioncontrol.data.AdvisorSuggestion
 import cz.filip.missioncontrol.data.Api
@@ -41,10 +43,12 @@ import cz.filip.missioncontrol.data.ApiError
 import cz.filip.missioncontrol.data.Desk
 import cz.filip.missioncontrol.data.DeskResult
 import cz.filip.missioncontrol.data.IdeaRow
+import cz.filip.missioncontrol.data.MyPhone
 import cz.filip.missioncontrol.data.Needs
 import cz.filip.missioncontrol.data.Stage1115
 import cz.filip.missioncontrol.data.Stage12184
 import cz.filip.missioncontrol.data.Stage89
+import cz.filip.missioncontrol.data.myPhone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -288,7 +292,19 @@ fun InboxPage(modifier: Modifier = Modifier) {
 @Composable
 fun DevicesExtra(onOpenPage: (String) -> Unit, onLoggedOut: () -> Unit) {
     val ctx = LocalContext.current
-    val lab = polled(30_000, "lab") { Stage89.lab(ctx) }.first
+    // Only an answer asked for since the screen last came back may say the phone is connected.
+    var since by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LifecycleResumeEffect(Unit) { since = SystemClock.elapsedRealtime(); onPauseOrDispose {} }
+    val (answer, error) = polled(30_000, "lab") { SystemClock.elapsedRealtime() to Stage89.lab(ctx) }
+    val lab = answer?.second
+    val phone = myPhone(if (error == null && answer != null && answer.first >= since) lab else null)
+    Group {
+        LinkRow("My phone", "mc-devices-myphone", when (phone) {
+            MyPhone.Connected -> "Connected"
+            MyPhone.NotConnected -> "Not connected"
+            MyPhone.Unknown -> "Unknown"
+        }, first = true, dot = if (phone == MyPhone.Connected) Mc.Good else Mc.Idle) { onOpenPage(Pages.EXTRAS) }
+    }
     Group {
         LinkRow("PC mode and services", "mc-devices-hardware", "Screenshot, temperatures, local AI, Claude app", first = true) { onOpenPage(Pages.HARDWARE) }
     }

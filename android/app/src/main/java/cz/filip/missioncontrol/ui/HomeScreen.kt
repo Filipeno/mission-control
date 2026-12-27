@@ -210,8 +210,8 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                     }
                 }
             }
+            Label("Other devices")
             d.optJSONObject("hosts")?.optJSONObject("laptop")?.let { lap ->
-                Label("Other devices")
                 HostCard(lap, busy, onWake = { act("/api/hosts/laptop/wake", ok = "Wake sent (not confirmed until the laptop answers)") },
                     onChanged = { scope.launch { delay(600); load(force = true) } })
             }

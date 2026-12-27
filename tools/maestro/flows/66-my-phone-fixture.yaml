@@ -1,0 +1,57 @@
+# Devices -> "My phone": Connected only while a fresh answer says so. The row is re-read every 30 s,
+# so each change is waited for on the same screen. Run after 00-login.yaml against fake-pi.py.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: phone-state.js
+    env:
+      STATE: connected
+- launchApp
+- tapOn:
+    id: "mc-tab-devices"
+- scrollUntilVisible:
+    element:
+      id: "mc-devices-myphone"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- extendedWaitUntil:
+    visible: "Connected"
+    timeout: 45000
+- runScript:
+    file: phone-state.js
+    env:
+      STATE: down
+- extendedWaitUntil:
+    visible: "Unknown"
+    timeout: 45000
+- assertNotVisible: "Connected"
+- runScript:
+    file: phone-state.js
+    env:
+      STATE: none
+- extendedWaitUntil:
+    visible: "Not connected"
+    timeout: 45000
+- runScript:
+    file: phone-state.js
+    env:
+      STATE: unknown
+- extendedWaitUntil:
+    visible: "Unknown"
+    timeout: 45000
+- runScript:
+    file: phone-state.js
+    env:
+      STATE: connected
+- extendedWaitUntil:
+    visible: "Connected"
+    timeout: 45000
+- tapOn:
+    id: "mc-devices-myphone"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 20000
+- tapOn:
+    id: "mc-top-back"

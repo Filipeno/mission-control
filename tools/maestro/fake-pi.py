@@ -217,9 +217,18 @@ PLACES = {
                    "stats": {"total": 1}},
     "/api/brainstorm": {"sessions": [{"id": "fixture-b1", "title": "Fixture talk",
                                       "stage": "drafting", "entries": 2}]},
-    "/api/devicelab": {"killed": False, "devices": [
-        {"serial": "fixture-emulator", "state": "device", "model": "Test phone"}]},
 }
+
+# /api/devicelab as mc-pi sends it. POST /fixture/phone/<state> switches what the "My phone" row sees.
+EMULATOR = {"serial": "emulator-5554", "state": "device", "transport": "emulator", "model": "Test phone"}
+MY_PHONE = {"serial": "fixture-phone", "state": "device", "transport": "usb", "model": "Fixture phone"}
+PHONE_STATES = {
+    "connected": (200, {"killed": False, "devices_known": True, "devices": [MY_PHONE, EMULATOR]}),
+    "none": (200, {"killed": False, "devices_known": True, "devices": [EMULATOR]}),
+    "unknown": (200, {"killed": False, "devices_known": False, "devices": []}),
+    "down": (503, {"error": "mc_offline", "detail": "Fixture: the PC does not answer"}),
+}
+PHONE = ["connected"]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -481,6 +490,15 @@ class Handler(BaseHTTPRequestHandler):
                 "skola": ["fixture-school"],
                 "fresh": True, "has_key": False, "has_mkey": False,
             })
+        if self.path.startswith("/fixture/phone/") and method == "POST":
+            state = self.path.rsplit("/", 1)[1]
+            if state not in PHONE_STATES:
+                return self._send({"error": "unknown state"}, 400)
+            PHONE[0] = state
+            return self._send({"ok": True})
+        if self.path == "/api/devicelab" and method == "GET":
+            code, body = PHONE_STATES[PHONE[0]]
+            return self._send(body, code)
         if self.path == "/api/home":
             return self._send({
                 "pc": {"online": True, "helper": True},

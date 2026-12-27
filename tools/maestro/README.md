@@ -389,3 +389,6 @@ serves the home shape.
   there from Chats; nothing sent. Fake-pi only.
 - `65-long-names-fixture.yaml` — start the fake with
   `FAKE_PI_LONG=1`; a very long to-do name is cut. Fake-pi only.
+- `66-my-phone-fixture.yaml` — the Devices "My phone" row goes Connected,
+  Unknown (PC not answering), Not connected and back, on one screen
+  (switches the fake with `phone-state.js`). Fake-pi only.

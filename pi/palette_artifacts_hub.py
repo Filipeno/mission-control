@@ -422,13 +422,15 @@ class PaletteArtifactsHub(DeskHub):
     def devicelab(self) -> dict:
         _, out = self._call("GET", "/api/devicelab", None, READ_TIMEOUT)
         inv = out.get("inventory") if isinstance(out.get("inventory"), dict) else {}
+        # False = adb failed or the PC sent no list, so an empty list does not mean "nothing is plugged in".
+        known = isinstance(inv.get("devices"), list) and not inv.get("adb_error")
         devs = []
         for x in (inv.get("devices") or [])[:20]:
             if isinstance(x, dict) and _ITEM_ID_RE.match(str(x.get("serial") or "")):
                 devs.append({"serial": x["serial"], "state": self._clean(x.get("state"), 20),
                              "transport": self._clean(x.get("transport"), 20),
                              "model": self._clean(x.get("model"), 60)})
-        return {"killed": out.get("killed") is True, "devices": devs,
+        return {"killed": out.get("killed") is True, "devices": devs, "devices_known": known,
                 "emulator_avd": self._clean(out.get("emulator_avd"), 80),
                 "companion": self._clean(out.get("companion"), 80)}
 

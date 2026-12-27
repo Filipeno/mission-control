@@ -120,10 +120,15 @@ internal const val ROW_TITLE_LINES = 2
 
 /** A row in a [Group]: a title, maybe one plain line under it, and a chevron. */
 @Composable
-fun LinkRow(title: String, tag: String, sub: String = "", subColor: androidx.compose.ui.graphics.Color = Mc.Muted, first: Boolean = false, onClick: () -> Unit) {
+fun LinkRow(title: String, tag: String, sub: String = "", subColor: androidx.compose.ui.graphics.Color = Mc.Muted, first: Boolean = false,
+            dot: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
     if (!first) HorizontalDivider(color = Mc.Border)
     Row(Modifier.fillMaxWidth().mcTag(tag).clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        if (dot != null) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(10.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = ROW_TITLE_LINES, overflow = TextOverflow.Ellipsis)
             if (sub.isNotBlank()) Text(sub, color = subColor, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)

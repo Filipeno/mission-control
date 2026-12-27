@@ -13,7 +13,19 @@ class BrainstormSession(val id: String, val title: String, val stage: String,
                         val participants: List<String>, val entries: Int, val plan: String)
 class LabDevice(val serial: String, val state: String, val transport: String, val model: String)
 class LabStatus(val killed: Boolean, val devices: List<LabDevice>,
-                val emulatorAvd: String, val companion: String)
+                val emulatorAvd: String, val companion: String,
+                /** The PC could really list its devices: an empty list then means nothing is plugged in. */
+                val devicesKnown: Boolean = false)
+
+enum class MyPhone { Connected, NotConnected, Unknown }
+
+/** The "My phone" row. [lab] null = no answer that may still be believed (none yet, failed, or from before a pause). */
+fun myPhone(lab: LabStatus?): MyPhone = when {
+    lab == null -> MyPhone.Unknown
+    lab.devices.any { it.state == "device" && (it.transport == "usb" || it.transport == "wifi") } -> MyPhone.Connected
+    lab.devicesKnown -> MyPhone.NotConnected
+    else -> MyPhone.Unknown
+}
 
 object Stage89Parse {
     fun sessions(o: JSONObject): List<BrainstormSession> {
@@ -43,7 +55,7 @@ object Stage89Parse {
             }
         }
         return LabStatus(o.optBoolean("killed"), devs,
-            o.optString("emulator_avd"), o.optString("companion"))
+            o.optString("emulator_avd"), o.optString("companion"), o.optBoolean("devices_known"))
     }
 
     fun nextStage(stage: String): String? = when (stage) {

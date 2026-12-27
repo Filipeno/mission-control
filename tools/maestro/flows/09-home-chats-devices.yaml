@@ -97,6 +97,12 @@ appId: cz.filip.missioncontrol
 - tapOn: "Cancel"
 - scrollUntilVisible:
     element:
+      id: "mc-devices-myphone"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- scrollUntilVisible:
+    element:
       id: "mc-devices-lab"
     direction: DOWN
     timeout: 30000

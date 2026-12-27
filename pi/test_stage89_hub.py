@@ -27,12 +27,21 @@ class Stage89HubTest(unittest.TestCase):
         out = h.devicelab()
         self.assertTrue(out["killed"])
         self.assertEqual(out["devices"][0]["serial"], "USB123")
+        self.assertTrue(out["devices_known"])
         with self.assertRaises(NeedsError):
             h.devicelab_act({"verb": "install", "apk": "/x.apk"})
         with self.assertRaises(NeedsError):
             h.brainstorm_create({"idea": "x", "argv": ["rm"]})
         with self.assertRaises(NeedsError):
             h.brainstorm_advance({"id": "bs-1", "to": "intake"})
+
+    def test_devicelab_says_when_the_list_is_unknown(self):
+        for reply, known in (({"inventory": {"devices": []}}, True),
+                             ({"inventory": {"devices": [], "adb_error": "adb not found"}}, False),
+                             ({"inventory": {}}, False),
+                             ({}, False)):
+            h, _ = hub({"/api/devicelab": reply})
+            self.assertIs(h.devicelab()["devices_known"], known, reply)
 
 
 if __name__ == "__main__":
