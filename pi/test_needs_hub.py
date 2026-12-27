@@ -249,6 +249,12 @@ class Relay(Base):
         e = self.err(self.hub.dismiss, {"id": "approval:a1", "key": "k"})
         self.assertEqual((e.status, e.code), (400, "not_dismissable"))
 
+    def test_dismiss_fields_reach_the_phone(self):
+        self.stub.items = [{"id": "job:x", "kind": "job_failed", "dismissible": True, "dismiss_key": "k1"}]
+        self.hub.refetch()
+        row = self.hub.view()["items"][0]
+        self.assertEqual((row["dismissible"], row["dismiss_key"]), (True, "k1"))
+
     def test_unsigned_allow_relays_no_fingerprint(self):
         d = {"decision": "allow", "expected_version": 1, "mutation_id": "m" * 12}
         r = self.hub.decide(TH, "approval", "a1", d)
