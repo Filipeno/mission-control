@@ -17,6 +17,17 @@ appId: cz.filip.missioncontrol
 - extendedWaitUntil:
     visible: "Fixture user message"
     timeout: 20000
+# Flow 28 sends to a fake Pi that confirms nothing, so its text can come back as a draft.
+- runFlow:
+    when:
+      visible: "Fixture composer send"
+    commands:
+      - tapOn:
+          id: "mc-composer"
+          point: "95%,50%"
+      - eraseText: 40
+      - hideKeyboard
+      - waitForAnimationToEnd
 - assertVisible:
     id: "mc-session-back"
 - assertVisible:

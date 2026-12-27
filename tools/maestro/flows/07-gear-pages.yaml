@@ -1,0 +1,303 @@
+# Every gear row opens its page and the back arrow returns to the gear.
+# Run after 00-login.yaml.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-top-gear"
+- extendedWaitUntil:
+    visible:
+      id: "mc-gear-limits"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-limits"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-limits"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-rules"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-rules"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-settings"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-settings"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-routines"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-routines"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-offload"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-offload"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-extras"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-extras"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-graphify"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-graphify"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-agents"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-agents"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-todo"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-todo"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-queue"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-queue"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-docs"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-docs"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-plan"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-plan"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-activity"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-activity"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-hardware"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-hardware"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-gear"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-limits"
+    direction: UP
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-limits"
+- tapOn:
+    id: "mc-limits-guard"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- tapOn:
+    id: "mc-limits-quota"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- tapOn:
+    id: "mc-limits-helpers"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- tapOn:
+    id: "mc-top-back"
+- tapOn:
+    id: "mc-tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-fab"
+    timeout: 20000

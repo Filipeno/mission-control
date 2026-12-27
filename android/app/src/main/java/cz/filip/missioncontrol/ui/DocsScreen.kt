@@ -133,8 +133,6 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             delay(8000)
         }
     }
-    BackHandler(enabled = open != null) { open = null; reload++ }
-
     open?.let { slug ->
         DocDetail(slug, onBack = { open = null; reload++ }, modifier = modifier)
         return
@@ -143,10 +141,9 @@ fun DocsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.weight(1f)) { Header("Docs") }
+            Spacer(Modifier.weight(1f))
             Text("On the Pi", color = Mc.Good, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50)).background(Mc.GoodBg).padding(horizontal = 12.dp, vertical = 6.dp))
-            IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-docs-settings").padding(bottom = 2.dp)) { Icon(Icons.Filled.Settings, "Settings", tint = Mc.Muted) }
         }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, Mc.Border, RoundedCornerShape(16.dp)).background(Mc.Card).padding(5.dp)) {
             val waitingPlans = list?.optJSONArray("plans").objs().count { it.optBoolean("waiting") }
@@ -283,10 +280,10 @@ private fun DocDetail(slug: String, onBack: () -> Unit, modifier: Modifier) {
         }
     }
 
+    BackHandler(onBack = onBack)      // the top bar's arrow and system Back; no arrow of its own
     if (pdf) { PdfViewer(slug, d?.optString("title").orEmpty(), onBack = { pdf = false }); return }
     Column(modifier.fillMaxSize().imePadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 12.dp, end = 16.dp)) {
-            IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-docs-detail-back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Text) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp)) {
             Text(d?.optString("title") ?: "…", color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }

@@ -33,9 +33,9 @@ serves the home shape.
 3. `maestro test tools/maestro/flows/00-login.yaml` then
    `01-tabs.yaml`, `02-palette-sheet.yaml`, `03-field-tags.yaml`,
    `04-clickable-tags.yaml`, `05-settings-tags.yaml`,
-   `06-chats-archived.yaml`, `07-more-segments.yaml`,
-   `08-board-segments.yaml`,
-   `09-systems-segments.yaml`,
+   `06-chats-archived.yaml`, `07-gear-pages.yaml`,
+   `08-projects-pages.yaml`,
+   `09-home-chats-devices.yaml`,
    `10-needs-fixture.yaml`,
    `11-chats-search.yaml`,
    `12-palette-fixture.yaml`,
@@ -48,44 +48,28 @@ serves the home shape.
 
 - `00-login.yaml` — clear state, clear the prefilled Pi address with
   the field's clear button, point it at the fixture, log in, allow
-  battery exemption, land on Overview tab tag. (Maestro `eraseText`
+  battery exemption, land on Home. (Maestro `eraseText`
   is a no-op in this Compose field and `inputText` prepends.)
-- `01-tabs.yaml` — tap all six `mc-tab-*` tags, palette FAB visible.
+- `01-tabs.yaml` — Home, Chats, Projects, Devices, the gear, the six + New entries and
+  the search button.
 - `02-palette-sheet.yaml` — open palette, assert `mc-sheet-palette`,
   hide keyboard, back out. This is the sheet-window tag proof.
 - `03-field-tags.yaml` — D40 ids: palette input + clear + close,
-  chats search + clear, back to Overview FAB.
-- `04-clickable-tags.yaml` — D40 slices 14-20 ids (v0.27.53):
-  Systems tab, scroll to `mc-system-shot`, back to Overview FAB.
-  Proven 2026-12-21 on the v0.27.53 debug APK, flows 00-04 rc 0.
-- `05-settings-tags.yaml` — Overview gear `mc-home-settings` opens
-  the Settings segment; `mc-settings-muted` + scroll to
-  `mc-settings-update-check`, back via Overview tab. Needs the
-  fixture `/api/settings` shape (`{"settings": {...}}`, stateful
-  POST merge) — before it, the whole notifications block never
-  rendered in fixture runs. Proven 2026-12-21, flows 00-05 rc 0.
+  chats search + clear, back to Home.
+- `04-clickable-tags.yaml` — Devices > PC mode and services, scroll to `mc-system-shot`,
+  back arrow to Devices.
+- `05-settings-tags.yaml` — gear > Notifications and app (`mc-gear-settings`);
+  `mc-settings-muted` + scroll to `mc-settings-update-check`.
 - `06-chats-archived.yaml` — Chats tab: fixture `/api/desk/chats`
   pinned/recent rows visible, archived row hidden until
   `mc-chats-archived-toggle` expands it (scrolls to the row, it
   renders below the fold), toggle again collapses. Proven
   2026-12-21, flows 00-06 rc 0.
-- `07-more-segments.yaml` — More tab segment bar: Usage, Routines,
-  Extras, Graphify (`mc-graphify-search`), Agents
-  (`mc-agents-refresh`), Offload (`mc-offload-refresh`) and Settings
-  (`mc-settings-muted`) all reachable by `mc-segment-<label>` id and
-  render against the fixture's empty `{}` shapes without crashing.
-  Proven 2026-12-21, flows 00-07 rc 0.
-- `08-board-segments.yaml` — Board tab segment bar: Docs
-  (`mc-docs-settings`), To-do (`mc-todo-settings`) and Plan
-  (`mc-plan-refresh`) all reachable by `mc-segment-<label>` id and
-  render against the fixture without crashing. Proven 2026-12-21,
-  flows 00-08 rc 0.
-- `09-systems-segments.yaml` — Systems tab segment bar: Devices
-  (`mc-home-settings`), Hardware (`mc-system-settings`), Rules and
-  Usage (segment bar asserted; no unconditional tag) and Quota
-  (`mc-quota-refresh`) all reachable by `mc-segment-<label>` id and
-  render against the fixture without crashing. Proven 2026-12-21,
-  flows 00-09 rc 0.
+- `07-gear-pages.yaml` — every gear row and the three Limits pages open and go back.
+- `08-projects-pages.yaml` — Ideas, one project ("Do it" asks first, cancelled),
+  Documents, Plans, School.
+- `09-home-chats-devices.yaml` — Home to-do and activity, "Starts later" and the queue,
+  the Sleep confirmation and the device lab. Fixture rows are in `PLACES` in `fake-pi.py`.
 - `10-needs-fixture.yaml` — Needs tab against fixture `/api/needs`
   synthetic approval + question rows (health caps `needs`): Approvals
   group card, `mc-needs-add-reason` expands `mc-needs-reason`,
@@ -389,7 +373,8 @@ serves the home shape.
   re-fetches the overview, screen stays on Agents, nothing
   flipped. Fake-pi only.
 - `59-docs-tabs-fixture.yaml` — Docs inner tabs
-  against fixture: fake-pi GET /api/docs serves empty
-  checklists/docs/plans/skola, tapping Lists/Docs/Plans/
-  School shows each honest empty state, nothing posted.
-  Fake-pi only.
+  against fixture: fake-pi GET /api/docs serves one doc and
+  empty checklists/plans/skola, the other tabs show their
+  honest empty states. An open doc and an open to-do have one
+  back arrow (the top one) that goes to the list. Nothing
+  posted. Fake-pi only.

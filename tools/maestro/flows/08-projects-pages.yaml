@@ -1,0 +1,89 @@
+# Projects: ideas, one project (its "Do it" asks first), documents,
+# plans and school. Run after 00-login.yaml.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-projects"
+- extendedWaitUntil:
+    visible:
+      id: "mc-projects-ideas"
+    timeout: 20000
+- tapOn:
+    id: "mc-projects-ideas"
+- extendedWaitUntil:
+    visible:
+      id: "mc-ideas-input"
+    timeout: 20000
+- tapOn:
+    id: "mc-top-back"
+- scrollUntilVisible:
+    element:
+      id: "mc-project-sample-app"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-project-sample-app"
+- extendedWaitUntil:
+    visible:
+      id: "mc-suggestion-do-fixture-s1"
+    timeout: 20000
+- tapOn:
+    id: "mc-suggestion-do-fixture-s1"
+- extendedWaitUntil:
+    visible:
+      id: "mc-dialog-do-it"
+    timeout: 5000
+- tapOn:
+    id: "mc-do-it-cancel"
+- tapOn:
+    id: "mc-top-back"
+- scrollUntilVisible:
+    element:
+      id: "mc-projects-docs"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-projects-docs"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- scrollUntilVisible:
+    element:
+      id: "mc-projects-plan"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-projects-plan"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- scrollUntilVisible:
+    element:
+      id: "mc-projects-school"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-projects-school"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- tapOn:
+    id: "mc-tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-fab"
+    timeout: 20000

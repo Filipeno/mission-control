@@ -1413,6 +1413,16 @@ class QueueCommands(Base):
         d = dict(self.signed_queue_action(action="remove", sig=False), sig="AAAA")
         self.assertEqual(self.err(self.hub(FakeOpener()).queue_action, TH, "c-1", "q-1", d).status, 403)
 
+    def test_queue_remove_after_the_message_went_is_refused(self):
+        # mc-desk pops a queued message before it hands it over, so a late Remove finds nothing and says so.
+        gone = 'queued message "q-1" not found (already sent or removed)'
+        op = FakeOpener((400, {"error": "tool_error", "detail": gone}))
+        e = self.err(self.hub(op).queue_action, TH, "c-1", "q-1",
+                     self.signed_queue_action(action="remove", sig=False))
+        self.assertEqual((e.status, e.code, e.detail), (400, "tool_error", gone))
+        self.assertEqual([(c["url"].rsplit("/api/", 1)[1], c["body"]) for c in op.calls],
+                         [("chats/c-1/queue/q-1", {"action": "remove"})])     # one call, nothing that stops the turn
+
     def test_queue_action_validation_table(self):
         cases = [("c-1", "q-1", self.signed_queue_action(action="delete")),
                  ("c-1", "q-1", dict(self.signed_queue_action(), extra=True)),

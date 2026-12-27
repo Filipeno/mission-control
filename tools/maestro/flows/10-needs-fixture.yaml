@@ -29,7 +29,12 @@ appId: cz.filip.missioncontrol
       text: "Fixture question chat.*"
     direction: DOWN
     timeout: 30000
-- assertVisible: "Question · .*"
+# the row title can sit at the very bottom edge; bring the card header up too
+- scrollUntilVisible:
+    element:
+      text: "Question · .*"
+    direction: DOWN
+    timeout: 30000
 - tapOn:
     id: "mc-home-row-approval-fixture-q1"
 - scrollUntilVisible:

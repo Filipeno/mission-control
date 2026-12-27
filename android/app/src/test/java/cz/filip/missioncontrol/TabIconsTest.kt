@@ -23,6 +23,7 @@ class TabIconsTest {
         val systems = tabs[Tabs.SYSTEMS].icon
         assertNotEquals(Icons.Filled.Star, chats)
         assertNotEquals(Icons.Filled.Settings, systems)
+        assertEquals(Icons.Filled.Settings, tabs[Tabs.MORE].icon)   // the gear is Settings and nothing else
         assertEquals(Icons.Filled.Email, chats)
         assertEquals(Icons.Filled.Build, systems)
     }

@@ -1,24 +1,31 @@
-# D40 clickable tags slices 14-20 (v0.27.53): Systems segment bar
-# (mc-segment-<label>, slice 19) switches Devices -> Hardware, where
-# the PC-card screenshot box carries mc-system-shot (slice 19).
-# Run after 00-login.yaml (same installed app, state kept).
+# Devices -> PC mode and services: the screenshot box keeps mc-system-shot;
+# the back arrow returns to Devices. Run after 00-login.yaml.
 appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-systems"
-- assertVisible:
-    id: "mc-segment-devices"
+    id: "mc-tab-devices"
+- scrollUntilVisible:
+    element:
+      id: "mc-devices-hardware"
+    direction: DOWN
+    timeout: 30000
 - tapOn:
-    id: "mc-segment-hardware"
+    id: "mc-devices-hardware"
 - scrollUntilVisible:
     element:
       id: "mc-system-shot"
     direction: DOWN
     timeout: 30000
-- assertVisible:
-    id: "mc-system-shot"
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-devices-hardware"
+    timeout: 20000
 - tapOn:
     id: "mc-tab-home"
-- assertVisible:
-    id: "mc-palette-fab"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-fab"
+    timeout: 20000

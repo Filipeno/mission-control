@@ -56,9 +56,9 @@ object Stage89 {
     fun sessions(c: Context): List<BrainstormSession> =
         Stage89Parse.sessions(Api.get(c, "/api/brainstorm"))
     fun create(c: Context, idea: String): JSONObject =
-        Api.post(c, "/api/brainstorm/create", JSONObject().put("idea", idea))
+        Api.relayPost(c, "/api/brainstorm/create", JSONObject().put("idea", idea))
     fun advance(c: Context, id: String, to: String): JSONObject =
-        Api.post(c, "/api/brainstorm/advance", JSONObject().put("id", id).put("to", to))
+        Api.relayPost(c, "/api/brainstorm/advance", JSONObject().put("id", id).put("to", to))
     fun lab(c: Context): LabStatus = Stage89Parse.lab(Api.get(c, "/api/devicelab"))
     fun kill(c: Context, on: Boolean): JSONObject =
         Api.post(c, "/api/devicelab/kill", JSONObject().put("on", on))

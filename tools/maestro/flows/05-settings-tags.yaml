@@ -1,16 +1,19 @@
-# Settings surface tags: Home gear (mc-claude-settings) opens
-# Settings tab (Shells showBack=false, so mc-settings-back is not
-# rendered on this route), top fields + update-check reachable by
-# D40 id alone, Overview tab returns. Run after 00-login.yaml.
+# Settings surface tags: the gear opens "Notifications and app".
+# Run after 00-login.yaml.
 appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
     id: "mc-tab-home"
-- assertVisible:
-    id: "mc-claude-settings"
 - tapOn:
-    id: "mc-claude-settings"
+    id: "mc-top-gear"
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-settings"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-gear-settings"
 - extendedWaitUntil:
     visible:
       id: "mc-settings-muted"

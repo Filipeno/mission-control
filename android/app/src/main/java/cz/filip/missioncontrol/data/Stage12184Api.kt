@@ -117,17 +117,17 @@ object Stage12184 {
     fun ideas(c: Context): IdeasData =
         Stage12184Parse.ideas(Api.get(c, "/api/ideas"))
     fun add(c: Context, url: String): JSONObject =
-        Api.post(c, "/api/ideas/add", JSONObject().put("url", url).put("source", "share"))
+        Api.relayPost(c, "/api/ideas/add", JSONObject().put("url", url).put("source", "share"))
     fun keep(c: Context, id: String): JSONObject =
-        Api.post(c, "/api/ideas/keep", JSONObject().put("id", id))
+        Api.relayPost(c, "/api/ideas/keep", JSONObject().put("id", id))
     fun skip(c: Context, id: String): JSONObject =
-        Api.post(c, "/api/ideas/skip", JSONObject().put("id", id))
+        Api.relayPost(c, "/api/ideas/skip", JSONObject().put("id", id))
     fun needsFilip(c: Context, id: String): JSONObject =
-        Api.post(c, "/api/ideas/needs-filip", JSONObject().put("id", id))
+        Api.relayPost(c, "/api/ideas/needs-filip", JSONObject().put("id", id))
     fun process(c: Context, id: String): JSONObject =
-        Api.post(c, "/api/ideas/process", JSONObject().put("id", id))
+        Api.relayPost(c, "/api/ideas/process", JSONObject().put("id", id))
     fun route(c: Context, id: String): JSONObject =
-        Api.post(c, "/api/ideas/route", JSONObject().put("id", id)
+        Api.relayPost(c, "/api/ideas/route", JSONObject().put("id", id)
             .put("target_kind", "brainstorm").put("target", "brainstorm"))
     fun stage18(c: Context): Stage18Data =
         Stage12184Parse.stage18(Api.get(c, "/api/stage18"))

@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,7 +52,22 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
         Label(listOf(NeedsLogic.cardLabel(n), tool, NeedsLogic.relTime(n.createdAt)).filter { it.isNotBlank() }.joinToString(" · "), if (stopped) Mc.Bad else Mc.Warn)
         val decided = DecidedCards.label(decidedKey("need", n.approvalId))
         val open = !st.waiting && decided == null
-        // The text on the left, what one tap can do on the right. The chat's name is the heading above.
+        // Large system text: the two buttons would squeeze the command into a column that breaks words.
+        val buttonsBelow = chipsBelow(LocalDensity.current.fontScale)
+        val buttons: @Composable () -> Unit = {
+            if (open && approval != null) {
+                val whole = !cut && NeedsLogic.rowOffer(approval.input).allow
+                OutlinedButton(onClick = onDeny, enabled = st.busy == null, contentPadding = pad,
+                    modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-deny", n.approvalId))) { Text("Deny", color = Mc.Text) }
+                Spacer(Modifier.width(6.dp))
+                Button(onClick = if (whole) onAllow else onOpen, enabled = st.busy == null, contentPadding = pad,
+                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
+                    modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-allow", n.approvalId))) {
+                    Text(st.busy ?: if (whole) "Allow" else "Read")
+                }
+            }
+        }
+        // The text on the left, what one tap can do on the right (below it with large text). The chat's name is the heading above.
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 val title = if (stopped) NeedsLogic.STOPPED_TITLE else question?.questions?.firstOrNull()?.question ?: (n as? UnknownNeed)?.subject.orEmpty()
@@ -66,18 +82,7 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
                     fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (title.isBlank() && preview.isEmpty() && (n as? UnknownNeed)?.detail.isNullOrBlank()) Text("Tap to read it.", color = Mc.Muted, fontSize = 14.sp)
             }
-            if (open && approval != null) {
-                val whole = !cut && NeedsLogic.rowOffer(approval.input).allow
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = onDeny, enabled = st.busy == null, contentPadding = pad,
-                    modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-deny", n.approvalId))) { Text("Deny", color = Mc.Text) }
-                Spacer(Modifier.width(6.dp))
-                Button(onClick = if (whole) onAllow else onOpen, enabled = st.busy == null, contentPadding = pad,
-                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
-                    modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-allow", n.approvalId))) {
-                    Text(st.busy ?: if (whole) "Allow" else "Read")
-                }
-            }
+            if (!buttonsBelow) { Spacer(Modifier.width(8.dp)); buttons() }
             // A sent one stays without its button until the list no longer has the row.
             if (stopped && (st.note == null || st.noteIsError)) {
                 Spacer(Modifier.width(8.dp))
@@ -98,6 +103,9 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
                 Button(onClick = onOpen, contentPadding = pad, colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                     modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-answer", n.approvalId))) { Text("Answer") }
             }
+        }
+        if (buttonsBelow && open && approval != null) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) { buttons() }
         }
         st.note?.let { Text(it, color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
         if (st.waiting) Text("Waiting to send: open to retry.", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))

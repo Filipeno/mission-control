@@ -171,12 +171,9 @@ fun PlanScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
     Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.weight(1f)) { Header("Plan") }
+            Spacer(Modifier.weight(1f))
             TextButton(onClick = { reload++ }, modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-plan-refresh")) {
                 Text("Refresh", color = Mc.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            }
-            IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-plan-settings").padding(bottom = 2.dp)) {
-                Icon(Icons.Filled.Settings, "Settings", tint = Mc.Muted)
             }
         }
         error?.let { msg ->

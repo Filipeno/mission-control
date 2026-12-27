@@ -156,7 +156,7 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         ) {
             val d = data
             Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f)) { Header("Hardware") }
+                Spacer(Modifier.weight(1f))
                 if (d != null) {
                     val problems = d.optJSONArray("problems")?.length() ?: 0
                     val ok = problems == 0
@@ -166,9 +166,6 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                         modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50))
                             .background(if (ok) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
                     ) }
-                }
-                IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-system-settings").padding(bottom = 2.dp)) {
-                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
                 }
             }
             error?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }

@@ -68,15 +68,16 @@ fun NeedsStrip(onOpen: () -> Unit) {
 
 @Composable
 fun NeedsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
-                onSessionOpenChanged: (Boolean) -> Unit = {}, onSearch: () -> Unit = {}) {
+                onSessionOpenChanged: (Boolean) -> Unit = {}, onOpenPage: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val snap by Needs.snapshot.collectAsState()
     ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = modifier, section = ClaudeSection.Needs,
         onSessionOpenChanged = onSessionOpenChanged,
         newNeedsCount = NeedsLogic.total(snap),
-        onRefreshExtra = { Needs.refresh(ctx); Needs.retryPending(ctx) }, onSearch = onSearch,
+        onRefreshExtra = { Needs.refresh(ctx); Needs.retryPending(ctx) }, onOpenPage = onOpenPage,
+        status = { HomeStatus(onOpenPage) },
         top = { NeedsSection(onLoggedOut) },
-        bottom = { open -> RunningNow(open) })
+        bottom = { open -> HomeTodo(onOpenPage); RunningNow(open); HomeActivity(onOpenPage) })
 }
 
 /** The open chat's waiting requests, above its composer. Takes no room when there is none. */

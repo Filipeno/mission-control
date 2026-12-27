@@ -34,12 +34,6 @@ class SizeLogicTest {
         assertEquals(1280, WidthLogic.cap(1920))
     }
 
-    @Test fun theSearchButtonLeavesOnReadingDownAndReturnsOnScrollingUp() {
-        assertTrue(FabLogic.hidden(now = false, dy = -20f))
-        assertFalse(FabLogic.hidden(now = true, dy = 20f))
-        assertTrue(FabLogic.hidden(now = true, dy = 1f))
-        assertFalse(FabLogic.hidden(now = false, dy = -1f))
-    }
 
     @Test fun chipsGoUnderTheTitleOnlyWithLargeText() {
         assertFalse(chipsBelow(1.0f))

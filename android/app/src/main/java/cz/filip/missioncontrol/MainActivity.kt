@@ -16,34 +16,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
-import cz.filip.missioncontrol.ui.SearchFab
-import cz.filip.missioncontrol.ui.cockpitWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Menu
-import cz.filip.missioncontrol.ui.WorkScreen
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.DateRange
+import cz.filip.missioncontrol.ui.*
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,28 +68,9 @@ import androidx.compose.ui.platform.testTag
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.Needs
 import cz.filip.missioncontrol.data.shouldLogOut
-import cz.filip.missioncontrol.ui.BoardScreen
-import cz.filip.missioncontrol.ui.ClaudeScreen
-import cz.filip.missioncontrol.ui.ClaudeSection
-import cz.filip.missioncontrol.ui.HomeSection
-import cz.filip.missioncontrol.ui.LegacyNeeds
-import cz.filip.missioncontrol.ui.MoreScreen
-import cz.filip.missioncontrol.ui.NeedsScreen
-import cz.filip.missioncontrol.ui.SystemsScreen
-import cz.filip.missioncontrol.ui.needsBadge
-import cz.filip.missioncontrol.ui.ArtifactsScreen
-import cz.filip.missioncontrol.ui.PaletteNav
-import cz.filip.missioncontrol.ui.PaletteSheet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import cz.filip.missioncontrol.ui.HomeScreen
-import cz.filip.missioncontrol.ui.LoginScreen
-import cz.filip.missioncontrol.ui.Mc
-import cz.filip.missioncontrol.ui.McTheme
-import cz.filip.missioncontrol.ui.RecordClassScreen
-import cz.filip.missioncontrol.ui.TodoCount
-import cz.filip.missioncontrol.ui.mcTag
 import cz.filip.missioncontrol.widget.McWidget
 
 internal data class Tab(val title: String, val icon: ImageVector)
@@ -105,20 +79,18 @@ internal val tabs = listOf(
     Tab(Tabs.titles[Tabs.OVERVIEW], Icons.Filled.Info),
     Tab(Tabs.titles[Tabs.NEEDS], Icons.Filled.Home),
     Tab(Tabs.titles[Tabs.CHATS], Icons.Filled.Email),
-    Tab(Tabs.titles[Tabs.BOARD], Icons.Filled.List),
+    Tab(Tabs.titles[Tabs.BOARD], Icons.Filled.DateRange),
     Tab(Tabs.titles[Tabs.SYSTEMS], Icons.Filled.Build),
-    Tab(Tabs.titles[Tabs.MORE], Icons.Filled.MoreVert),
+    Tab(Tabs.titles[Tabs.MORE], Icons.Filled.Settings),
     Tab(Tabs.titles[Tabs.QUEUE], Icons.Filled.Menu),
+    Tab(Tabs.titles[Tabs.PROJECTS], Icons.Filled.List),
 )
-
-private const val MORE_USAGE = 0
-private const val MORE_ROUTINES = 1
-private const val MORE_EXTRAS = 2
-private const val MORE_SETTINGS = 3
-private const val MORE_GRAPHIFY = 4
 
 class MainActivity : FragmentActivity() {
     companion object {
+        /** Set by "+ New": open the New session sheet (Chats), or the Add task form (Queue). */
+        val wantNewSession = mutableStateOf(false)
+        val wantAddTask = mutableStateOf(false)
         /** Set by the widget / a notification / a deep link: which tab to open (a Tabs constant), and whether to ask "Put the PC to sleep?". */
         val wantTab = mutableIntStateOf(-1)
         val wantSleep = mutableStateOf(false)
@@ -154,7 +126,7 @@ class MainActivity : FragmentActivity() {
         i.getStringExtra(Needs.EXTRA_NEEDS_ID)?.takeIf { it.isNotBlank() }?.let { wantNeedsId.value = it; wantTab.intValue = Tabs.NEEDS; i.removeExtra(Needs.EXTRA_NEEDS_ID) }
         i.getStringExtra(EXTRA_SESSION)?.takeIf { it.isNotBlank() }?.let { wantSession.value = it; wantTab.intValue = Tabs.CHATS; i.removeExtra(EXTRA_SESSION) }
         i.getStringExtra(EXTRA_DOC)?.takeIf { it.isNotBlank() }?.let { wantDoc.value = it; wantTab.intValue = Tabs.BOARD; wantBoard.intValue = Tabs.BOARD_DOCS; i.removeExtra(EXTRA_DOC) }
-        if (i.getBooleanExtra(McWidget.EXTRA_SLEEP, false)) { wantSleep.value = true; wantTab.intValue = Tabs.OVERVIEW; i.removeExtra(McWidget.EXTRA_SLEEP) }
+        if (i.getBooleanExtra(McWidget.EXTRA_SLEEP, false)) { wantSleep.value = true; wantTab.intValue = Tabs.SYSTEMS; wantSystems.intValue = Tabs.SYS_DEVICES; i.removeExtra(McWidget.EXTRA_SLEEP) }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -199,17 +171,23 @@ private fun prefs(c: android.content.Context) = c.applicationContext.getSharedPr
 private fun App(onLoggedIn: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var loggedIn by remember { mutableStateOf(Store.token(ctx) != null) }
-    // A deep link (widget, notification) names its tab; otherwise Needs when something waited last time, else the tab left last.
+    // A deep link (widget, notification) names its tab; otherwise Home when something waited last time, else the place left last.
+    fun wanted() = Tabs.route(MainActivity.wantTab.intValue, MainActivity.wantBoard.intValue, MainActivity.wantSystems.intValue)
     var selected by rememberSaveable {
         val target = MainActivity.wantTab.intValue
-        mutableIntStateOf(Tabs.startTab(target, prefs(ctx).getInt("last_needs", 0), prefs(ctx).getInt("last_tab", Tabs.NEEDS)))
+        mutableIntStateOf(if (Tabs.valid(target)) wanted().place
+            else Tabs.startTab(-1, prefs(ctx).getInt("last_needs", 0), prefs(ctx).getInt("last_tab", Tabs.NEEDS)))
     }
-    var boardSeg by rememberSaveable { mutableIntStateOf(Tabs.BOARD_DOCS) }
-    var sysSeg by rememberSaveable { mutableIntStateOf(Tabs.SYS_DEVICES) }
-    var moreSeg by rememberSaveable { mutableIntStateOf(MORE_USAGE) }
+    var page by rememberSaveable { mutableStateOf(if (Tabs.valid(MainActivity.wantTab.intValue)) wanted().page else "") }
+    // The place the gear was opened from: it stays lit and Back returns to it.
+    var origin by rememberSaveable { mutableIntStateOf(if (selected in Tabs.bar) selected else Tabs.NEEDS) }
     var recordClass by rememberSaveable { mutableStateOf(false) }
     var paletteOpen by rememberSaveable { mutableStateOf(false) }
     var artifactsFor by remember { mutableStateOf<Pair<String, String>?>(null) }   // chatId to title
+    fun go(place: Int, to: String = "") {
+        if (place in Tabs.bar) origin = place
+        selected = place; page = to; recordClass = false; artifactsFor = null
+    }
     // Which tab has an open session (Chats/Needs), -1 = none. The bottom nav hides inside an
     // open session (D02: keyboard + composer need the height; back arrow is in the header),
     // and only for that tab, so a deep link to another tab still shows the nav.
@@ -218,18 +196,25 @@ private fun App(onLoggedIn: () -> Unit) {
     // here and restored when the tab comes back.
     val tabHolder = rememberSaveableStateHolder()
     var userChose by rememberSaveable { mutableStateOf(MainActivity.wantTab.intValue >= 0) }
-    val logout = { Store.setToken(ctx, null); Store.setDeskChats(ctx, ""); cz.filip.missioncontrol.ui.DeskChatsCache.chats = null; EventService.stop(ctx); loggedIn = false; recordClass = false }
-    val openSettings = { selected = Tabs.MORE; moreSeg = MORE_SETTINGS; recordClass = false }
+    val logout = { Store.setToken(ctx, null); Store.setDeskChats(ctx, ""); DeskChatsCache.chats = null; EventService.stop(ctx); loggedIn = false; recordClass = false }
+    val openSettings = { userChose = true; go(Tabs.MORE, Pages.SETTINGS) }
+    val openPage: (String) -> Unit = { to -> userChose = true; page = to }
 
-    BackHandler(enabled = selected !in Tabs.bar && !recordClass && artifactsFor == null) { selected = Tabs.MORE }
+    // The top arrow does what system Back does, so an open document or to-do closes to its list first.
+    val backPresses = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    BackHandler(enabled = (page.isNotEmpty() || selected == Tabs.MORE) && !recordClass && artifactsFor == null) {
+        if (page.isNotEmpty()) page = Pages.parent(page) else go(origin)
+    }
     BackHandler(enabled = recordClass) { recordClass = false }
     BackHandler(enabled = artifactsFor != null) { artifactsFor = null }
     val want = MainActivity.wantTab.intValue
-    LaunchedEffect(want) { if (want >= 0) { selected = want; userChose = true; recordClass = false; MainActivity.wantTab.intValue = -1 } }
-    val wb = MainActivity.wantBoard.intValue
-    LaunchedEffect(wb) { if (wb >= 0) { boardSeg = wb; MainActivity.wantBoard.intValue = -1 } }
-    val ws = MainActivity.wantSystems.intValue
-    LaunchedEffect(ws) { if (ws >= 0) { sysSeg = ws; MainActivity.wantSystems.intValue = -1 } }
+    LaunchedEffect(want) {
+        if (want >= 0) {
+            val r = wanted()
+            go(r.place, r.page); userChose = true
+            MainActivity.wantTab.intValue = -1; MainActivity.wantBoard.intValue = -1; MainActivity.wantSystems.intValue = -1
+        }
+    }
 
     // The Needs data layer lives here, not in the Needs screen, so the badge is right on every tab.
     val snap by Needs.snapshot.collectAsState()
@@ -241,16 +226,18 @@ private fun App(onLoggedIn: () -> Unit) {
         if (Needs.refresh(ctx).shouldLogOut) logout()
     }
     LaunchedEffect(needsSeq) { if (loggedIn && needsSeq >= 0 && Needs.refresh(ctx).shouldLogOut) logout() }
-    androidx.lifecycle.compose.LifecycleResumeEffect(loggedIn, selected) {
+    val onHome = selected == Tabs.NEEDS && page.isEmpty()
+    val onChats = selected == Tabs.CHATS && page.isEmpty()
+    androidx.lifecycle.compose.LifecycleResumeEffect(loggedIn, onHome, onChats) {
         var on = loggedIn
         val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
             while (on) {
                 delay(20_000)
-                if (selected != Tabs.NEEDS) {
+                if (!onHome) {
                     if (Needs.needsAvailable.value && Needs.refresh(ctx).shouldLogOut) { logout(); break }
                     Needs.retryPending(ctx)
                 }
-                if (selected != Tabs.NEEDS && selected != Tabs.CHATS) runCatching {
+                if (!onHome && !onChats) runCatching {
                     val d = withContext(kotlinx.coroutines.Dispatchers.IO) { Api.get(ctx, "/api/claude") }
                     val l = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Api.get(ctx, "/api/sessions") }.getOrNull() }
                     LegacyNeeds.count = LegacyNeeds.countOf(d, l)
@@ -260,41 +247,51 @@ private fun App(onLoggedIn: () -> Unit) {
         onPauseOrDispose { on = false; job.cancel() }
     }
     // First answer of a cold start: if something waits and the user has not chosen a tab, land on Needs.
-    LaunchedEffect(snap != null) { if (snap != null && !userChose && badge > 0) { selected = Tabs.NEEDS; userChose = true } }
+    LaunchedEffect(snap != null) { if (snap != null && !userChose && badge > 0) { go(Tabs.NEEDS); userChose = true } }
     LaunchedEffect(selected) { prefs(ctx).edit().putInt("last_tab", selected).apply() }
     LaunchedEffect(badge) { prefs(ctx).edit().putInt("last_needs", badge).apply() }
 
-    LaunchedEffect(selected, boardSeg, sysSeg, moreSeg, sessionOpenTab) { SearchFab.hidden = false }
-    val ime = WindowInsets.ime
-    val density = LocalDensity.current
-    val typing by remember(ime, density) { androidx.compose.runtime.derivedStateOf { ime.getBottom(density) > 0 } }
+    // Inside an open chat both bars go: the keyboard and the composer need the height.
+    val inChat = page.isEmpty() && sessionOpenTab == selected
+    val bars = loggedIn && !recordClass && artifactsFor == null && !inChat
     Scaffold(
         containerColor = Mc.Bg,
         contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
-        floatingActionButton = {
-            // Hidden inside an open session like the bottom nav: there it overlapped the composer's mic/send.
-            // Also away while typing or reading further down, and above the idea box: it covered that box's Send.
-            // Home has none: its search button sits in the header, where it covers no answer button.
-            if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected && !typing && !SearchFab.hidden &&
-                selected != Tabs.NEEDS) FloatingActionButton(
-                onClick = { paletteOpen = true },
-                containerColor = Mc.Accent, contentColor = Mc.OnAccent,
-                modifier = Modifier.padding(bottom = if (selected == Tabs.CHATS) SearchFab.dock else 0.dp).testTag("mc-palette-fab").semantics { contentDescription = "Search, command palette" },
-            ) { Icon(Icons.Filled.Search, contentDescription = null) }
+        topBar = {
+            if (bars) Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout)), contentAlignment = Alignment.TopCenter) {
+                TopBar(
+                    title = when { page.isNotEmpty() -> Pages.title(page); else -> Tabs.titles[selected] },
+                    onBack = if (page.isNotEmpty()) ({ backPresses?.onBackPressed() ?: run { page = Pages.parent(page) } }) else null,
+                    gearLit = selected == Tabs.MORE,
+                    onSearch = { paletteOpen = true },
+                    onNew = { item ->
+                        userChose = true
+                        when (item) {
+                            NewItem.Chat -> { go(Tabs.CHATS); MainActivity.wantNewChatEngine.value = " " }
+                            NewItem.Session -> { go(Tabs.CHATS); MainActivity.wantNewSession.value = true }
+                            NewItem.Task -> { go(Tabs.CHATS, Pages.QUEUE); MainActivity.wantAddTask.value = true }
+                            NewItem.Idea -> go(Tabs.PROJECTS, Pages.IDEAS)
+                            NewItem.Inbox -> go(selected, Pages.INBOX)
+                            NewItem.Record -> recordClass = true
+                        }
+                    },
+                    onGear = { userChose = true; go(Tabs.MORE) },
+                )
+            }
         },
         bottomBar = {
-            if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected) NavigationBar(containerColor = Mc.Nav) {
+            if (bars) NavigationBar(containerColor = Mc.Nav) {
                 Tabs.bar.forEach { i ->
                     val tab = tabs[i]
                     val count = if (i == Tabs.NEEDS) badge else 0
                     NavigationBarItem(
-                        selected = i == Tabs.barFor(selected),
-                        onClick = { selected = i; userChose = true },
+                        selected = i == if (selected in Tabs.bar) selected else origin,
+                        onClick = { go(i); userChose = true },
                         icon = {
                             if (count > 0) BadgedBox(badge = { Badge { Text("$count") } }) { Icon(tab.icon, contentDescription = null) }
                             else Icon(tab.icon, contentDescription = null)
                         },
-                        label = { cz.filip.missioncontrol.ui.CapFontScale { val narrow = cz.filip.missioncontrol.ui.narrowWindow(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
+                        label = { CapFontScale { val narrow = narrowWindow(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
                             Text(tab.title, fontSize = if (narrow) 10.sp else 11.sp, letterSpacing = if (narrow) 0.sp else androidx.compose.ui.unit.TextUnit.Unspecified, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
                         modifier = Modifier.testTag("mc-tab-" + tab.title.lowercase()).semantics { if (count > 0) contentDescription = "${tab.title}, $count waiting" },
                         colors = NavigationBarItemDefaults.colors(
@@ -308,19 +305,19 @@ private fun App(onLoggedIn: () -> Unit) {
         },
     ) { inner ->
         // consumeWindowInsets: the screens' own imePadding must not add the bottom bar's height a second time.
-        Column(Modifier.padding(inner).consumeWindowInsets(inner).fillMaxSize().nestedScroll(SearchFab.scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (loggedIn && Updater.updateAvailable && !(selected == Tabs.MORE && moreSeg == MORE_SETTINGS)) {
+        Column(Modifier.padding(inner).consumeWindowInsets(inner).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (loggedIn && Updater.updateAvailable && page != Pages.SETTINGS) {
                 Text("Update ${Updater.latest?.name} available · tap to install", color = Mc.OnAccent, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Mc.Warn).mcTag("mc-main-open-settings").clickable { openSettings() }
                         .padding(horizontal = 16.dp, vertical = 12.dp))
             }
-            val wide = loggedIn && artifactsFor == null && !recordClass && selected == Tabs.MORE   // More caps itself: its graph is full width
-            val m = if (wide) Modifier.weight(1f) else Modifier.weight(1f).cockpitWidth()
+            val full = loggedIn && artifactsFor == null && !recordClass && page == Pages.GRAPHIFY   // the graph uses the whole window
+            val m = if (full) Modifier.weight(1f) else Modifier.weight(1f).cockpitWidth()
             val holderKey = when {
                 !loggedIn -> "login"
                 artifactsFor != null -> "artifacts"
                 recordClass -> "record"
-                else -> "tab:$selected"
+                else -> "tab:$selected:$page"
             }
             tabHolder.SaveableStateProvider(holderKey) {
                 when {
@@ -329,22 +326,41 @@ private fun App(onLoggedIn: () -> Unit) {
                         chatId = artifactsFor!!.first, chatTitle = artifactsFor!!.second,
                         onBack = { artifactsFor = null }, onLoggedOut = logout, modifier = m)
                     recordClass -> RecordClassScreen(onBack = { recordClass = false }, modifier = m)
-                    selected == Tabs.OVERVIEW -> HomeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
-                        onOpenTodos = { selected = Tabs.BOARD; boardSeg = Tabs.BOARD_TODO }, onOpenRecord = { recordClass = true },
-                        sleepAsk = MainActivity.wantSleep.value, onSleepAsked = { MainActivity.wantSleep.value = false },
-                        section = HomeSection.Overview, onOpenNeeds = { selected = Tabs.NEEDS; userChose = true })
-                    selected == Tabs.NEEDS -> NeedsScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
-                        onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.NEEDS else if (sessionOpenTab == Tabs.NEEDS) -1 else sessionOpenTab },
-                        onSearch = { paletteOpen = true })
+                    page.startsWith(Pages.PROJECT) -> ProjectPage(page.removePrefix(Pages.PROJECT), logout, m)
+                    page == Pages.QUEUE -> WorkScreen(onLoggedOut = logout, modifier = m,
+                        onOpenChat = { id -> MainActivity.wantSession.value = id; userChose = true; go(Tabs.CHATS) })
+                    page == Pages.AGENTS -> AgentsScreen(onLoggedOut = logout, modifier = m)
+                    page == Pages.TODO -> TodoScreen(openSettings, logout, m)
+                    page == Pages.ACTIVITY -> HomeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
+                        onOpenTodos = { openPage(Pages.TODO) }, onOpenRecord = { recordClass = true },
+                        section = HomeSection.Overview, onOpenNeeds = { go(Tabs.NEEDS); userChose = true })
+                    page == Pages.INBOX -> InboxPage(m)
+                    page == Pages.DOCS -> DocsScreen(openSettings, logout, m)
+                    page == Pages.PLAN -> PlanScreen(openSettings, logout, m)
+                    page == Pages.IDEAS -> IdeasPage(logout, m)
+                    page == Pages.SCHOOL -> SchoolPage(openPage, onRecord = { recordClass = true }, modifier = m)
+                    page == Pages.HARDWARE -> SystemScreen(openSettings, logout, m)
+                    page == Pages.LIMITS -> LimitsScreen(openPage, m)
+                    page == Pages.USAGE -> UsageScreen(logout, m)
+                    page == Pages.QUOTA -> QuotaScreen(logout, m)
+                    page == Pages.HELPERS -> ClaudeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m, section = ClaudeSection.Usage)
+                    page == Pages.RULES -> RulesScreen(logout, m)
+                    page == Pages.SETTINGS -> SettingsScreen(onBack = {}, onLoggedOut = logout, modifier = m, showBack = false)
+                    page == Pages.ROUTINES -> RoutinesScreen(onLoggedOut = logout, modifier = m)
+                    page == Pages.OFFLOAD -> OffloadScreen(onLoggedOut = logout, modifier = m)
+                    page == Pages.GRAPHIFY -> GraphifyScreen(onLoggedOut = logout, modifier = m)
+                    page == Pages.EXTRAS -> ExtrasScreen(onLoggedOut = logout, modifier = m)
                     selected == Tabs.CHATS -> ClaudeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m, section = ClaudeSection.Chats,
+                        onOpenPage = openPage,
                         onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.CHATS else if (sessionOpenTab == Tabs.CHATS) -1 else sessionOpenTab })
-                    selected == Tabs.QUEUE -> WorkScreen(onLoggedOut = logout, modifier = m,
-                        onOpenChat = { id -> MainActivity.wantSession.value = id; selected = Tabs.CHATS; userChose = true })
-                    selected == Tabs.BOARD -> BoardScreen(seg = boardSeg, onSeg = { boardSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
-                    selected == Tabs.SYSTEMS -> SystemsScreen(seg = sysSeg, onSeg = { sysSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m)
-                    else -> MoreScreen(seg = moreSeg, onSeg = { moreSeg = it }, onSettings = openSettings, onLoggedOut = logout, modifier = m,
-                        onOpenOverview = { selected = Tabs.OVERVIEW; userChose = true },
-                        onOpenBoard = { selected = Tabs.BOARD; userChose = true })
+                    selected == Tabs.PROJECTS -> ProjectsScreen(openPage, m)
+                    selected == Tabs.SYSTEMS -> HomeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m, section = HomeSection.Devices,
+                        sleepAsk = MainActivity.wantSleep.value, onSleepAsked = { MainActivity.wantSleep.value = false },
+                        extra = { DevicesExtra(openPage, logout) })
+                    selected == Tabs.MORE -> GearScreen(openPage, logout, m)
+                    else -> NeedsScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
+                        onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.NEEDS else if (sessionOpenTab == Tabs.NEEDS) -1 else sessionOpenTab },
+                        onOpenPage = openPage)
                 }
             }
         }
@@ -352,26 +368,26 @@ private fun App(onLoggedIn: () -> Unit) {
     if (loggedIn && paletteOpen) PaletteSheet(
         nav = PaletteNav(
             onOpenChat = { chatId, _ ->
-                selected = Tabs.CHATS; userChose = true
+                go(Tabs.CHATS); userChose = true
                 MainActivity.wantSession.value = chatId
             },
             onOpenNeeds = { needsId ->
-                selected = Tabs.NEEDS; userChose = true
+                go(Tabs.NEEDS); userChose = true
                 if (needsId.isNotBlank()) MainActivity.wantNeedsId.value = needsId
             },
             onOpenPlan = { needsId, _ ->
-                selected = Tabs.NEEDS; userChose = true
+                go(Tabs.NEEDS); userChose = true
                 if (needsId.isNotBlank()) MainActivity.wantNeedsId.value = needsId
             },
             onNewChat = { engine, _ ->
-                selected = Tabs.CHATS; userChose = true
+                go(Tabs.CHATS); userChose = true
                 MainActivity.wantNewChatEngine.value = engine.ifBlank { " " }
             },
             onOpenArtifacts = { chatId, title -> artifactsFor = chatId to title },
             onLoggedOut = logout,
-            onOpenExtras = { selected = Tabs.MORE; moreSeg = MORE_EXTRAS; userChose = true },
+            onOpenExtras = { go(Tabs.MORE, Pages.EXTRAS); userChose = true },
             onOpenGraphify = { q ->
-                selected = Tabs.MORE; moreSeg = MORE_GRAPHIFY; userChose = true
+                go(Tabs.MORE, Pages.GRAPHIFY); userChose = true
                 MainActivity.wantGraphify.value = q
             },
         ),

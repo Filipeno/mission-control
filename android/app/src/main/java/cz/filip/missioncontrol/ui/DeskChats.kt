@@ -24,6 +24,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import cz.filip.missioncontrol.Pages
+import cz.filip.missioncontrol.data.Needs
+import cz.filip.missioncontrol.data.WorkApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -64,7 +69,7 @@ import kotlinx.coroutines.launch
 object DeskChatsCache { var chats: List<DeskChatSummary>? = null; var hidden: Boolean = false }
 
 @Composable
-fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
+fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, onOpenPage: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var chats by remember { mutableStateOf(DeskChatsCache.chats ?: decodeDeskChats(Store.deskChats(ctx)).also { DeskChatsCache.chats = it }) }
@@ -149,13 +154,9 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
 
     if (hidden) return
     val all = chats.orEmpty()
-    StatStrip(listOf(
-        workingCount(all.map { it.state }).toString() to "working",
-        needsBadge().toString() to "needs",
-        all.size.toString() to "sessions",
-        (weekPct?.let { "$it%" } ?: "—") to "week",
-    ))
-    Spacer(Modifier.height(8.dp))
+    val tasks = workItems()
+    val snap by Needs.snapshot.collectAsState()
+    val needs = needsByChat(snap)
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = query, onValueChange = { query = it }, singleLine = true,
@@ -178,32 +179,43 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
                 Spacer(Modifier.fillMaxWidth(0.35f).heightIn(min = 11.dp).clip(RoundedCornerShape(6.dp)).background(Mc.ButtonDark))
             } }
         }
-        rows.isEmpty() -> Text("No mc-desk chats yet. Start one with New chat.", color = Mc.Muted, fontSize = 14.sp)
         else -> {
-            val sections = DeskChatSections.sections(rows, query)
-            if (sections.total == 0) {
+            if (rows.isEmpty()) Text("No mc-desk chats yet. Start one with + New.", color = Mc.Muted, fontSize = 14.sp)
+            val shownLater = LaterTasks.startsLater(tasks, query)
+            // Only a chat whose task card is on screen leaves the other groups; the card opens it.
+            val g = ChatGroups.group(rows, query, needs.keys, shownLater.map { it.chatId }.toSet())
+            if (rows.isNotEmpty() && g.total == 0 && shownLater.isEmpty()) {
                 Text("No chats match “${query.trim()}” (archived chats are searched too).",
                     color = Mc.Muted, fontSize = 14.sp)
             }
-            if (sections.pinned.isNotEmpty()) {
-                Label("Pinned")
-                sections.pinned.forEach { chat ->
-                    DeskChatRow(chat, pending[chat.id], onOpen,
-                        onPin = { applyOrg(chat, pinned = false, verb = "Unpinning…", doneText = "Unpinned") },
+            val row: @Composable (DeskChatSummary) -> Unit = { chat ->
+                key(chat.id) {
+                    DeskChatRow(chat, pending[chat.id], needs[chat.id], onOpen,
+                        onPin = {
+                            if (chat.pinned) applyOrg(chat, pinned = false, verb = "Unpinning…", doneText = "Unpinned")
+                            else applyOrg(chat, pinned = true, verb = "Pinning…", doneText = "Pinned")
+                        },
                         onRename = { renameFor = chat; renameText = chat.title },
-                        onArchive = { applyOrg(chat, archived = true, verb = "Archiving…", doneText = "Archived") })
+                        onArchive = {
+                            if (chat.archived) applyOrg(chat, archived = false, verb = "Unarchiving…", doneText = "Unarchived")
+                            else applyOrg(chat, archived = true, verb = "Archiving…", doneText = "Archived")
+                        })
                 }
             }
-            if (sections.recent.isNotEmpty()) {
-                Label(if (sections.pinned.isEmpty()) "Recent · last used first" else "Recent")
-                sections.recent.forEach { chat ->
-                    DeskChatRow(chat, pending[chat.id], onOpen,
-                        onPin = { applyOrg(chat, pinned = true, verb = "Pinning…", doneText = "Pinned") },
-                        onRename = { renameFor = chat; renameText = chat.title },
-                        onArchive = { applyOrg(chat, archived = true, verb = "Archiving…", doneText = "Archived") })
+            if (g.needs.isNotEmpty()) { Label("Needs you"); g.needs.forEach { row(it) } }
+            if (g.working.isNotEmpty()) { Label("Working"); g.working.forEach { row(it) } }
+            if (shownLater.isNotEmpty()) {
+                Label("Starts later")
+                shownLater.forEach { w ->
+                    McCard(onClick = { rows.firstOrNull { it.id == w.chatId }?.let(onOpen) ?: onOpenPage(Pages.QUEUE) }, modifier = Modifier.mcTag(keyedTag("mc-chats-later", w.id))) {
+                        Text(w.title, color = Mc.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(w.reason.ifBlank { WorkApi.stateWord(w.state) }, color = Mc.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
-            if (sections.archived.isNotEmpty()) {
+            if (g.pinned.isNotEmpty()) { Label("Pinned"); g.pinned.forEach { row(it) } }
+            if (g.earlier.isNotEmpty()) { Label("Earlier"); g.earlier.forEach { row(it) } }
+            if (g.archived.isNotEmpty()) {
                 val searching = query.isNotBlank()
                 val open = archivedOpen || searching
                 Row(
@@ -213,22 +225,18 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Label("Archived · ${sections.archived.size}" + if (searching) " · search matches" else "")
+                    Label("Archived · ${g.archived.size}" + if (searching) " · search matches" else "")
                     Spacer(Modifier.weight(1f))
                     if (!searching) Text(if (open) "Hide" else "Show", color = Mc.Accent, fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
-                if (open) sections.archived.forEach { chat ->
-                    DeskChatRow(chat, pending[chat.id], onOpen,
-                        onPin = {
-                            if (chat.pinned) applyOrg(chat, pinned = false, verb = "Unpinning…", doneText = "Unpinned")
-                            else applyOrg(chat, pinned = true, verb = "Pinning…", doneText = "Pinned")
-                        },
-                        onRename = { renameFor = chat; renameText = chat.title },
-                        onArchive = { applyOrg(chat, archived = false, verb = "Unarchiving…", doneText = "Unarchived") })
-                }
+                if (open) g.archived.forEach { row(it) }
             }
         }
+    }
+    Row(Modifier.fillMaxWidth()) {
+        TextButton(onClick = { onOpenPage(Pages.QUEUE) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).mcTag("mc-chats-queue")) { Text("Queue: all tasks", color = Mc.Accent) }
+        TextButton(onClick = { onOpenPage(Pages.AGENTS) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).mcTag("mc-chats-agents")) { Text("Helper jobs", color = Mc.Accent) }
     }
 
     renameFor?.let { chat ->
@@ -263,7 +271,7 @@ fun DeskChatsSection(onOpen: (DeskChatSummary) -> Unit, weekPct: Int? = null) {
 /** One chat card: status dot, title/sub, ctx + AUTO chips, pending label, ⋮ org menu. */
 @Composable
 private fun DeskChatRow(
-    chat: DeskChatSummary, pendingVerb: String?, onOpen: (DeskChatSummary) -> Unit,
+    chat: DeskChatSummary, pendingVerb: String?, need: String?, onOpen: (DeskChatSummary) -> Unit,
     onPin: () -> Unit, onRename: () -> Unit, onArchive: () -> Unit,
 ) {
     var menuOpen by remember(chat.id) { mutableStateOf(false) }
@@ -283,7 +291,7 @@ private fun DeskChatRow(
                         maxLines = 1, softWrap = false)
                 }
             } else {
-                chat.contextPct?.let { pct ->
+                chat.contextPct?.takeIf { it >= 65 }?.let { pct ->
                     if (!below) Spacer(Modifier.width(8.dp))
                     Text("ctx $pct%", color = if (pct >= 85) Mc.Bad else if (pct >= 65) Mc.Warn else Mc.Accent,
                         fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
@@ -291,7 +299,7 @@ private fun DeskChatRow(
                             .padding(horizontal = 7.dp, vertical = 4.dp))
                 }
                 if (chat.auto) {
-                    if (!below || chat.contextPct != null) Spacer(Modifier.width(8.dp))
+                    if (!below || (chat.contextPct ?: 0) >= 65) Spacer(Modifier.width(8.dp))
                     val working = chat.state.lowercase() in setOf("working", "running", "busy")
                     Text("AUTO", color = if (working) Mc.OnAccent else Mc.Accent, fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
@@ -316,7 +324,7 @@ private fun DeskChatRow(
                 Text(chat.title.ifBlank { chat.engine.ifBlank { chat.id } },
                     color = if (chat.archived) Mc.Muted else Mc.Text, fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = listOf(
+                val sub = need ?: listOf(
                     shortModel(chat.model).ifBlank { chat.engine }, chat.state,
                     NeedsLogic.relTime(chat.lastActivity),
                     chat.queueCount?.takeIf { it > 0 }?.let { "queued $it" } ?: "",
@@ -324,9 +332,9 @@ private fun DeskChatRow(
                     if (chat.pinned) "pinned" else "",
                     if (chat.archived) "archived" else "",
                 ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                if (sub.isNotBlank()) Text(sub, color = Mc.Muted, fontSize = 11.sp,
+                if (sub.isNotBlank()) Text(sub, color = if (need != null) Mc.Warn else Mc.Muted, fontSize = 11.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (below && (pendingVerb != null || chat.contextPct != null || chat.auto)) Box(Modifier.padding(top = 4.dp)) { chips() }
+                if (below && (pendingVerb != null || (chat.contextPct ?: 0) >= 65 || chat.auto)) Box(Modifier.padding(top = 4.dp)) { chips() }
             }
             if (!below) chips()
             // Pin, rename and archive are kept by the host that runs the chat: not offered for a laptop row.

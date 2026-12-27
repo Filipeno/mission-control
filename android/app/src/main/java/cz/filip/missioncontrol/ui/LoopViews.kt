@@ -113,9 +113,8 @@ private fun StatusChip(status: String) {
 }
 
 @Composable
-private fun ScreenHeader(title: String, onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 12.dp, end = 16.dp)) {
-        IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-loop-back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Text) }
+private fun ScreenHeader(title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp)) {
         Text(title, color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f))
     }
@@ -137,7 +136,7 @@ fun LoopTasksScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onLoggedOut: (
     val env = rememberEnvelope("/api/system/loop/tasks", onLoggedOut) { 10_000 }
     val tasks = env?.data?.optJSONArray("tasks").objs()
     Column(modifier.fillMaxSize()) {
-        ScreenHeader("How it thinks", onBack)
+        ScreenHeader("How it thinks")
         val problem = envProblem(env)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -202,7 +201,7 @@ fun LoopTaskScreen(id: String, onBack: () -> Unit, onLoggedOut: () -> Unit, modi
     }
 
     Column(modifier.fillMaxSize()) {
-        ScreenHeader("Task $id", onBack)
+        ScreenHeader("Task $id")
         val problem = envProblem(env)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -440,7 +439,7 @@ fun LoopChatScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
     }
 
     Column(modifier.fillMaxSize().imePadding()) {
-        ScreenHeader("Chat", onBack)
+        ScreenHeader("Chat")
         Text("Local model, LAN/VPN only", color = Mc.Muted, fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Mc.Card)
                 .padding(horizontal = 12.dp, vertical = 8.dp))

@@ -1,0 +1,99 @@
+# Home status and to-do, the Chats groups and Devices (Sleep asks first).
+# Run after 00-login.yaml.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-status"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-home-todos"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-home-todos"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 20000
+- tapOn:
+    id: "mc-top-back"
+# the cards load again after coming back and push the rows down
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-row-approval-fixture-a1"
+    timeout: 20000
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "mc-home-activity"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-home-activity"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 20000
+- back
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible:
+      id: "mc-chats-search"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "Fixture nightly check"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-queue"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-chats-queue"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 20000
+- tapOn:
+    id: "mc-top-back"
+- tapOn:
+    id: "mc-tab-devices"
+- tapOn:
+    id: "mc-home-sleep"
+- extendedWaitUntil:
+    visible:
+      id: "mc-dialog-sleep"
+    timeout: 5000
+- tapOn: "Cancel"
+- scrollUntilVisible:
+    element:
+      id: "mc-devices-lab"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-devices-lab"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 20000
+- tapOn:
+    id: "mc-top-back"
+- tapOn:
+    id: "mc-tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-fab"
+    timeout: 20000

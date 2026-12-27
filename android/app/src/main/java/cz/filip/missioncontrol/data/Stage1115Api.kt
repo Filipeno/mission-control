@@ -16,7 +16,9 @@ import java.net.URLEncoder
 class AdvisorProject(val name: String, val path: String, val hasExtension: Boolean)
 class AdvisorSuggestion(val id: String, val project: String, val kind: String,
                         val title: String, val reason: String, val expectedSaving: String,
-                        val status: String, val source: String)
+                        val status: String, val source: String,
+                        /** False when mc-desk has no files for it, so "Do it" would be refused. */
+                        val canApply: Boolean = true)
 class WhatsNew(val due: Boolean, val lastScan: String, val items: List<String>)
 class AdvisorData(val projects: List<AdvisorProject>, val suggestions: List<AdvisorSuggestion>,
                   val whatsnew: WhatsNew, val applied: List<String>)
@@ -60,7 +62,7 @@ object Stage1115Parse {
         if (id.isBlank() || (title.isBlank() && kind.isBlank())) return null
         return AdvisorSuggestion(id, s.optString("project"), kind, title,
             s.optString("reason"), label(s, "expected_saving"),
-            s.optString("status").ifBlank { "proposed" }, s.optString("source"))
+            s.optString("status").ifBlank { "open" }, s.optString("source"), s.optBoolean("can_apply", true))
     }
 
     fun advisor(o: JSONObject): AdvisorData {
@@ -112,14 +114,14 @@ object Stage1115Parse {
 object Stage1115 {
     fun advisor(c: Context): AdvisorData = Stage1115Parse.advisor(Api.get(c, "/api/advisor"))
     fun scan(c: Context, project: String): AdvisorData =
-        Stage1115Parse.advisor(Api.post(c, "/api/advisor/scan",
+        Stage1115Parse.advisor(Api.relayPost(c, "/api/advisor/scan",
             JSONObject().put("project", project)))
     fun apply(c: Context, id: String): JSONObject =
-        Api.post(c, "/api/advisor/apply", JSONObject().put("id", id))
+        Api.relayPost(c, "/api/advisor/apply", JSONObject().put("id", id))
     fun undo(c: Context, id: String): JSONObject =
-        Api.post(c, "/api/advisor/undo", JSONObject().put("id", id))
+        Api.relayPost(c, "/api/advisor/undo", JSONObject().put("id", id))
     fun dismiss(c: Context, id: String): JSONObject =
-        Api.post(c, "/api/advisor/dismiss", JSONObject().put("id", id))
+        Api.relayPost(c, "/api/advisor/dismiss", JSONObject().put("id", id))
     fun extensions(c: Context, project: String = ""): ExtensionsData {
         val path = if (project.isBlank()) "/api/extensions"
             else "/api/extensions?project=" +

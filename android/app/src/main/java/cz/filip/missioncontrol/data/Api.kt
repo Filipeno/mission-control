@@ -6,7 +6,10 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-class ApiError(val code: Int, message: String) : Exception(message)
+class ApiError(val code: Int, message: String, val detail: String = "") : Exception(message) {
+    /** The server's sentence when it sent one ([message] is then often only its error code). */
+    val plain: String get() = detail.ifBlank { message ?: "Failed" }
+}
 
 /** One HTTP answer from mc-pi: status and parsed JSON body ({} when the body was not JSON). */
 class RawReply(val status: Int, val json: JSONObject)
@@ -15,7 +18,7 @@ class RawReply(val status: Int, val json: JSONObject)
 object Api {
     fun call(c: Context, method: String, path: String, body: JSONObject? = null, timeoutMs: Int = 8000, token: String? = Store.token(c)): JSONObject {
         val r = raw(c, method, path, body?.toString(), timeoutMs, token)
-        if (r.status >= 400) throw ApiError(r.status, r.json.optString("error").ifBlank { "Error ${r.status}" })
+        if (r.status >= 400) throw ApiError(r.status, r.json.optString("error").ifBlank { "Error ${r.status}" }, r.json.optString("detail"))
         return r.json
     }
 
@@ -129,6 +132,9 @@ object Api {
             conn.disconnect()
         }
     }
+
+    /** A write mc-pi hands on to the PC: mc-pi waits up to 15 s for it, so the phone waits longer than that. */
+    fun relayPost(c: Context, path: String, body: JSONObject) = call(c, "POST", path, body, timeoutMs = 20_000)
 
     fun get(c: Context, path: String) = call(c, "GET", path)
     fun post(c: Context, path: String, body: JSONObject = JSONObject()) = call(c, "POST", path, body)

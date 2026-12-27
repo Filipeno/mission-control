@@ -1,21 +1,73 @@
-# Every bottom tab is reachable by its automation tag (v0.27.33+).
-# Run after 00-login.yaml (same installed app, state kept).
+# The four places, the gear, Search and + New are all there.
+# Run after 00-login.yaml.
 appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
     id: "mc-tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-status"
+    timeout: 20000
 - tapOn:
     id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible:
+      id: "mc-chats-search"
+    timeout: 20000
 - tapOn:
-    id: "mc-tab-more"
+    id: "mc-tab-projects"
+- extendedWaitUntil:
+    visible:
+      id: "mc-projects-ideas"
+    timeout: 20000
 - tapOn:
-    id: "mc-more-board"
+    id: "mc-tab-devices"
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-sleep"
+    timeout: 20000
 - tapOn:
-    id: "mc-tab-systems"
+    id: "mc-top-gear"
+- extendedWaitUntil:
+    visible:
+      id: "mc-gear-limits"
+    timeout: 20000
 - tapOn:
-    id: "mc-tab-more"
+    id: "mc-top-new"
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-chat"
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-session"
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-task"
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-idea"
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-inbox"
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-record"
+    timeout: 5000
+- back
+- back
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-sleep"
+    timeout: 20000
 - tapOn:
     id: "mc-tab-home"
-- assertVisible:
-    id: "mc-palette-fab"
+- extendedWaitUntil:
+    visible:
+      id: "mc-palette-fab"
+    timeout: 20000

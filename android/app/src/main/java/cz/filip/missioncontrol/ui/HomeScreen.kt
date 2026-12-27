@@ -84,7 +84,8 @@ enum class HomeSection { Overview, Devices }
 @Composable
 fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                sleepAsk: Boolean = false, onSleepAsked: () -> Unit = {}, onOpenTodos: () -> Unit = {},
-               onOpenRecord: () -> Unit = {}, section: HomeSection = HomeSection.Overview, onOpenNeeds: () -> Unit = {}) {
+               onOpenRecord: () -> Unit = {}, section: HomeSection = HomeSection.Overview, onOpenNeeds: () -> Unit = {},
+               extra: @Composable () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -158,18 +159,6 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f)) { Header(if (section == HomeSection.Overview) "Overview" else "Devices") }
-                val (net, good) = netLabel(ctx, error == null && data != null)
-                CapFontScale(ROW_FONT_SCALE) { Text(
-                    net, color = if (good) Mc.Good else Mc.Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50))
-                        .background(if (good) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
-                ) }
-                IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-home-settings").padding(bottom = 2.dp).size(48.dp)) {
-                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
-                }
-            }
             error?.let {
                 McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) }
             }
@@ -189,18 +178,6 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 Recent(d.optJSONArray("recent"))
                 return@Column
             }
-            d.optJSONObject("hosts")?.optJSONObject("laptop")?.let { lap ->
-                HostCard(lap, busy, onWake = { act("/api/hosts/laptop/wake", ok = "Wake sent (not confirmed until the laptop answers)") },
-                    onChanged = { scope.launch { delay(600); load(force = true) } })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RoomTile((d.optJSONObject("room") ?: JSONObject()), Modifier.weight(1f))
-                LightsTile((d.optJSONObject("lights") ?: JSONObject()), Modifier.weight(1f)) { on ->
-                    if (!busy) act("/api/lights", JSONObject().put("on", on)) { h ->
-                        h.getJSONObject("lights").put("applied", if (on) "on" else "off").put("want", if (on) "on" else "off")
-                    }
-                }
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AutoSleepTile((d.optJSONObject("autosleep") ?: JSONObject()), Modifier.weight(1f)) { path, body ->
                     act(path, body) { h ->
@@ -212,6 +189,21 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 }
                 PiTile((d.optJSONObject("pi") ?: JSONObject()), Modifier.weight(1f))
             }
+            Label("Room")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                RoomTile((d.optJSONObject("room") ?: JSONObject()), Modifier.weight(1f))
+                LightsTile((d.optJSONObject("lights") ?: JSONObject()), Modifier.weight(1f)) { on ->
+                    if (!busy) act("/api/lights", JSONObject().put("on", on)) { h ->
+                        h.getJSONObject("lights").put("applied", if (on) "on" else "off").put("want", if (on) "on" else "off")
+                    }
+                }
+            }
+            d.optJSONObject("hosts")?.optJSONObject("laptop")?.let { lap ->
+                Label("Other devices")
+                HostCard(lap, busy, onWake = { act("/api/hosts/laptop/wake", ok = "Wake sent (not confirmed until the laptop answers)") },
+                    onChanged = { scope.launch { delay(600); load(force = true) } })
+            }
+            extra()
         }
     }
 
@@ -234,35 +226,23 @@ private fun PcCard(d: JSONObject, busy: Boolean, pending: String?, onWake: () ->
     val auto = (d.optJSONObject("autosleep") ?: JSONObject())
     val online = pc.optBoolean("online")
     McCard {
-        Label("Gaming PC")
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (pending == "wake" && !online) "Waking…" else if (pending == "sleep" && online) "Sleeping…" else if (online) "Awake" else "Asleep", color = Mc.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f))
-            Box(Modifier.size(14.dp).clip(CircleShape).background(if (online) Mc.Good else Mc.Idle))
+            Box(Modifier.size(12.dp).clip(CircleShape).background(if (online) Mc.Good else Mc.Idle))
+            Spacer(Modifier.width(10.dp))
+            Text(if (pending == "wake" && !online) "PC is waking…" else if (pending == "sleep" && online) "PC is going to sleep…" else if (online) "PC is on" else "PC is asleep",
+                color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         }
         val since = pc.optDouble("since").takeIf { !it.isNaN() }?.let { "Since ${clock(it)}" }
-        val autoLine = if (auto.optBoolean("enabled")) "auto-sleep after ${auto.optInt("idle_min")} min idle" else "auto-sleep off"
+        val autoLine = if (auto.optBoolean("enabled")) "sleeps after ${auto.optInt("idle_min")} quiet minutes" else "auto-sleep off"
         val sleeping = if (pc.optBoolean("sleep_pending") || (pending == "sleep" && online)) "going to sleep…" else null
-        Text(listOfNotNull(since, sleeping ?: autoLine).joinToString(" · "), color = Mc.Muted, fontSize = 15.sp)
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onWake, enabled = !busy && !online,
-                colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
-                    disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
-                shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-home-wake"),
-            ) {
-                Icon(PowerIcon, contentDescription = null, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                CapFontScale(ROW_FONT_SCALE) { Text(if (online) "PC is on" else "Wake PC", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-            }
-            OutlinedButton(
-                onClick = onSleep, enabled = !busy && online && pc.optBoolean("helper"),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = Mc.ButtonDark, contentColor = Mc.Text),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Mc.Border),
-                shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 44.dp).mcTag("mc-home-sleep"),
-            ) { CapFontScale(ROW_FONT_SCALE) { Text("Sleep", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) } }
-        }
+        Text(listOfNotNull(since, sleeping ?: autoLine).joinToString(" · "), color = Mc.Muted, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = if (online) onSleep else onWake, enabled = !busy && (!online || pc.optBoolean("helper")),
+            colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent,
+                disabledContainerColor = Mc.ButtonDark, disabledContentColor = Mc.Muted),
+            shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).mcTag(if (online) "mc-home-sleep" else "mc-home-wake"),
+        ) { CapFontScale(ROW_FONT_SCALE) { Text(if (online) "Put to sleep" else "Wake PC", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) } }
         if (online && !pc.optBoolean("helper")) {
             Text("Sleep needs the PC helper (mc-pc), which is not reporting.", color = Mc.Muted, fontSize = 14.sp,
                 modifier = Modifier.padding(top = 6.dp))

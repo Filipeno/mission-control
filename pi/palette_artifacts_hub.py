@@ -534,12 +534,14 @@ class PaletteArtifactsHub(DeskHub):
         if not _ITEM_ID_RE.match(sid) or ".." in sid or not (title or kind):
             return None
         saving = self._clean_scalar(raw.get("expected_saving"), 200)
+        files = raw.get("apply").get("files") if isinstance(raw.get("apply"), dict) else None
         return {"id": sid, "project": self._clean(raw.get("project"), 128),
                 "kind": kind, "title": title,
                 "reason": self._clean_text(raw.get("reason"), 2000),
                 "expected_saving": saving if saving is not None else "",
                 "status": self._clean(raw.get("status"), 40) or "proposed",
-                "source": self._clean(raw.get("source"), 60)}
+                "source": self._clean(raw.get("source"), 60),
+                "can_apply": isinstance(files, list) and bool(files)}
 
     def _clean_advisor(self, out) -> dict:
         whats = out.get("whatsnew") if isinstance(out.get("whatsnew"), dict) else {}

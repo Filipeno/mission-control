@@ -1,5 +1,5 @@
 # Chats tab organisation: fixture /api/desk/chats rows render in
-# Pinned/Recent, Archived stays collapsed until mc-chats-archived-toggle
+# Pinned/Earlier, Archived stays collapsed until mc-chats-archived-toggle
 # is tapped, then collapses again. Run after 00-login.yaml.
 appId: cz.filip.missioncontrol
 ---

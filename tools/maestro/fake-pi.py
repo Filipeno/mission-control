@@ -6,6 +6,8 @@ Android app to log in and render its shells against synthetic data:
   POST /api/login    -> {"token": "fixture-token"} (any non-empty password)
   GET  /api/health   -> {"ok": true, "fixture": true}
   GET/POST /api/settings -> {"settings": {...}} (stateful merge)
+  GET  /api/todos, /api/usage, /api/desk/work, /api/advisor,
+       /api/ideas, /api/brainstorm, /api/devicelab -> invented rows (PLACES)
   GET  /api/docs     -> {checklists/docs/plans/skola: []} empty states
   GET  /api/home     -> pc/autosleep/claude/room/lights/pi sections
   GET  /api/folders  -> {projects:[fixture-project, fixture-other],
@@ -176,6 +178,36 @@ SESSION_ROWS = [
     {"role": "user", "at": 1766307600.0, "text": "Fixture user message"},
     {"role": "claude", "at": 1766307660.0, "text": "Fixture assistant reply"},
 ]
+
+
+# Invented answers for the Home, Projects, Devices and gear places (GET only).
+PLACES = {
+    "/api/todos": {"open_count": 2, "done": [], "open": [
+        {"id": "fixture-t1", "title": "Plug in the fixture cable", "kind": "hardware",
+         "status": "open", "steps": "1. Plug it in", "created": 1766307600, "photos": []},
+        {"id": "fixture-t2", "title": "Sign in to the fixture site", "kind": "sign-in",
+         "status": "open", "steps": "1. Sign in", "created": 1766304000, "photos": []}]},
+    "/api/usage": {"exists": True, "live": True, "pc_online": True,
+                   "limits": {"five_hour_pct": 64, "seven_day_pct": 38},
+                   "settings": {"opus_block": False, "auto_handoff": True}},
+    "/api/desk/work": {"available": True, "paused": False, "accounts": [], "items": [
+        {"id": "fixture-w1", "title": "Fixture nightly check", "state": "queued",
+         "reason": "Waits for the limit reset", "chat_id": "", "folder": "D:\\fixture"}]},
+    "/api/advisor": {"projects": [{"name": "fixture"}, {"name": "sample-app"},
+                                  {"name": "sample-game"}, {"name": "sample-site"}],
+                     "suggestions": [{"id": "fixture-s1", "project": "sample-app", "kind": "skill",
+                                      "title": "Add a build helper",
+                                      "reason": "The same steps were typed six times.",
+                                      "expected_saving": "about 10 minutes a week",
+                                      "status": "open", "can_apply": True}]},
+    "/api/ideas": {"ideas": [{"id": "fixture-i1", "kind": "link", "state": "new",
+                              "title": "Fixture idea: a shorter list", "url": "https://example.com/a"}],
+                   "stats": {"total": 1}},
+    "/api/brainstorm": {"sessions": [{"id": "fixture-b1", "title": "Fixture talk",
+                                      "stage": "drafting", "entries": 2}]},
+    "/api/devicelab": {"killed": False, "devices": [
+        {"serial": "fixture-emulator", "state": "device", "model": "Test phone"}]},
+}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -410,9 +442,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_bytes(body, meta["mime"])
             return self._send({"artifact": meta})
         if self.path == "/api/docs" and method == "GET":
-            # Docs tabs: empty lists -> honest empty states.
-            return self._send({"checklists": [], "docs": [],
-                               "plans": [], "skola": []})
+            # Docs tabs: one made-up doc, the other tabs show their empty states.
+            return self._send({"checklists": [], "docs": [
+                {"slug": "fixture-doc", "title": "Fixture notes", "updated": 1766307600, "by": "Claude",
+                 "open_comments": 0, "unsent": 0, "owner": None}], "plans": [], "skola": []})
+        if self.path == "/api/docs/fixture-doc" and method == "GET":
+            return self._send({"kind": "doc", "title": "Fixture notes", "updated": 1766307600,
+                               "text": "Fixture first line.\nFixture second line.", "comments": [],
+                               "owner": None, "source_name": "notes.md", "unsent": 0})
+        if self.path == "/api/todos/fixture-t1" and method == "GET":
+            return self._send(dict(PLACES["/api/todos"]["open"][0], note="", checklist=""))
         if self.path == "/api/folders":
             return self._send({
                 "projects": ["fixture-project", "fixture-other"],
@@ -421,11 +460,13 @@ class Handler(BaseHTTPRequestHandler):
             })
         if self.path == "/api/home":
             return self._send({
-                "pc": {"online": False, "helper": False},
+                "pc": {"online": True, "helper": True},
                 "autosleep": {"enabled": False, "idle_min": 30},
                 "claude": {}, "room": {}, "lights": {}, "pi": {},
                 "recent": [],
             })
+        if method == "GET" and path in PLACES:
+            return self._send(PLACES[path])
         return self._send({})
 
     def do_GET(self):

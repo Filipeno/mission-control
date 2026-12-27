@@ -5,9 +5,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -192,23 +189,3 @@ object WidthLogic {
 @Composable
 fun Modifier.cockpitWidth(): Modifier =
     this.widthIn(max = WidthLogic.cap(LocalConfiguration.current.screenWidthDp).dp).fillMaxWidth()
-
-/**
- * The floating search button. It leaves while the finger scrolls down (so it never sits on the last row) and comes back on
- * scrolling up; [dock] is the height of a bar fixed at the bottom of the tab (the idea box), which the button stays above.
- */
-object SearchFab {
-    var hidden by mutableStateOf(false)
-    var dock by mutableStateOf(0.dp)
-    val scroll = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            hidden = FabLogic.hidden(hidden, available.y)
-            return Offset.Zero
-        }
-    }
-}
-
-object FabLogic {
-    /** [dy] is the finger movement in px: negative = reading further down. Tiny movements change nothing. */
-    fun hidden(now: Boolean, dy: Float): Boolean = if (dy < -4f) true else if (dy > 4f) false else now
-}

@@ -1,18 +1,23 @@
 # Docs inner tabs against fixture: fake-pi GET /api/docs serves
-# empty checklists/docs/plans/skola, so each tab (Lists, Docs,
-# Plans, School) shows its honest empty state. Tapping every
-# mc-docs-tab-* switches tab without crashing or posting.
+# one doc and empty checklists/plans/skola, so the other tabs show
+# their honest empty states. An open doc and an open to-do have one
+# back arrow (the top one), and it goes to the list. Nothing is posted.
 # Fake-pi only. Run after 00-login.
 appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-more"
+    id: "mc-tab-projects"
+- scrollUntilVisible:
+    element:
+      id: "mc-projects-docs"
+    direction: DOWN
+    timeout: 30000
 - tapOn:
-    id: "mc-more-board"
+    id: "mc-projects-docs"
 - extendedWaitUntil:
     visible:
-      id: "mc-docs-settings"
+      id: "mc-docs-tab-lists"
     timeout: 15000
 - extendedWaitUntil:
     visible: "No checklists yet.*"
@@ -20,7 +25,32 @@ appId: cz.filip.missioncontrol
 - tapOn:
     id: "mc-docs-tab-docs"
 - extendedWaitUntil:
-    visible: "No docs yet.*"
+    visible:
+      id: "mc-docs-row-fixture-doc"
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-row-fixture-doc"
+- extendedWaitUntil:
+    visible: "Fixture second line."
+    timeout: 15000
+- assertNotVisible:
+    id: "mc-docs-detail-back"
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-row-fixture-doc"
+    timeout: 15000
+# system Back does the same
+- tapOn:
+    id: "mc-docs-row-fixture-doc"
+- extendedWaitUntil:
+    visible: "Fixture second line."
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-row-fixture-doc"
     timeout: 15000
 - tapOn:
     id: "mc-docs-tab-plans"
@@ -38,4 +68,36 @@ appId: cz.filip.missioncontrol
     visible: "No checklists yet.*"
     timeout: 15000
 - assertVisible:
-    id: "mc-docs-settings"
+    id: "mc-docs-tab-lists"
+# the list's own arrow leaves Documents
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-projects-docs"
+    timeout: 15000
+# an open to-do: the same one arrow
+- tapOn:
+    id: "mc-tab-home"
+- scrollUntilVisible:
+    element:
+      id: "mc-home-todos"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-home-todos"
+- extendedWaitUntil:
+    visible: "Plug in the fixture cable"
+    timeout: 15000
+- tapOn: "Plug in the fixture cable"
+- extendedWaitUntil:
+    visible: ".*Plug it in.*"
+    timeout: 15000
+- assertNotVisible:
+    id: "mc-todo-detail-back"
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible: "Sign in to the fixture site"
+    timeout: 15000

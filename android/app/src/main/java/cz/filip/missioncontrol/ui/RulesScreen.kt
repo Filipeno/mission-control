@@ -87,7 +87,6 @@ fun RulesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Header("Always-allow")
         Text("Tools you allowed for good in a folder. mc-desk chats and Claude app cards are listed together. Remove one and it asks again.",
             color = Mc.Muted, fontSize = 13.sp)
         loadError?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }

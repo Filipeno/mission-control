@@ -141,7 +141,7 @@ private object PiAnswers {
 fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                  section: ClaudeSection = ClaudeSection.Chats, newNeedsCount: Int = 0,
                  onSessionOpenChanged: (Boolean) -> Unit = {},
-                 onRefreshExtra: suspend () -> Unit = {}, onSearch: () -> Unit = {}, top: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
+                 onRefreshExtra: suspend () -> Unit = {}, onOpenPage: (String) -> Unit = {}, status: @Composable () -> Unit = {}, top: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
                  bottom: @Composable androidx.compose.foundation.layout.ColumnScope.((cz.filip.missioncontrol.data.DeskChatSummary) -> Unit) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -194,6 +194,10 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
             paletteEngine = wantNew.trim(); openSid = null; openDeskRaw = ""; newChatSheet = true
             cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value = ""
         }
+    }
+    val wantSessionSheet = cz.filip.missioncontrol.MainActivity.wantNewSession.value
+    LaunchedEffect(wantSessionSheet) {
+        if (wantSessionSheet) { openSid = null; openDeskRaw = ""; newSheet = true; cz.filip.missioncontrol.MainActivity.wantNewSession.value = false }
     }
     openSid?.let { sid ->
         // Per-chat saveable state (draft, expansions, picks) is kept by sid (D03).
@@ -268,21 +272,6 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     LaunchedEffect(resumed) { while (resumed) { load(); delay(4000) } }
 
     Column(modifier.fillMaxSize().imePadding()) {
-        val header: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f)) { Header(when (section) { ClaudeSection.Needs -> "Home"; ClaudeSection.Chats -> "Chats"; ClaudeSection.Usage -> "Usage" }) }
-                // Home has its search button up here: floating, it covered the answer buttons.
-                if (section == ClaudeSection.Needs) IconButton(onClick = onSearch,
-                    modifier = Modifier.testTag("mc-palette-fab").semantics { contentDescription = "Search, command palette" }.padding(bottom = 2.dp)) {
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = Mc.Accent)
-                }
-                IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-claude-settings").padding(bottom = 2.dp)) {
-                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
-                }
-            }
-        }
-        // Home's header stays put, so search is always one tap away.
-        if (section == ClaudeSection.Needs) Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) { header() }
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; load(); onRefreshExtra(); refreshing = false } },
             modifier = Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(
@@ -290,20 +279,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
             ).padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val d = data
-                if (section != ClaudeSection.Needs) header()
-                if (section == ClaudeSection.Chats) {
-                    // Two different starts, labelled as such: a chat on the PC (any engine) vs a Claude Code session.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = { newChatSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-chat"), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Mc.Text, contentColor = Mc.Bg)) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = Mc.Bg)
-                            CapFontScale(ROW_FONT_SCALE) { Text("New chat", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
-                        }
-                        OutlinedButton(onClick = { newSheet = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).mcTag("mc-claude-new-session"), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                            CapFontScale(ROW_FONT_SCALE) { Text("New session", fontSize = 13.5.sp, maxLines = 1) }
-                        }
-                    }
-                }
+                if (section == ClaudeSection.Needs) status()
                 // The signed hub cards (admin Run/Deny): at the top of Needs, above the chat requests.
                 val hubApprovals: @Composable () -> Unit = hub@{
                     if (d == null) return@hub
@@ -333,7 +309,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 if (section == ClaudeSection.Chats) {
                     // Single source, mounted before the /api/claude gate: cached cards
                     // show instantly even while that fetch is pending or failing.
-                    DeskChatsSection(onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, weekPct = weekPct(data?.optJSONObject("usage")))
+                    DeskChatsSection(onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
                     return@Column
                 }
                 error?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }
@@ -366,7 +342,6 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 if (section == ClaudeSection.Needs) bottom(openRunning)
             }
         }
-        if (section == ClaudeSection.Chats) IdeaDock(audioMode = data?.optBoolean("ideas_audio") == true)
     }
 
     replyId?.let { rid ->
@@ -668,7 +643,7 @@ private object IdeaBox {
 }
 
 @Composable
-private fun IdeaDock(audioMode: Boolean) {
+internal fun IdeaDock(audioMode: Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
@@ -732,8 +707,7 @@ private fun IdeaDock(audioMode: Boolean) {
         }
     }
 
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    Row(Modifier.fillMaxWidth().onGloballyPositioned { SearchFab.dock = with(density) { it.size.height.toDp() } }.background(Mc.Bg).padding(horizontal = 16.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().background(Mc.Bg).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text(if (sending) "Sending…" else "Idea for Claude's inbox…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             maxLines = 4, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).mcTag("mc-claude-inbox-input"))

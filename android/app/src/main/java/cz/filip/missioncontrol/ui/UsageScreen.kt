@@ -164,7 +164,7 @@ fun UsageScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val v = view
         Row(verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.weight(1f)) { Header("Usage guard") }
+            Spacer(Modifier.weight(1f))
             if (v != null && v.exists) {
                 val ok = v.live && v.pcOnline
                 Text(if (ok) "Live" else "Old data", color = if (ok) Mc.Good else Mc.Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,

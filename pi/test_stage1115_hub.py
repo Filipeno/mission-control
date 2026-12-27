@@ -61,6 +61,11 @@ class Stage1115HubTest(unittest.TestCase):
         self.assertNotIn(TOKEN, sugg["reason"])
         self.assertNotIn("argv", sugg)
         self.assertEqual(sugg["expected_saving"], "~10 calls/day")
+        self.assertIs(sugg["can_apply"], False)          # no apply files: the phone offers no "Do it"
+        files = {"id": "sug-2", "title": "t", "status": "open", "apply": {"files": [{"path": "a", "content": "b"}]}}
+        h, _ = hub({"/api/advisor": {"suggestions": [files]}})
+        self.assertIs(h.advisor()["suggestions"][0]["can_apply"], True)
+        self.assertNotIn("apply", h.advisor()["suggestions"][0])
         self.assertTrue(out["whatsnew"]["due"])
         self.assertEqual(len(out["whatsnew"]["items"]), 2)
         self.assertNotIn("token", out["whatsnew"]["items"][0])

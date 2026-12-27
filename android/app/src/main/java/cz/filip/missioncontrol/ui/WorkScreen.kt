@@ -66,6 +66,9 @@ fun WorkScreen(onOpenChat: (String) -> Unit, onLoggedOut: () -> Unit, modifier: 
         return true
     }
 
+    val wantAdd = cz.filip.missioncontrol.MainActivity.wantAddTask.value
+    LaunchedEffect(wantAdd) { if (wantAdd) { adding = true; cz.filip.missioncontrol.MainActivity.wantAddTask.value = false } }
+
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
     LaunchedEffect(resumed) {
@@ -76,7 +79,6 @@ fun WorkScreen(onOpenChat: (String) -> Unit, onLoggedOut: () -> Unit, modifier: 
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Header("Queue")
         if (error.isNotBlank()) McCard { Text(error, color = Mc.Warn, fontSize = 14.sp) }
         val w = work
         if (w == null) { if (error.isBlank()) Text("Loading the queue…", color = Mc.Muted, fontSize = 14.sp); return@Column }

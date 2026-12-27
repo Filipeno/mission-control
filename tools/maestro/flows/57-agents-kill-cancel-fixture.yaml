@@ -8,13 +8,14 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-more"
-- extendedWaitUntil:
-    visible:
-      id: "mc-segment-agents"
-    timeout: 15000
+    id: "mc-top-gear"
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-agents"
+    direction: DOWN
+    timeout: 30000
 - tapOn:
-    id: "mc-segment-agents"
+    id: "mc-gear-agents"
 - extendedWaitUntil:
     visible:
       id: "mc-agents-refresh"

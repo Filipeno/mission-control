@@ -169,7 +169,7 @@ fun TodoScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
     }
 
     open?.let { id ->
-        TodoDetail(id, onBack = { open = null; reload++ }, send = { p, b -> send(p, b) },
+        TodoDetail(id, send = { p, b -> send(p, b) },
             onClosed = { status -> markClosed(id, status); open = null }, modifier = modifier)
         return
     }
@@ -177,8 +177,7 @@ fun TodoScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.weight(1f)) { Header("To-do") }
-            IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-todo-settings").padding(bottom = 2.dp)) { Icon(Icons.Filled.Settings, "Settings", tint = Mc.Muted) }
+            Spacer(Modifier.weight(1f))
         }
         error?.let { McCard { Text(it, color = Mc.Bad) } }
         val l = list ?: run { if (error == null) SkeletonCards(); return@Column }
@@ -227,7 +226,7 @@ private fun Chip(text: String, color: Color) =
         modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.ButtonDark).padding(horizontal = 10.dp, vertical = 4.dp))
 
 @Composable
-private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject) -> Unit, onClosed: (String) -> Unit, modifier: Modifier) {
+private fun TodoDetail(id: String, send: (String, JSONObject) -> Unit, onClosed: (String) -> Unit, modifier: Modifier) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var d by remember { mutableStateOf<JSONObject?>(null) }
@@ -249,7 +248,6 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
 
     if (checklist) {
         val slug = d?.optString("checklist").orEmpty()
-        BackHandler { checklist = false; tick++ }
         DocDetailScreen(slug, onBack = { checklist = false; tick++ }, modifier = modifier)
         return
     }
@@ -277,8 +275,7 @@ private fun TodoDetail(id: String, onBack: () -> Unit, send: (String, JSONObject
     }
 
     Column(modifier.fillMaxSize().imePadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 12.dp, end = 16.dp)) {
-            IconButton(onClick = onBack, modifier = Modifier.mcTag("mc-todo-detail-back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Mc.Text) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp)) {
             Text(item?.optString("title") ?: "…", color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 3,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
