@@ -8,7 +8,9 @@ appId: cz.filip.missioncontrol
       STATE: connected
 - launchApp
 - tapOn:
-    id: "mc-tab-devices"
+    id: "mc-tab-more"
+- tapOn:
+    id: "mc-gear-hardware"
 - scrollUntilVisible:
     element:
       id: "mc-devices-myphone"

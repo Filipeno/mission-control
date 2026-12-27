@@ -10,26 +10,19 @@ appId: cz.filip.missioncontrol
     timeout: 20000
 - assertVisible: "Fixture recent chat"
 - tapOn:
-    id: "mc-chats-search"
-- waitForAnimationToEnd
+    id: "mc-palette-fab"
+- tapOn:
+    id: "mc-palette-input"
 - inputText: "pinned"
 - hideKeyboard
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
-      id: "mc-chats-search-clear"
+      id: "mc-chats-found-fixture-pinned"
     timeout: 10000
-- assertVisible: "Fixture pinned chat"
-- assertNotVisible: "Fixture recent chat"
+- assertNotVisible:
+    id: "mc-chats-found-fixture-recent"
 - tapOn:
-    id: "mc-chats-search-clear"
-- waitForAnimationToEnd
-- scrollUntilVisible:
-    element:
-      text: "Fixture recent chat"
-    direction: DOWN
-    timeout: 30000
-- tapOn:
-    id: "mc-tab-home"
+    id: "mc-palette-close"
 - assertVisible:
     id: "mc-palette-fab"

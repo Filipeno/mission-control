@@ -22,23 +22,9 @@ appId: cz.filip.missioncontrol
     id: "mc-palette-close"
 - extendedWaitUntil:
     visible:
-      id: "mc-tab-home"
+      id: "mc-tab-chats"
     timeout: 10000
 - tapOn:
     id: "mc-tab-chats"
-- assertVisible:
-    id: "mc-chats-search"
-- tapOn:
-    id: "mc-chats-search"
-- waitForAnimationToEnd
-- inputText: "zzz"
-- assertVisible:
-    id: "mc-chats-search-clear"
-- tapOn:
-    id: "mc-chats-search-clear"
-- hideKeyboard
-- waitForAnimationToEnd
-- tapOn:
-    id: "mc-tab-home"
 - assertVisible:
     id: "mc-palette-fab"

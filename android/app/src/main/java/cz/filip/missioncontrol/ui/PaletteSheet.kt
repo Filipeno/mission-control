@@ -404,7 +404,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                     // Chats the phone already knows, archived ones too: found here even when the PC's search leaves them out.
                     val own = if (query.isBlank()) emptyList() else DeskChatsCache.chats.orEmpty()
                         .filter { cz.filip.missioncontrol.data.DeskChatSections.matches(it, query) }
-                    val ownIds = own.map { it.id }.toSet()
+                    val ownTitles = own.associate { it.id to it.title }
                     if (own.isNotEmpty()) {
                         Label("Your chats", Mc.Accent)
                         own.take(20).forEach { c ->
@@ -424,7 +424,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                     // the strongest match's group comes first.
                     val orderedKinds = ranked.map { it.kind }.distinct()
                     orderedKinds.forEach { kind ->
-                        val group = ranked.filter { it.kind == kind && !(it.kind == "chat" && it.param("chat_id").ifBlank { it.targetId } in ownIds) }
+                        val group = ranked.filter { it.kind == kind && !(it.kind == "chat" && ownTitles[it.param("chat_id").ifBlank { it.targetId }] == it.title) }
                         if (group.isNotEmpty()) {
                             Label(KIND_LABEL[kind] ?: kind, Mc.Accent)
                             group.forEach { item ->

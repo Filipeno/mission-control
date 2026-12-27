@@ -4,155 +4,11 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-top-gear"
+    id: "mc-tab-more"
 - extendedWaitUntil:
     visible:
       id: "mc-gear-limits"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      id: "mc-gear-limits"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
-- tapOn:
-    id: "mc-gear-limits"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-gear"
-    timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "mc-gear-rules"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
-- tapOn:
-    id: "mc-gear-rules"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-gear"
-    timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "mc-gear-settings"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
-- tapOn:
-    id: "mc-gear-settings"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-gear"
-    timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "mc-gear-routines"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
-- tapOn:
-    id: "mc-gear-routines"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-gear"
-    timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "mc-gear-offload"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
-- tapOn:
-    id: "mc-gear-offload"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-gear"
-    timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "mc-gear-extras"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
-- tapOn:
-    id: "mc-gear-extras"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-gear"
-    timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "mc-gear-graphify"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
-- tapOn:
-    id: "mc-gear-graphify"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-gear"
-    timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "mc-gear-agents"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
-- tapOn:
-    id: "mc-gear-agents"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-gear"
-    timeout: 15000
 - scrollUntilVisible:
     element:
       id: "mc-gear-todo"
@@ -169,7 +25,7 @@ appId: cz.filip.missioncontrol
     id: "mc-top-back"
 - extendedWaitUntil:
     visible:
-      id: "mc-top-gear"
+      id: "mc-tab-more"
     timeout: 15000
 - scrollUntilVisible:
     element:
@@ -187,16 +43,16 @@ appId: cz.filip.missioncontrol
     id: "mc-top-back"
 - extendedWaitUntil:
     visible:
-      id: "mc-top-gear"
+      id: "mc-tab-more"
     timeout: 15000
 - scrollUntilVisible:
     element:
-      id: "mc-gear-docs"
+      id: "mc-gear-agents"
     direction: DOWN
     timeout: 30000
     centerElement: true
 - tapOn:
-    id: "mc-gear-docs"
+    id: "mc-gear-agents"
 - extendedWaitUntil:
     visible:
       id: "mc-top-back"
@@ -205,16 +61,16 @@ appId: cz.filip.missioncontrol
     id: "mc-top-back"
 - extendedWaitUntil:
     visible:
-      id: "mc-top-gear"
+      id: "mc-tab-more"
     timeout: 15000
 - scrollUntilVisible:
     element:
-      id: "mc-gear-plan"
+      id: "mc-gear-routines"
     direction: DOWN
     timeout: 30000
     centerElement: true
 - tapOn:
-    id: "mc-gear-plan"
+    id: "mc-gear-routines"
 - extendedWaitUntil:
     visible:
       id: "mc-top-back"
@@ -223,7 +79,7 @@ appId: cz.filip.missioncontrol
     id: "mc-top-back"
 - extendedWaitUntil:
     visible:
-      id: "mc-top-gear"
+      id: "mc-tab-more"
     timeout: 15000
 - scrollUntilVisible:
     element:
@@ -241,7 +97,7 @@ appId: cz.filip.missioncontrol
     id: "mc-top-back"
 - extendedWaitUntil:
     visible:
-      id: "mc-top-gear"
+      id: "mc-tab-more"
     timeout: 15000
 - scrollUntilVisible:
     element:
@@ -259,7 +115,115 @@ appId: cz.filip.missioncontrol
     id: "mc-top-back"
 - extendedWaitUntil:
     visible:
-      id: "mc-top-gear"
+      id: "mc-tab-more"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-offload"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-offload"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-more"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-limits"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-limits"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-more"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-rules"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-rules"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-more"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-extras"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-extras"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-more"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-graphify"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-graphify"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-more"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "mc-gear-settings"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-gear-settings"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 15000
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-more"
     timeout: 15000
 - scrollUntilVisible:
     element:
@@ -270,33 +234,18 @@ appId: cz.filip.missioncontrol
 - tapOn:
     id: "mc-gear-limits"
 - tapOn:
-    id: "mc-limits-guard"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
+    id: "mc-usage-usage"
+- waitForAnimationToEnd
+- tapOn:
+    id: "mc-usage-quota"
+- waitForAnimationToEnd
+- tapOn:
+    id: "mc-usage-helpers"
+- waitForAnimationToEnd
 - tapOn:
     id: "mc-top-back"
 - tapOn:
-    id: "mc-limits-quota"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- tapOn:
-    id: "mc-limits-helpers"
-- extendedWaitUntil:
-    visible:
-      id: "mc-top-back"
-    timeout: 15000
-- tapOn:
-    id: "mc-top-back"
-- tapOn:
-    id: "mc-top-back"
-- tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - extendedWaitUntil:
     visible:
       id: "mc-palette-fab"

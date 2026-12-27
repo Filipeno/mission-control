@@ -78,15 +78,11 @@ appId: cz.filip.missioncontrol
     timeout: 15000
 # an open to-do: the same one arrow
 - tapOn:
-    id: "mc-tab-home"
-- scrollUntilVisible:
-    element:
-      id: "mc-home-todos"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
+    id: "mc-tab-chats"
 - tapOn:
-    id: "mc-home-todos"
+    id: "mc-tab-more"
+- tapOn:
+    id: "mc-gear-todo"
 - extendedWaitUntil:
     visible: "Plug in the fixture cable"
     timeout: 15000

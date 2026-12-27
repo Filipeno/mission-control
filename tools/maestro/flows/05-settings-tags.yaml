@@ -4,9 +4,9 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - tapOn:
-    id: "mc-top-gear"
+    id: "mc-tab-more"
 - scrollUntilVisible:
     element:
       id: "mc-gear-settings"
@@ -26,6 +26,6 @@ appId: cz.filip.missioncontrol
 - assertVisible:
     id: "mc-settings-update-check"
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - assertVisible:
     id: "mc-palette-fab"

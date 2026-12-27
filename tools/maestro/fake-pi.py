@@ -52,23 +52,27 @@ SETTINGS = {
     "wake_on_approve": False, "ideas_audio": False,
 }
 
+def _ago(minutes):
+    """Chat times are relative: an idle chat older than a day is listed on the Older page."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - minutes * 60))
+
 CHATS = [
     {"id": "fixture-pinned", "engine": "claude", "model": "fixture", "effort": "",
      "folder": "D:\\fixture", "title": "Fixture pinned chat", "state": "idle",
-     "auto": False, "last_activity": "2026-12-21T09:00:00Z",
+     "auto": False, "last_activity": _ago(10),
      "pinned": True, "archived": False},
     {"id": "fixture-recent", "engine": "codex", "model": "fixture", "effort": "",
      "folder": "D:\\fixture", "title": "Fixture recent chat", "state": "idle",
-     "auto": False, "last_activity": "2026-12-21T08:00:00Z",
+     "auto": False, "last_activity": _ago(60),
      "pinned": False, "archived": False},
     {"id": "fixture-archived", "engine": "claude", "model": "fixture", "effort": "",
      "folder": "D:\\fixture", "title": "Fixture archived chat", "state": "idle",
-     "auto": False, "last_activity": "2026-12-20T08:00:00Z",
+     "auto": False, "last_activity": _ago(2000),
      "pinned": False, "archived": True},
     # Has a task waiting in the queue (fixture-w2): it moves to "Starts later" and stays a chat.
     {"id": "fixture-later", "engine": "claude", "model": "fixture", "effort": "",
      "folder": "D:\\fixture", "title": "Fixture queued chat", "state": "idle", "context_pct": 12,
-     "auto": False, "last_activity": "2026-12-21T07:00:00Z",
+     "auto": False, "last_activity": _ago(90),
      "pinned": False, "archived": False},
 ]
 
@@ -442,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
                 branch.update({"id": "fixture-fork",
                                "title": "Fixture fork chat",
                                "pinned": False, "archived": False,
-                               "last_activity": "2026-12-21T09:30:00Z"})
+                               "last_activity": _ago(5)})
                 CHATS.insert(1, branch)
             return self._send({"id": "fixture-fork", "fork_of": cid,
                                "at_turn": int(body.get("at_turn") or 1)})

@@ -6,11 +6,10 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - extendedWaitUntil:
     visible: "Fixture approval chat.*"
     timeout: 20000
-- assertVisible: "Approval · .*"
 - tapOn:
     id: "mc-home-row-approval-fixture-a1"
 - scrollUntilVisible:
@@ -30,13 +29,8 @@ appId: cz.filip.missioncontrol
     direction: DOWN
     timeout: 30000
 # the row title can sit at the very bottom edge; bring the card header up too
-- scrollUntilVisible:
-    element:
-      text: "Question · .*"
-    direction: DOWN
-    timeout: 30000
-- tapOn:
-    id: "mc-home-row-approval-fixture-q1"
+# the row's middle holds the answer buttons; its title opens the card
+- tapOn: "Fixture question chat"
 - scrollUntilVisible:
     element:
       text: "Fixture option A"
@@ -53,6 +47,6 @@ appId: cz.filip.missioncontrol
     direction: DOWN
     timeout: 30000
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - assertVisible:
     id: "mc-palette-fab"

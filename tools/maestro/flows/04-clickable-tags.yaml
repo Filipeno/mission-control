@@ -4,14 +4,9 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-devices"
-- scrollUntilVisible:
-    element:
-      id: "mc-devices-hardware"
-    direction: DOWN
-    timeout: 30000
+    id: "mc-tab-more"
 - tapOn:
-    id: "mc-devices-hardware"
+    id: "mc-gear-hardware"
 - scrollUntilVisible:
     element:
       id: "mc-system-shot"
@@ -19,13 +14,8 @@ appId: cz.filip.missioncontrol
     timeout: 30000
 - tapOn:
     id: "mc-top-back"
-- scrollUntilVisible:
-    element:
-      id: "mc-devices-hardware"
-    direction: DOWN
-    timeout: 30000
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - extendedWaitUntil:
     visible:
       id: "mc-palette-fab"

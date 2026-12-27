@@ -7,7 +7,7 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-top-gear"
+    id: "mc-tab-more"
 - scrollUntilVisible:
     element:
       id: "mc-gear-agents"

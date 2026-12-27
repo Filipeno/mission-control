@@ -61,6 +61,6 @@ appId: cz.filip.missioncontrol
     visible: "Fixture recent chat"
     timeout: 20000
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - assertVisible:
     id: "mc-palette-fab"

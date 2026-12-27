@@ -1,5 +1,9 @@
 # Maestro flows + fake mc-pi fixture (queue 6j)
 
+Since the "Chats first" layout the bar is Chats / Projects / More: old Home and Devices steps are
+`mc-tab-chats` and `mc-tab-more` + `mc-gear-hardware`, row menus are a long press on `mc-chats-row-<id>`,
+and "New session" is `mc-new-chat` + `mc-new-chat-more`. Older notes below use the old names.
+
 Automation tags shipped in the app: root `testTagsAsResourceId` +
 `mc-tab-<title>` / `mc-palette-fab` (v0.27.33), per-window
 `mc-sheet-*` / `mc-dialog-*` via `Modifier.mcTag` (v0.27.34, 27 sites),

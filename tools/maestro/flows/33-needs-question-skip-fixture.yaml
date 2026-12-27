@@ -8,12 +8,12 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - extendedWaitUntil:
     visible: "Fixture approval chat.*"
     timeout: 20000
-- tapOn:
-    id: "mc-home-row-approval-fixture-q1"
+# the row's middle holds the answer buttons; its title opens the card
+- tapOn: "Fixture question chat"
 - scrollUntilVisible:
     element:
       text: "Skip"
@@ -24,6 +24,6 @@ appId: cz.filip.missioncontrol
     visible: ".*Skipping.*|.*Skipped.*"
     timeout: 10000
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - assertVisible:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"

@@ -4,16 +4,16 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - extendedWaitUntil:
     visible:
-      id: "mc-home-status"
+      id: "mc-top-pc"
     timeout: 20000
 - tapOn:
     id: "mc-tab-chats"
 - extendedWaitUntil:
     visible:
-      id: "mc-chats-search"
+      id: "mc-top-new"
     timeout: 20000
 - tapOn:
     id: "mc-tab-projects"
@@ -22,13 +22,15 @@ appId: cz.filip.missioncontrol
       id: "mc-projects-ideas"
     timeout: 20000
 - tapOn:
-    id: "mc-tab-devices"
+    id: "mc-tab-more"
+- tapOn:
+    id: "mc-gear-hardware"
 - extendedWaitUntil:
     visible:
       id: "mc-home-sleep"
     timeout: 20000
 - tapOn:
-    id: "mc-top-gear"
+    id: "mc-tab-more"
 - extendedWaitUntil:
     visible:
       id: "mc-gear-limits"
@@ -41,7 +43,7 @@ appId: cz.filip.missioncontrol
     timeout: 5000
 - extendedWaitUntil:
     visible:
-      id: "mc-new-session"
+      id: "mc-new-chat"
     timeout: 5000
 - extendedWaitUntil:
     visible:
@@ -60,13 +62,12 @@ appId: cz.filip.missioncontrol
       id: "mc-new-record"
     timeout: 5000
 - back
-- back
 - extendedWaitUntil:
     visible:
-      id: "mc-home-sleep"
+      id: "mc-palette-fab"
     timeout: 20000
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - extendedWaitUntil:
     visible:
       id: "mc-palette-fab"

@@ -82,7 +82,7 @@ appId: cz.filip.missioncontrol
 - tapOn:
     id: "mc-top-back"
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - extendedWaitUntil:
     visible:
       id: "mc-palette-fab"

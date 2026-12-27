@@ -9,7 +9,7 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - extendedWaitUntil:
     visible: "Fixture approval chat.*"
     timeout: 20000
@@ -19,6 +19,6 @@ appId: cz.filip.missioncontrol
     visible: ".*Allowing.*|.*Allowed.*"
     timeout: 10000
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-chats"
 - assertVisible:
     id: "mc-palette-fab"

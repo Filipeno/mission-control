@@ -10,7 +10,7 @@ appId: cz.filip.missioncontrol
       all: allow
 - extendedWaitUntil:
     visible:
-      id: "mc-tab-home"
+      id: "mc-tab-chats"
     timeout: 30000
 - waitForAnimationToEnd
 - tapOn:

@@ -4,7 +4,9 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-home"
+    id: "mc-tab-more"
+- tapOn:
+    id: "mc-gear-todo"
 - scrollUntilVisible:
     element:
       text: "Plug in the fixture cable very long name.*"
@@ -12,5 +14,3 @@ appId: cz.filip.missioncontrol
     timeout: 30000
     centerElement: true
 - assertVisible: "Sign in to the fixture site"
-- assertVisible:
-    id: "mc-home-todos"
