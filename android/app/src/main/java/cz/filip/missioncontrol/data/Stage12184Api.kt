@@ -114,6 +114,9 @@ object Stage12184Parse {
 }
 
 object Stage12184 {
+    /** A shared text or link for the Ideas inbox; mc-desk picks the link out of the text. */
+    fun shareBody(text: String): JSONObject = JSONObject().put("text", text.trim()).put("source", "share")
+    fun addShared(c: Context, text: String): JSONObject = Api.relayPost(c, "/api/ideas/add", shareBody(text))
     fun ideas(c: Context): IdeasData =
         Stage12184Parse.ideas(Api.get(c, "/api/ideas"))
     fun add(c: Context, url: String): JSONObject =
