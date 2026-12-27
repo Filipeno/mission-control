@@ -66,15 +66,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private fun netLabel(c: Context, reachable: Boolean): Pair<String, Boolean> {
+private fun netLabel(c: Context, reachable: Boolean?): Pair<String, Boolean?> {
     val cm = c.getSystemService(ConnectivityManager::class.java)
     val caps = cm.getNetworkCapabilities(cm.activeNetwork)
     return netName(reachable, caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
         caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
 }
 
-/** How the phone reaches the Pi, and whether that is good news. */
-internal fun netName(reachable: Boolean, vpn: Boolean, wifi: Boolean): Pair<String, Boolean> = when {
+/** How the phone reaches the Pi, and whether that is good news (null: no answer yet, so neither). */
+internal fun netName(reachable: Boolean?, vpn: Boolean, wifi: Boolean): Pair<String, Boolean?> = when {
+    reachable == null -> "Checking…" to null
     !reachable -> "Offline" to false
     vpn -> "VPN" to true
     wifi -> "Home Wi-Fi" to true
@@ -163,12 +164,12 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val (net, good) = netLabel(ctx, error == null && data != null)
+            val (net, good) = netLabel(ctx, if (error != null) false else if (data != null) true else null)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 CapFontScale(ROW_FONT_SCALE) { Text(
-                    net, color = if (good) Mc.Good else Mc.Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    net, color = when (good) { true -> Mc.Good; false -> Mc.Bad; null -> Mc.Muted }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(50)).mcTag("mc-home-net")
-                        .background(if (good) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(when (good) { true -> Mc.GoodBg; false -> Mc.BadBg; null -> Mc.Chip }).padding(horizontal = 12.dp, vertical = 6.dp),
                 ) }
             }
             error?.let {

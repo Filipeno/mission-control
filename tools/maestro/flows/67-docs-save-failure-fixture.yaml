@@ -1,0 +1,52 @@
+# A document save that fails keeps the editor and the typed text. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-projects"
+- scrollUntilVisible:
+    element:
+      id: "mc-projects-docs"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-projects-docs"
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-tab-docs"
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-tab-docs"
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-row-fixture-doc"
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-row-fixture-doc"
+- extendedWaitUntil:
+    visible: "Fixture second line."
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-edit"
+- tapOn:
+    id: "mc-docs-editor"
+- inputText: "ZZSAVED"
+- hideKeyboard
+# first save: the fake server answers 500, so the editor and the text stay
+- tapOn:
+    id: "mc-docs-save"
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-save-error"
+    timeout: 20000
+- assertVisible: "(?s).*ZZSAVED.*"
+- assertVisible:
+    id: "mc-docs-editor"
+# second save succeeds: the editor closes and the new text is shown
+- tapOn:
+    id: "mc-docs-save"
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-docs-editor"
+    timeout: 20000
+- assertVisible: "(?s).*ZZSAVED.*"

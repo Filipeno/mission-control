@@ -8,6 +8,7 @@ import org.junit.Test
 class LayoutFixesTest {
     @Test fun networkChipNamesHowThePiIsReached() {
         assertEquals("Offline" to false, netName(reachable = false, vpn = true, wifi = true))
+        assertEquals("Checking…" to null, netName(reachable = null, vpn = false, wifi = true))   // first load: not Offline
         assertEquals("VPN" to true, netName(reachable = true, vpn = true, wifi = true))
         assertEquals("Home Wi-Fi" to true, netName(reachable = true, vpn = false, wifi = true))
         assertEquals("Connected" to true, netName(reachable = true, vpn = false, wifi = false))

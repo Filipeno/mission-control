@@ -231,6 +231,9 @@ PHONE_STATES = {
 PHONE = ["connected"]
 
 
+DOC = {"text": "Fixture first line.\nFixture second line.", "saves": 0}
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, obj, code=200):
         body = json.dumps(obj).encode()
@@ -473,8 +476,15 @@ class Handler(BaseHTTPRequestHandler):
                  "open_comments": 0, "unsent": 0, "owner": None}], "plans": [], "skola": []})
         if self.path == "/api/docs/fixture-doc" and method == "GET":
             return self._send({"kind": "doc", "title": "Fixture notes", "updated": 1766307600,
-                               "text": "Fixture first line.\nFixture second line.", "comments": [],
+                               "text": DOC["text"], "comments": [],
                                "owner": None, "source_name": "notes.md", "unsent": 0})
+        if self.path == "/api/docs/fixture-doc/text" and method == "POST":
+            # Every first save fails with 500, the next one is kept (flow 67).
+            DOC["saves"] += 1
+            if DOC["saves"] % 2:
+                return self._send({"error": "fixture save failure"}, 500)
+            DOC["text"] = json.loads(raw)["text"]
+            return self._send({"ok": True})
         if self.path == "/api/todos/fixture-t1" and method == "GET":
             return self._send(dict(PLACES["/api/todos"]["open"][0], note="", checklist=""))
         if self.path == "/api/sessions/new" and method == "POST":

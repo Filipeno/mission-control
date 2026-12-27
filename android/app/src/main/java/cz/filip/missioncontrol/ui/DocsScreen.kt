@@ -293,6 +293,15 @@ private fun DocDetail(slug: String, onBack: () -> Unit, modifier: Modifier) {
         }
     }
 
+    /** Save waits for the answer: null when the Pi has the text, else what went wrong (the editor then stays open). */
+    suspend fun saveText(text: String): String? = try {
+        lock.withLock { withContext(Dispatchers.IO) { Api.post(ctx, "/api/docs/$slug/text", JSONObject().put("text", text)) } }
+        d?.let { cur -> d = JSONObject(cur.toString()).put("text", text) }
+        Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
+        tick++
+        null
+    } catch (e: ApiError) { e.plain }
+
     BackHandler { keepDocDraft(ctx, slug, null); onBack() }      // the top bar's arrow and system Back; no arrow of its own
     if (pdf) { PdfViewer(slug, d?.optString("title").orEmpty(), onBack = { pdf = false }); return }
     Column(modifier.fillMaxSize().imePadding()) {
@@ -303,7 +312,7 @@ private fun DocDetail(slug: String, onBack: () -> Unit, modifier: Modifier) {
         error?.let { Text(it, color = Mc.Bad, modifier = Modifier.padding(16.dp)) }
         val doc = d ?: return@Column
         if (doc.optString("kind") == "checklist") Checklist(slug, doc, ::post) { tick++ }
-        else DocText(slug, doc, ::post, onPdf = { pdf = true }, onChanged = { tick++ })
+        else DocText(slug, doc, ::post, ::saveText, onPdf = { pdf = true }, onChanged = { tick++ })
     }
 }
 
@@ -492,7 +501,7 @@ private fun CommentsDialog(list: List<JSONObject>, onDismiss: () -> Unit, onAdd:
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JSONObject, String?, ((JSONObject) -> Unit)?) -> kotlinx.coroutines.Job,
-                    onPdf: () -> Unit, onChanged: () -> Unit) {
+                    save: suspend (String) -> String?, onPdf: () -> Unit, onChanged: () -> Unit) {
     val ctx = LocalContext.current
     val kind = doc.optString("kind")
     val text = doc.optString("text")
@@ -503,6 +512,9 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
     var draft by remember(slug) { mutableStateOf(DocDraft.parse(docDrafts(ctx).getString(slug, null))) }
     val editing = draft != null
     fun edit(d: DocDraft?) { draft = d; keepDocDraft(ctx, slug, d) }
+    val scope = rememberCoroutineScope()
+    var saving by remember(slug) { mutableStateOf(false) }
+    var saveError by remember(slug) { mutableStateOf<String?>(null) }
     var lineFor by rememberSaveable { mutableStateOf<Int?>(null) }
     var starting by remember { mutableStateOf(false) }
 
@@ -514,8 +526,18 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
     @OptIn(ExperimentalLayoutApi::class)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (editing) {
-            SmallButton("Save", "mc-docs-save") { draft?.let { d -> post("/text", JSONObject().put("text", d.text), "Saved") { dd -> dd.put("text", d.text) }; edit(null) } }
-            SmallButton("Cancel", "mc-docs-cancel") { edit(null) }
+            SmallButton(if (saving) "Saving…" else "Save", "mc-docs-save") {
+                val text = draft?.text
+                if (!saving && text != null) {
+                    saving = true; saveError = null
+                    scope.launch {
+                        saveError = save(text)
+                        saving = false
+                        if (saveError == null) edit(null)
+                    }
+                }
+            }
+            SmallButton("Cancel", "mc-docs-cancel") { if (!saving) { saveError = null; edit(null) } }
         } else {
             if (kind == "skola" && doc.optBoolean("has_pdf")) SmallButton("Open PDF", "mc-docs-open-pdf", onPdf)
             if (kind == "doc") SmallButton("Edit", "mc-docs-edit") { edit(DocDraft(text, text)) }
@@ -535,9 +557,10 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
         }
     }
     draft?.let { d ->
-        if (d.base != text) Text("The document changed after you started editing. Save replaces the newer text.", color = Mc.Warn, fontSize = 13.sp,
+        saveError?.let { Text("Not saved: $it", color = Mc.Bad, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp).mcTag("mc-docs-save-error")) }
+        if (d.base != text && !saving) Text("The document changed after you started editing. Save replaces the newer text.", color = Mc.Warn, fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 16.dp))
-        OutlinedTextField(value = d.text, onValueChange = { edit(d.copy(text = it)) }, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Mc.Text),
+        OutlinedTextField(value = d.text, onValueChange = { edit(d.copy(text = it)) }, readOnly = saving, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Mc.Text),
             modifier = Modifier.fillMaxSize().padding(16.dp).mcTag("mc-docs-editor"))
         return
     }

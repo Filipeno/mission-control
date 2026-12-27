@@ -304,6 +304,35 @@ class NeedsRetryRaceTest {
         assertTrue(client.pending.all().isEmpty())
     }
 
+    @Test fun aSecondTapIsStoredWhileTheFirstIsStillInFlightAndSentOnce() {
+        val sent = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val inFlight = java.util.concurrent.CountDownLatch(1)
+        val answer = java.util.concurrent.CountDownLatch(1)
+        var raw: String? = null
+        val client = NeedsClient(object : NeedsTransport {
+            override fun send(method: String, path: String, bodyText: String?): RawReply {
+                sent.add(bodyText!!); inFlight.countDown(); answer.await()
+                return reply(200, """{"ok":true}""")
+            }
+        }, PendingStore({ raw }, { raw = it }))
+        fun tap() = (client.prepareApproval(approval(), "allow") as NeedsResult.Ok).value.finish(null)
+        val one = tap(); val two = tap()
+        val first = Thread { client.send(one) }.apply { start() }
+        inFlight.await()
+        var second: NeedsResult<JSONObject>? = null
+        val waiting = Thread { second = client.send(two) }.apply { start() }
+        val until = System.currentTimeMillis() + 3_000
+        while (client.pending.all().size < 2 && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertEquals("on disk before its turn to send", 2, client.pending.all().size)
+        val repeaters = (1..4).map { Thread { client.retryPending() }.apply { start() } }
+        Thread.sleep(200)
+        answer.countDown()
+        (repeaters + first + waiting).forEach { it.join(5_000) }
+        assertEquals(listOf(one.body, two.body), sent.toList())
+        assertTrue(second is NeedsResult.Ok)
+        assertTrue(client.pending.all().isEmpty())
+    }
+
     @Test fun anUnansweredTapStaysAndIsRepeatedUnchanged() {
         val e = Env(); val c = e.client()
         e.t.script.addLast(IOException("timeout"))

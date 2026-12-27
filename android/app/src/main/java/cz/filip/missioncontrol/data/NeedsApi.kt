@@ -433,8 +433,17 @@ class NeedsClient(
      * Sends a finished tap. A queued tap is written to the store BEFORE the request. It leaves the store on success,
      * 400 and 409 (and any other final answer); on a network error / 502 / 503 it stays and [retryPending] repeats it unchanged.
      */
-    @Synchronized fun send(tap: PendingTap): NeedsResult<JSONObject> {
-        if (tap.persist) pending.put(tap)
+    fun send(tap: PendingTap): NeedsResult<JSONObject> {
+        if (!tap.persist) return deliver(tap)
+        // Stored before waiting for the lock, so a tap queued behind a slow one survives the app being killed.
+        sending.add(tap.mutationId)
+        return try { pending.put(tap); deliver(tap) } finally { sending.remove(tap.mutationId) }
+    }
+
+    /** Taps whose [send] is still running or waiting: [retryPending] leaves them to it. */
+    private val sending: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    @Synchronized private fun deliver(tap: PendingTap): NeedsResult<JSONObject> {
         val r = exchange("POST", tap.endpoint, tap.body)
         if (tap.persist && !r.keepsPending) pending.remove(tap.mutationId)
         return r
@@ -448,9 +457,9 @@ class NeedsClient(
 
     private val retrying = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    /** Looks again under [send]'s lock: a tap answered while this thread waited is not stored or sent again. */
+    /** Looks again under [deliver]'s lock: a tap answered while this thread waited is not stored or sent again. */
     @Synchronized private fun resend(tap: PendingTap): NeedsResult<JSONObject>? =
-        if (pending.all().none { it.mutationId == tap.mutationId }) null else send(tap)
+        if (pending.all().none { it.mutationId == tap.mutationId } || tap.mutationId in sending) null else deliver(tap)
 
 
     private fun String.codePointLimit(n: Int): String =
