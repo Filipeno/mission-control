@@ -63,6 +63,19 @@ class NeedsApiTest {
         assertEquals(listOf("mc-desk", "desktop"), r.rules.map { it.source }); assertNull(r.rules[0].lastUsedAt); assertEquals(3, r.rules[0].useCount)
     }
 
+    @Test fun dismissOnlyWhenTheDaemonAllowsIt() {
+        val yes = NeedsParse.need(JSONObject("""{"id":"job:x","kind":"job_failed","dismissible":true,"dismiss_key":"k1"}""")) as UnknownNeed
+        assertEquals("k1", yes.dismissKey)
+        // An old daemon (no flag) or a kind it does not mark: no Dismiss.
+        assertEquals("", (NeedsParse.need(JSONObject("""{"id":"job:y","kind":"job_failed","dismiss_key":"k"}""")) as UnknownNeed).dismissKey)
+        val e = Env()
+        e.client().dismiss(yes.id, yes.dismissKey)
+        val (method, path, body) = e.t.sent.single()
+        assertEquals("POST", method); assertEquals("/api/needs/dismiss", path)
+        assertEquals("job:x", JSONObject(body!!).getString("id")); assertEquals("k1", JSONObject(body).getString("key"))
+        assertNull(e.raw)   // never queued for a later retry
+    }
+
     @Test fun capsProbe() {
         assertTrue(NeedsParse.needsAvailable(JSONObject("""{"ok":true,"caps":["needs"]}""")))
         assertFalse(NeedsParse.needsAvailable(JSONObject("""{"ok":true,"caps":[]}""")))

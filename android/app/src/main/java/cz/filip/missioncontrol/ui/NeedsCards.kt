@@ -219,7 +219,7 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
 
 /** A row this phone cannot answer (a PC/desktop gate shown for the count, or a kind the app does not know). */
 @Composable
-fun NeedInfoCard(n: Need) {
+fun NeedInfoCard(n: Need, st: CardState? = null, onDismiss: () -> Unit = {}) {
     McCard {
         Label(listOf(NeedsLogic.cardLabel(n), toolShort(n.tool)).filter { it.isNotBlank() }.joinToString(" · "), Mc.Muted)
         if (n is UnknownNeed) {
@@ -230,5 +230,12 @@ fun NeedInfoCard(n: Need) {
         Where(n)
         if (n.expired || n !is UnknownNeed) Text(if (n.expired) "Expired: it can no longer be answered." else "Answer this one on the PC.",
             color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        if (st != null && NeedsLogic.dismissible(n)) {
+            st.note?.let { Text(it, color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+            OutlinedButton(onClick = onDismiss, enabled = st.busy == null,
+                modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp).mcTag(keyedTag("mc-needs-dismiss", n.id))) {
+                Text(st.busy ?: "Dismiss", color = Mc.Text)
+            }
+        }
     }
 }

@@ -112,6 +112,11 @@ object Needs {
     suspend fun answerQuestion(act: FragmentActivity, need: QuestionNeed, answers: Map<String, List<String>>, other: Map<String, String> = emptyMap(), skip: Boolean = false): NeedsResult<AnswerOk> =
         mapOk(run(act, client(act).prepareQuestion(need, answers, other, skip)), need.approvalId)
 
+    /** Dismiss a failed-job / notes card, then re-read the list (also when the card changed meanwhile). */
+    suspend fun dismiss(c: Context, n: UnknownNeed): NeedsResult<JSONObject> = withContext(Dispatchers.IO) {
+        client(c).dismiss(n.id, n.dismissKey).also { if (it is NeedsResult.Ok || it is NeedsResult.Invalid) refreshBlocking(c) }
+    }
+
     /** Remove an always-allow rule (tier 0, no fingerprint). */
     suspend fun removeRule(act: FragmentActivity, rid: String): NeedsResult<JSONObject> {
         val r = run(act, NeedsResult.Ok(client(act).prepareRemoveRule(rid)))

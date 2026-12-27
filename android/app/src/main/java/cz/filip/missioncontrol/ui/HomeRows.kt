@@ -37,7 +37,8 @@ import kotlinx.coroutines.delay
 
 /** One thing that waits, short: kind and age, what it is, and its buttons. Tapping it opens the full card. */
 @Composable
-fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onDeny: () -> Unit, onStartAgain: () -> Unit = {}) {
+fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onDeny: () -> Unit, onStartAgain: () -> Unit = {},
+            onDismiss: () -> Unit = {}) {
     val stopped = NeedsLogic.isStopped(n)
     val approval = (n as? ApprovalNeed)?.takeIf { NeedsLogic.answerable(it) }
     val question = (n as? QuestionNeed)?.takeIf { NeedsLogic.answerable(it) }
@@ -85,6 +86,13 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
                     Text(st.busy ?: "Start again", color = Mc.Text)
                 }
             }
+            if (NeedsLogic.dismissible(n)) {
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = onDismiss, enabled = st.busy == null, contentPadding = pad,
+                    modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-home-dismiss", n.id))) {
+                    Text(st.busy ?: "Dismiss", color = Mc.Text)
+                }
+            }
             if (open && question != null) {
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = onOpen, contentPadding = pad, colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
@@ -118,8 +126,9 @@ fun RunningNow(onOpen: (DeskChatSummary) -> Unit) {
     }
     val all = chats ?: return
     val running = all.filter { !it.archived && it.state.lowercase() in runningStates }
-    Label("Running now · ${running.size}")
-    if (running.isEmpty()) Text("Nothing is running.", color = Mc.Muted, fontSize = 14.sp)
+    // Only mc-desk's own chats are known here (not headless jobs or other apps' agents): say exactly that.
+    Label("Chats working now · ${running.size}")
+    if (running.isEmpty()) Text("No Mission Control chat is working.", color = Mc.Muted, fontSize = 14.sp)
     running.forEach { c ->
         McCard(onClick = { onOpen(c) }, modifier = Modifier.mcTag(keyedTag("mc-home-running", c.id))) {
             Row(verticalAlignment = Alignment.CenterVertically) {

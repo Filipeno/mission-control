@@ -179,4 +179,17 @@ class NeedsLogicTest {
         for (s in listOf("queued", "usage_queued", "waiting")) assertFalse(s, NeedsLogic.isStopped(chat("chat_blocked", s)))
         assertFalse(NeedsLogic.isStopped(chat("chat_blocked", "exited", "")))
     }
+
+    @Test fun answeredHelperQuestionsAreNotListed() {
+        val d = org.json.JSONObject("""{"questions":[{"id":"a","state":"answered"},{"id":"b","state":"open"},{"id":"c","state":"sent"}]}""")
+        org.junit.Assert.assertEquals(listOf("b", "c"), NeedsLogic.openQuestions(d).map { it.getString("id") })
+        org.junit.Assert.assertEquals(0, NeedsLogic.openQuestions(null).size)
+    }
+
+    @Test fun parkedOnlyWhileInTheFuture() {
+        val parked = org.json.JSONObject("""{"codex":2000,"agy":500}""")
+        org.junit.Assert.assertEquals(2000.0, NeedsLogic.parkedUntil(parked, "codex", 1000)!!, 0.0)
+        org.junit.Assert.assertNull(NeedsLogic.parkedUntil(parked, "agy", 1000))
+        org.junit.Assert.assertNull(NeedsLogic.parkedUntil(parked, "claude", 1000))
+    }
 }

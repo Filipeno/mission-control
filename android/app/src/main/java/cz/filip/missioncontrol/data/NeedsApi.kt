@@ -72,6 +72,8 @@ class UnknownNeed(
     val subject: String = "", val detail: String = "",
     /** A chat row's own state and note ("exited" and why), empty elsewhere. */
     val state: String = "", val note: String = "",
+    /** Set when the daemon lets this card be dismissed (failed jobs, notes); sent back with the dismiss. */
+    val dismissKey: String = "",
 ) : Need()
 
 class NeedsSnapshot(
@@ -151,7 +153,8 @@ object NeedsParse {
                 decidable = false, expiresAt = expiresAt, expired = expired,
                 subject = listOf("subject", "topic", "helper", "job_kind").firstNotNullOfOrNull { k -> o.str(k)?.takeIf { it.isNotBlank() } } ?: "",
                 detail = listOf("state", "reason", "error", "note", "line").mapNotNull { k -> o.str(k)?.takeIf { it.isNotBlank() } }.distinct().joinToString(" · "),
-                state = o.strOr("state"), note = o.strOr("note"))
+                state = o.strOr("state"), note = o.strOr("note"),
+                dismissKey = if (o.optBoolean("dismissible")) o.strOr("dismiss_key") else "")
         }
     }
 
@@ -348,6 +351,10 @@ class NeedsClient(
     } catch (e: ApiError) {
         if (e.code == 0) NeedsResult.Offline("network") else NeedsResult.Error(e.code, "", e.message ?: "")
     }
+
+    /** Hides one failed-job / notes card for good. Not queued: the card stays until mc-pi has said yes. */
+    fun dismiss(id: String, key: String): NeedsResult<JSONObject> =
+        exchange("POST", "/api/needs/dismiss", JSONObject().put("id", id).put("key", key).toString())
 
     // ---- taps. One fresh mutation_id per prepare* call (= per tap).
 

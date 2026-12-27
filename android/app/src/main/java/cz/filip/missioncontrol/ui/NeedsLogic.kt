@@ -39,6 +39,19 @@ object NeedsLogic {
     /** What "Start again" sends: any message resumes a stopped chat. */
     const val START_AGAIN_TEXT = "Continue where you stopped."
 
+    /** Only cards the daemon marks: failed jobs and notes, never approvals or questions. */
+    fun dismissible(n: Need): Boolean = n is UnknownNeed && n.dismissKey.isNotBlank()
+
+    /** The helper questions to list: answered ones go at the next refresh (an older mc-pi still sends them). */
+    fun openQuestions(d: org.json.JSONObject?): List<org.json.JSONObject> {
+        val all = d?.optJSONArray("questions") ?: return emptyList()
+        return (0 until all.length()).mapNotNull { all.optJSONObject(it) }.filter { it.optString("state") != "answered" }
+    }
+
+    /** When [key]'s helper is parked into the future: that time (epoch seconds), else null. */
+    fun parkedUntil(parked: org.json.JSONObject, key: String, nowSec: Long = System.currentTimeMillis() / 1000): Double? =
+        parked.optDouble(key, 0.0).takeIf { it > nowSec }
+
     /** The only rows that get buttons: decided per row, never by the group it sits in. */
     fun answerable(n: Need): Boolean = (n is ApprovalNeed || n is QuestionNeed) && !n.informational && n.decidable && !n.expired
 

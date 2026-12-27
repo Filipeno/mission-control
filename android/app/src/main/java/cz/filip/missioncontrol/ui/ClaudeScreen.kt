@@ -119,7 +119,7 @@ object LegacyNeeds {
 
     fun countOf(d: JSONObject?, live: JSONObject?, answered: Set<String> = emptySet()): Int {
         val approvals = d?.optJSONArray("approvals").objects().count { it.optString("id") !in answered }
-        val questions = d?.optJSONArray("questions").objects().count { it.optString("state") != "answered" }
+        val questions = NeedsLogic.openQuestions(d).size
         val asks = NeedsLogic.actionableGates(live).size + (live?.optJSONArray("proposals")?.length() ?: 0)
         return approvals + questions + asks
     }
@@ -298,7 +298,8 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     // A card that expired or was answered at the PC while the phone was away: say so instead of showing nothing.
                     val nowS = System.currentTimeMillis() / 1000.0
                     d.optJSONArray("recent_approvals").objects()
-                        .filter { it.optString("status") == "withdrawn" && nowS - it.optDouble("closed_at", 0.0) < 900 && it.optString("id") !in answered }
+                        // A notes subject card is withdrawn by Dismiss or by picking the subject elsewhere: nothing to report.
+                        .filter { it.optString("type") != "notes-subject" && it.optString("status") == "withdrawn" && nowS - it.optDouble("closed_at", 0.0) < 900 && it.optString("id") !in answered }
                         .forEach { r -> McCard { Text("Expired: ${r.optString("title")}", color = Mc.Muted, fontSize = 14.sp); Text("It was answered at the PC or timed out before you opened it.", color = Mc.Muted, fontSize = 12.sp) } }
                     approvals.forEach { a ->
                         key(a.optString("id")) {
@@ -342,9 +343,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
 
                 val approvals = d.optJSONArray("approvals").objects().filter { it.optString("id") !in answered }
                 val asks = NeedsLogic.actionableGates(live).size + (live?.optJSONArray("proposals")?.length() ?: 0)
-                if (approvals.isEmpty() && asks == 0 && newNeedsCount == 0 && d.optJSONArray("questions").objects().none { it.optString("state") != "answered" }) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
-                val questions = d.optJSONArray("questions").objects()
-                if (questions.isNotEmpty()) Label("Helper questions · ${questions.count { it.optString("state") != "answered" }}", Mc.Warn)
+                val questions = NeedsLogic.openQuestions(d)
+                if (approvals.isEmpty() && asks == 0 && newNeedsCount == 0 && questions.isEmpty()) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
+                if (questions.isNotEmpty()) Label("Helper questions · ${questions.size}", Mc.Warn)
                 questions.forEach { q -> HelperQuestionCard(q, helperPending[q.optString("id")]) { text, done -> sendAnswer(q.getString("id"), text, done) } }
 
                 live?.let { SessionList(it, onOpen = { sid -> openDeskRaw = ""; openSid = sid }, onConfig = { gateConfig = true } ) }
@@ -409,7 +410,6 @@ private fun HelperQuestionCard(q: JSONObject, pendingVerb: String?, onSend: (Str
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Label("${q.optString("helper")} asks", Mc.Accent) }
             when (state) {
-                "answered" -> Text("Answered", color = Mc.Good, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 "sent" -> Text("Sending…", color = Mc.Muted, fontSize = 13.sp)
             }
         }
@@ -569,6 +569,9 @@ private fun UsageCard(usage: JSONObject, parked: JSONObject) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = if (i == 0) 0.dp else 14.dp)) {
                 Text(title, color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 u?.optDouble("at")?.takeIf { !it.isNaN() }?.let { CapFontScale(ROW_FONT_SCALE) { Text("updated ${clock(it)}", color = Mc.Muted, fontSize = 13.sp) } }
+            }
+            NeedsLogic.parkedUntil(parked, if (key == "antigravity") "agy" else key)?.let {
+                Text("Parked until ${backAt(it)}", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
             }
             if (u == null) { Text("no data yet", color = Mc.Muted, fontSize = 13.sp); return@forEachIndexed }
             val wins = u.optJSONArray("windows").objects()

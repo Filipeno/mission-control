@@ -37,6 +37,7 @@ import cz.filip.missioncontrol.data.Desk
 import cz.filip.missioncontrol.data.Needs
 import cz.filip.missioncontrol.data.NeedsResult
 import cz.filip.missioncontrol.data.QuestionNeed
+import cz.filip.missioncontrol.data.UnknownNeed
 import cz.filip.missioncontrol.data.refused
 import cz.filip.missioncontrol.data.shouldLogOut
 import kotlinx.coroutines.delay
@@ -209,6 +210,23 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
             }
         }
     }
+    fun dismiss(n: Need) {
+        if (n !is UnknownNeed) return
+        val id = n.approvalId
+        if (id in busy) return
+        notes.remove(id)
+        busy[id] = CardPending("Dismissing…", PendingSide.Deny)
+        DecidedCards.scope.launch {
+            when (val r = Needs.dismiss(ctx, n)) {
+                is NeedsResult.Ok -> {}
+                is NeedsResult.Unauthorized -> onLoggedOut()
+                is NeedsResult.Offline -> notes[id] = "Not dismissed: mc-pi or the PC is not reachable."
+                is NeedsResult.Invalid -> notes[id] = "Not dismissed: ${r.detail.ifBlank { r.code.replace('_', ' ') }}"
+                else -> notes[id] = "Not dismissed. Try again."
+            }
+            busy.remove(id)
+        }
+    }
     fun rowState(n: Need): CardState {
         if (!NeedsLogic.isStopped(n)) return stateOf(n.approvalId)
         val key = startKey(n)
@@ -267,14 +285,14 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
                 NeedRow(n, rowState(n), onOpen = { openId = n.id },
                     onAllow = { if (n is ApprovalNeed) approve(n, "allow", false, "") },
                     onDeny = { if (n is ApprovalNeed) approve(n, "deny", false, "") },
-                    onStartAgain = { startAgain(n) })
+                    onStartAgain = { startAgain(n) }, onDismiss = { dismiss(n) })
             } else when {
                 n is ApprovalNeed && NeedsLogic.answerable(n) -> NeedApprovalCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
                     onAllow = { approve(n, "allow", false, "") }, onDeny = { t -> approve(n, "deny", false, t) },
                     onAlways = { approve(n, "allow", true, "") }, onRetry = { retry(n.approvalId) })
                 n is QuestionNeed && NeedsLogic.answerable(n) -> NeedQuestionCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
                     onSend = { a, o -> answer(n, a, o, false) }, onSkip = { answer(n, emptyMap(), emptyMap(), true) }, onRetry = { retry(n.approvalId) })
-                else -> NeedInfoCard(n)
+                else -> NeedInfoCard(n, stateOf(n.approvalId)) { dismiss(n) }
             }
         } }
     }
@@ -286,7 +304,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
                 Text(if (oldOpen) "Hide" else "Show", color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (oldOpen) old.forEach { n -> key(n.id) { NeedInfoCard(n) } }
+        if (oldOpen) old.forEach { n -> key(n.id) { NeedInfoCard(n, stateOf(n.approvalId)) { dismiss(n) } } }
     }
     if (groups.isEmpty() && old.isEmpty() && s.error == null) Text("No chat requests waiting.", color = Mc.Muted, fontSize = 14.sp)
 }
