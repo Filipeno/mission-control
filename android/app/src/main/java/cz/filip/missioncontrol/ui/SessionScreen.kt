@@ -749,7 +749,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
         if (s != null) {
             val desktop = s.optString("kind") == "desktop"
             HorizontalDivider(color = Mc.Border)
-            ChatNeeds(sid, minOf(if (imeOpen) 200 else 360, windowDp * 9 / 20).dp, onLoggedOut)
+            ChatNeeds(sid, minOf(if (imeOpen) 200 else 360, if (windowDp < 500) windowDp / 3 else windowDp * 9 / 20).dp, onLoggedOut)
             if (!desktop) Text("Messages from the phone work only for Claude Desktop sessions. Use the Claude app link above.",
                 color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             // Composer (Variant A + round 6i, keyboard layout D02): the slash menu REPLACES the
