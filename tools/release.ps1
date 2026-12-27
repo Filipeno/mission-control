@@ -19,14 +19,14 @@ Write-Host "Releasing $name (build $code); latest on GitHub: $(if ($last) { $las
 # Public build: nothing machine-specific inside the APK.
 Remove-Item android\app\build -Recurse -Force -ErrorAction SilentlyContinue
 Push-Location android
-.\gradlew.bat assembleDebug -PpublicBuild -q
+.\gradlew.bat assembleRelease -PpublicBuild -q
 if ($LASTEXITCODE) { throw 'Build failed' }
 Pop-Location
 $cfg = Get-Content (Get-ChildItem android\app\build -Recurse -Filter BuildConfig.java | Select-Object -First 1).FullName -Raw
 if ($cfg -notmatch 'PI_URL = ""' -or $cfg -notmatch 'REMOTE_URL = ""') { throw 'The APK still contains addresses: refusing to publish' }
 
 New-Item -ItemType Directory -Force dist | Out-Null
-Copy-Item android\app\build\outputs\apk\debug\app-debug.apk dist\mission-control.apk -Force
+Copy-Item android\app\build\outputs\apk\release\app-release.apk dist\mission-control.apk -Force
 $sha = (Get-FileHash dist\mission-control.apk -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText("$root\dist\mission-control.json",
     (@{ versionCode = $code; versionName = $name; sha256 = $sha; notes = $Notes } | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))

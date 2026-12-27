@@ -30,6 +30,14 @@ android {
         buildConfigField("String", "PI_URL", "\"${if (publicBuild) "" else mcLocal.getProperty("mc.piUrl", "")}\"")
         buildConfigField("String", "REMOTE_URL", "\"${if (publicBuild) "" else mcLocal.getProperty("mc.remoteUrl", "")}\"")
     }
+    // The published APK is this release build: not debuggable (slower start otherwise), signed with the same
+    // key every earlier release used (the machine's debug keystore), so phones can update in place.
+    buildTypes {
+        release {
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
