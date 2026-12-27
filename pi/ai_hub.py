@@ -67,9 +67,13 @@ class AiHub:
                                          "state": "open", "answered_at": None, "error": ""}
                     if qid not in self.notified:
                         new.append(cur)
+                elif cur.pop("gone", False):
+                    # Back after one report without it (a failed inbox read): still unanswered.
+                    cur["state"], cur["answered_at"] = "open", None
             for qid, cur in self.q.items():
                 if qid not in seen and cur["state"] in ("open", "sent"):
                     cur["state"], cur["answered_at"], cur["error"] = "answered", now, ""     # gone from the inbox: answered
+                    cur["gone"] = True
             for qid in [k for k, c in self.q.items() if c["state"] == "answered" and now - (c["answered_at"] or now) > KEEP_ANSWERED_S]:
                 del self.q[qid]
             for cur in new:
@@ -119,8 +123,9 @@ class AiHub:
             self._save_q()
 
     def questions(self):
+        """What the app lists: unanswered ones. Answered ones stay stored (duplicate taps) but are not shown."""
         with self.lock:
-            rows = sorted(self.q.values(), key=lambda c: c["at"])
+            rows = sorted((c for c in self.q.values() if c["state"] != "answered"), key=lambda c: c["at"])
             return [dict(c) for c in rows]
 
     def open_questions(self):

@@ -41,6 +41,21 @@ class AiHubTests(unittest.TestCase):
     def q(self, qid=QID): return {"id": qid, "helper": "codex", "question": "May I run the build?", "task": "t", "at": 1.0}
 
     # questions
+    def test_answered_leaves_the_list_unanswered_stays(self):
+        other = dict(self.q(), id=QID[:-1] + "z")
+        self.h.on_pc_questions([self.q(), other]); self.h.answer(QID, "a")
+        self.h.on_result({"key": "hq-" + QID, "ok": True})
+        self.assertEqual([c["id"] for c in self.h.questions()], [other["id"]])
+        self.assertTrue(self.h.answer(QID, "again")["duplicate"])
+        self.h.on_pc_questions([self.q(), other])          # the PC still lists it: it stays gone
+        self.assertEqual([c["id"] for c in self.h.questions()], [other["id"]])
+
+    def test_a_question_missing_from_one_report_comes_back(self):
+        self.h.on_pc_questions([self.q()]); self.h.on_pc_questions([])
+        self.assertEqual(self.h.questions(), [])
+        self.h.on_pc_questions([self.q()])
+        self.assertEqual(self.h.questions()[0]["state"], "open")
+
     def test_new_question_notifies_once_even_after_restart(self):
         self.h.on_pc_questions([self.q()]); self.h.on_pc_questions([self.q()])
         self.assertEqual([e["title"] for e in self.events], ["Helper question waiting"])
@@ -55,7 +70,7 @@ class AiHubTests(unittest.TestCase):
         self.h.on_pc_questions([self.q()])
         self.assertEqual(self.h.questions()[0]["state"], "sent")
         self.h.on_result({"key": "hq-" + QID, "ok": True, "detail": "x"})
-        self.assertEqual(self.h.questions()[0]["state"], "answered")
+        self.assertEqual(self.h.questions(), [])
         self.assertTrue(self.h.answer(QID, "late")["duplicate"])
 
     def test_failed_answer_reopens_and_validation(self):
@@ -68,7 +83,7 @@ class AiHubTests(unittest.TestCase):
 
     def test_gone_from_inbox_counts_as_answered_and_is_pruned(self):
         self.h.on_pc_questions([self.q()]); self.h.on_pc_questions([])
-        self.assertEqual(self.h.questions()[0]["state"], "answered")
+        self.assertEqual(self.h.questions(), [])
         self.now[0] += 25 * 3600; self.h.on_pc_questions([])
         self.assertEqual(self.h.questions(), [])
 
