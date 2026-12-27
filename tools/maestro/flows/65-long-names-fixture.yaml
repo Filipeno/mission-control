@@ -1,0 +1,16 @@
+# A very long to-do name is cut: the rows under it stay on the same screen.
+# Needs the fake started with FAKE_PI_LONG=1. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-home"
+- scrollUntilVisible:
+    element:
+      text: "Plug in the fixture cable very long name.*"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- assertVisible: "Sign in to the fixture site"
+- assertVisible:
+    id: "mc-home-todos"

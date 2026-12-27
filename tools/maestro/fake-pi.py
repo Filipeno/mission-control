@@ -35,11 +35,15 @@ Bind stays loopback; the Android emulator reaches the host via 10.0.2.2.
 Usage: python fake-pi.py [port]   (default 8780)
 """
 import json
+import os
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+
+# FAKE_PI_LONG=1: a very long to-do name, to see that the app cuts it (flow 65).
+LONG_NAME = " very long name" * 60 if os.environ.get("FAKE_PI_LONG") else ""
 
 SETTINGS = {
     "muted": False, "quiet_on": False, "quiet_from": "22:00", "quiet_to": "07:00",
@@ -61,6 +65,11 @@ CHATS = [
      "folder": "D:\\fixture", "title": "Fixture archived chat", "state": "idle",
      "auto": False, "last_activity": "2026-12-20T08:00:00Z",
      "pinned": False, "archived": True},
+    # Has a task waiting in the queue (fixture-w2): it moves to "Starts later" and stays a chat.
+    {"id": "fixture-later", "engine": "claude", "model": "fixture", "effort": "",
+     "folder": "D:\\fixture", "title": "Fixture queued chat", "state": "idle", "context_pct": 12,
+     "auto": False, "last_activity": "2026-12-21T07:00:00Z",
+     "pinned": False, "archived": False},
 ]
 
 NEEDS = [
@@ -184,7 +193,7 @@ SESSION_ROWS = [
 # Invented answers for the Home, Projects, Devices and gear places (GET only).
 PLACES = {
     "/api/todos": {"open_count": 2, "done": [], "open": [
-        {"id": "fixture-t1", "title": "Plug in the fixture cable", "kind": "hardware",
+        {"id": "fixture-t1", "title": "Plug in the fixture cable" + LONG_NAME, "kind": "hardware",
          "status": "open", "steps": "1. Plug it in", "created": 1766307600, "photos": []},
         {"id": "fixture-t2", "title": "Sign in to the fixture site", "kind": "sign-in",
          "status": "open", "steps": "1. Sign in", "created": 1766304000, "photos": []}]},
@@ -193,7 +202,9 @@ PLACES = {
                    "settings": {"opus_block": False, "auto_handoff": True}},
     "/api/desk/work": {"available": True, "paused": False, "accounts": [], "items": [
         {"id": "fixture-w1", "title": "Fixture nightly check", "state": "queued",
-         "reason": "Waits for the limit reset", "chat_id": "", "folder": "D:\\fixture"}]},
+         "reason": "Waits for the limit reset", "chat_id": "", "folder": "D:\\fixture"},
+        {"id": "fixture-w2", "title": "Fixture follow-up task", "state": "queued",
+         "reason": "Waits for its turn", "chat_id": "fixture-later", "folder": "D:\\fixture"}]},
     "/api/advisor": {"projects": [{"name": "fixture"}, {"name": "sample-app"},
                                   {"name": "sample-game"}, {"name": "sample-site"}],
                      "suggestions": [{"id": "fixture-s1", "project": "sample-app", "kind": "skill",
@@ -458,6 +469,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/todos/fixture-t1" and method == "GET":
             return self._send(dict(PLACES["/api/todos"]["open"][0], note="", checklist=""))
         if self.path == "/api/sessions/new" and method == "POST":
+            mid = json.loads(raw or b"{}").get("mutation_id", "")
+            print(f"session start mutation_id={mid!r}", flush=True)
+            if not mid:
+                return self._send({"error": "mutation_id missing"}, 400)
             time.sleep(3)          # slow enough for a second tap; count these lines in the log
             return self._send({"ok": True, "boss": "Fixture boss", "folder": "D:\\fixture"})
         if self.path == "/api/folders":

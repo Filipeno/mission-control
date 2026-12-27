@@ -378,3 +378,14 @@ serves the home shape.
   honest empty states. An open doc and an open to-do have one
   back arrow (the top one) that goes to the list. Nothing
   posted. Fake-pi only.
+- `61-new-session-start-once-fixture.yaml` — Start double-tapped
+  against a slow fake; the fake log must show one
+  `POST /api/sessions/new`. Fake-pi only.
+- `62-docs-rotation-fixture.yaml` — a document edit and a comment
+  being typed survive rotation; nothing saved. Fake-pi only.
+- `63-chat-link-from-home-fixture.yaml` — a chat link arriving on
+  Home opens that chat. Fake-pi only.
+- `64-inbox-draft-fixture.yaml` — the inbox note typed from Home is
+  there from Chats; nothing sent. Fake-pi only.
+- `65-long-names-fixture.yaml` — start the fake with
+  `FAKE_PI_LONG=1`; a very long to-do name is cut. Fake-pi only.

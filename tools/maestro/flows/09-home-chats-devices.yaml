@@ -54,6 +54,20 @@ appId: cz.filip.missioncontrol
     direction: DOWN
     timeout: 30000
     centerElement: true
+# a chat with a queued task keeps its own name, its context number and its menu
+- scrollUntilVisible:
+    element:
+      text: "Fixture queued chat"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- assertVisible: ".*Fixture follow-up task.*"
+- assertVisible: "ctx 12%"
+- tapOn:
+    id: "mc-chats-row-menu-fixture-later"
+- assertVisible: "Rename"
+- assertVisible: "Archive"
+- back
 - scrollUntilVisible:
     element:
       id: "mc-chats-queue"
@@ -70,6 +84,10 @@ appId: cz.filip.missioncontrol
     id: "mc-top-back"
 - tapOn:
     id: "mc-tab-devices"
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-net"
+    timeout: 20000
 - tapOn:
     id: "mc-home-sleep"
 - extendedWaitUntil:

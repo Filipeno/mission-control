@@ -1,0 +1,29 @@
+# The note to Claude's inbox is one draft: typed from Home, still there from Chats.
+# Nothing is sent. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-home"
+- tapOn:
+    id: "mc-top-new"
+- tapOn:
+    id: "mc-new-inbox"
+- tapOn:
+    id: "mc-claude-inbox-input"
+- inputText: "ZZNOTE"
+- hideKeyboard
+- tapOn:
+    id: "mc-top-back"
+- tapOn:
+    id: "mc-tab-chats"
+- tapOn:
+    id: "mc-top-new"
+- tapOn:
+    id: "mc-new-inbox"
+- extendedWaitUntil:
+    visible: "ZZNOTE"
+    timeout: 15000
+- tapOn:
+    id: "mc-claude-inbox-input"
+- eraseText: 20
