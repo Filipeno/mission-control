@@ -19,10 +19,11 @@ appId: cz.filip.missioncontrol
     timeout: 30000
 - tapOn:
     id: "mc-top-back"
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "mc-devices-hardware"
-    timeout: 20000
+    direction: DOWN
+    timeout: 30000
 - tapOn:
     id: "mc-tab-home"
 - extendedWaitUntil:
