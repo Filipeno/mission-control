@@ -278,3 +278,39 @@ class NeedsApiTest {
         assertTrue(c.listRules() is NeedsResult.Offline)
     }
 }
+
+/** A slow mc-pi: callers that queued up behind a tap still in flight must not store or send it again. */
+class NeedsRetryRaceTest {
+    @Test fun waitingRetriesDoNotBringAFinishedTapBack() {
+        val posts = java.util.concurrent.atomic.AtomicInteger()
+        val inFlight = java.util.concurrent.CountDownLatch(1)
+        val answer = java.util.concurrent.CountDownLatch(1)
+        var raw: String? = null
+        val client = NeedsClient(object : NeedsTransport {
+            override fun send(method: String, path: String, bodyText: String?): RawReply {
+                posts.incrementAndGet(); inFlight.countDown(); answer.await()
+                return reply(200, """{"ok":true}""")
+            }
+        }, PendingStore({ raw }, { raw = it }))
+        val tap = (client.prepareApproval(approval(), "allow") as NeedsResult.Ok).value.finish(null)
+        val first = Thread { client.send(tap) }.apply { start() }
+        inFlight.await()
+        val callers = (1..8).map { Thread { client.retryPending() }.apply { start() } }
+        Thread.sleep(200)                       // they all read the queue while the answer is still on its way
+        answer.countDown()
+        (callers + first).forEach { it.join(5_000) }
+        client.retryPending()
+        assertEquals(1, posts.get())
+        assertTrue(client.pending.all().isEmpty())
+    }
+
+    @Test fun anUnansweredTapStaysAndIsRepeatedUnchanged() {
+        val e = Env(); val c = e.client()
+        e.t.script.addLast(IOException("timeout"))
+        val tap = (c.prepareApproval(approval(), "allow") as NeedsResult.Ok).value.finish(null)
+        assertTrue(c.send(tap) is NeedsResult.Offline)
+        assertEquals(1, c.retryPending().size)
+        assertEquals(listOf(tap.body, tap.body), e.t.sent.map { it.third })
+        assertTrue(c.pending.all().isEmpty())
+    }
+}

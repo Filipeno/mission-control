@@ -441,7 +441,16 @@ class NeedsClient(
     }
 
     /** Repeats every queued tap (after a restart, or when the network is back). Returns what each one got. */
-    fun retryPending(): List<Pair<PendingTap, NeedsResult<JSONObject>>> = pending.all().map { it to send(it) }
+    fun retryPending(): List<Pair<PendingTap, NeedsResult<JSONObject>>> {
+        if (!retrying.compareAndSet(false, true)) return emptyList()      // one repeater at a time: others add nothing
+        return try { pending.all().mapNotNull { t -> resend(t)?.let { t to it } } } finally { retrying.set(false) }
+    }
+
+    private val retrying = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Looks again under [send]'s lock: a tap answered while this thread waited is not stored or sent again. */
+    @Synchronized private fun resend(tap: PendingTap): NeedsResult<JSONObject>? =
+        if (pending.all().none { it.mutationId == tap.mutationId }) null else send(tap)
 
 
     private fun String.codePointLimit(n: Int): String =
