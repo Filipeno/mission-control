@@ -1,8 +1,8 @@
 package cz.filip.missioncontrol
 
 /**
- * The places of the app (layout v2): Home, Chats, Projects, Devices on the bottom bar, plus the gear. Every intent extra, widget
- * tile, notification and deep link names a tab through these constants; no raw tab number appears anywhere else. The numbers are
+ * The places of the app ("Chats first"): Chats, Projects, More on the bottom bar. Every intent extra, widget tile,
+ * notification and deep link names a tab through these constants; no raw tab number appears anywhere else. The numbers are
  * the ones the old tabs had (pinned widgets and posted notifications keep them), [route] turns them into a place and a page.
  */
 object Tabs {
@@ -15,33 +15,33 @@ object Tabs {
     const val QUEUE = 6
     const val PROJECTS = 7
     const val COUNT = 8
-    /** NEEDS is Home, SYSTEMS is Devices, MORE is the gear (Settings). OVERVIEW, BOARD and QUEUE are only old names. */
-    val titles = listOf("Overview", "Home", "Chats", "Board", "Devices", "Settings", "Queue", "Projects")
+    /** OVERVIEW, NEEDS, BOARD, SYSTEMS and QUEUE are only old names: [route] says where they go now. */
+    val titles = listOf("Overview", "Needs you", "Chats", "Board", "Devices", "More", "Queue", "Projects")
 
     /** The bottom bar, left to right. */
-    val bar = listOf(NEEDS, CHATS, PROJECTS, SYSTEMS)
+    val bar = listOf(CHATS, PROJECTS, MORE)
 
-    /** Where a tab number lands: a bar place (or MORE, the gear) and the page opened on it ("" = the place itself). */
+    /** Where a tab number lands: a bar place and the page opened on it ("" = the place itself). */
     data class Route(val place: Int, val page: String = "")
 
     fun route(tab: Int, board: Int = -1, systems: Int = -1): Route = when (tab) {
-        CHATS -> Route(CHATS)
-        QUEUE -> Route(CHATS, Pages.QUEUE)
+        QUEUE -> Route(MORE, Pages.QUEUE)
         PROJECTS -> Route(PROJECTS)
         BOARD -> when (board) {
-            BOARD_TODO -> Route(NEEDS, Pages.TODO)
+            BOARD_TODO -> Route(MORE, Pages.TODO)
             BOARD_PLAN -> Route(PROJECTS, Pages.PLAN)
             else -> Route(PROJECTS, Pages.DOCS)
         }
         SYSTEMS -> when (systems) {
-            SYS_HARDWARE -> Route(SYSTEMS, Pages.HARDWARE)
+            SYS_HARDWARE -> Route(MORE, Pages.HARDWARE)
             SYS_RULES -> Route(MORE, Pages.RULES)
             SYS_USAGE -> Route(MORE, Pages.USAGE)
             SYS_QUOTA -> Route(MORE, Pages.QUOTA)
-            else -> Route(SYSTEMS)
+            // The widget's Sleep question is asked over Chats; the PC itself is in the sheet at the top.
+            else -> Route(CHATS)
         }
         MORE -> Route(MORE)
-        else -> Route(NEEDS)
+        else -> Route(CHATS)
     }
 
     /** Board segments. */
@@ -75,14 +75,14 @@ object Tabs {
     fun valid(t: Int) = t in 0 until COUNT
 
     /**
-     * Which tab the app opens on: a deep link / widget / notification target first; else Home when anything waits;
-     * else the bar tab the user left last.
+     * Which tab the app opens on: a deep link / widget / notification target first; else Chats when anything waits;
+     * else the bar tab the user left last (an old "Home" or "Devices" means Chats).
      */
     fun startTab(target: Int, waiting: Int, last: Int): Int = when {
         valid(target) -> target
-        waiting > 0 -> NEEDS
+        waiting > 0 -> CHATS
         last in bar -> last
-        else -> NEEDS
+        else -> CHATS
     }
 
     /** Needs badge: mc-desk's badge_total (still-decidable items; total on an old daemon) plus what the Pi's own gates/approvals/helper questions hold. */
@@ -113,8 +113,11 @@ object Pages {
     const val GRAPHIFY = "graphify"
     const val EXTRAS = "extras"
 
-    /** Where Back goes from [page]: the three usage pages sit under Limits, everything else under its place. */
-    fun parent(page: String): String = if (page == USAGE || page == QUOTA || page == HELPERS) LIMITS else ""
+    /** The older, waiting-to-start and archived chats. */
+    const val OLDER = "older"
+
+    /** Where Back goes from [page]: always to its place. */
+    fun parent(@Suppress("UNUSED_PARAMETER") page: String): String = ""
 
     fun title(page: String): String = when {
         page.startsWith(PROJECT) -> page.removePrefix(PROJECT)
@@ -128,12 +131,10 @@ object Pages {
         page == IDEAS -> "Ideas"
         page == SCHOOL -> "School"
         page == HARDWARE -> "PC and services"
-        page == LIMITS -> "Limits"
-        page == USAGE -> "Usage guard"
-        page == QUOTA -> "Quota"
-        page == HELPERS -> "Usage and helpers"
+        page == LIMITS || page == USAGE || page == QUOTA || page == HELPERS -> "Usage"
+        page == OLDER -> "Older chats"
         page == RULES -> "Allowed without asking"
-        page == SETTINGS -> "App settings"
+        page == SETTINGS -> "Settings"
         page == ROUTINES -> "Repeating jobs"
         page == OFFLOAD -> "Where new chats run"
         page == GRAPHIFY -> "Graphify"

@@ -153,7 +153,7 @@ object Signer {
             publicKey()
             Signature.getInstance("SHA256withECDSA").apply { initSign(ks().getKey(ALIAS, null) as PrivateKey) }
         } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
-            reset(); done(null, "Fingerprints changed: the signing key was reset. Log out and log in again (Settings) to use the new key."); return
+            reset(); done(null, "Fingerprints changed: the signing key was reset. Log out (in More) and log in again to use the new key."); return
         } catch (e: Exception) {
             done(null, "Signing key error: ${e.message}"); return
         }

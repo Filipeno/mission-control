@@ -105,6 +105,9 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import cz.filip.missioncontrol.data.RunArm
+import cz.filip.missioncontrol.data.Needs
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material3.HorizontalDivider
 
 private val MicIcon: ImageVector = ImageVector.Builder("mic", 24.dp, 24.dp, 24f, 24f).addPath(
     pathData = addPathNodes("M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"),
@@ -115,7 +118,7 @@ private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() e
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
 /** The old Claude tab is split over three tabs: what waits for you (Needs), the sessions (Chats), usage and hub (More). */
-enum class ClaudeSection { Needs, Chats, Usage }
+enum class ClaudeSection { Chats, Usage }
 
 /** Open items the Pi itself holds (PC-inbox approvals, helper questions, desktop gates, session proposals): the part of the Needs badge mc-desk does not count. */
 object LegacyNeeds {
@@ -139,10 +142,10 @@ private object PiAnswers {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
-                 section: ClaudeSection = ClaudeSection.Chats, newNeedsCount: Int = 0,
+                 section: ClaudeSection = ClaudeSection.Chats,
                  onSessionOpenChanged: (Boolean) -> Unit = {},
-                 onRefreshExtra: suspend () -> Unit = {}, onOpenPage: (String) -> Unit = {}, status: @Composable () -> Unit = {}, top: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
-                 bottom: @Composable androidx.compose.foundation.layout.ColumnScope.((cz.filip.missioncontrol.data.DeskChatSummary) -> Unit) -> Unit = {}) {
+                 onOpenPage: (String) -> Unit = {},
+                 older: Boolean = false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -162,13 +165,15 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     var openSid by rememberSaveable { mutableStateOf<String?>(null) }
     var openDeskRaw by rememberSaveable { mutableStateOf("") }
     val openDesk = decodeDeskSummary(openDeskRaw)
-    var gateConfig by rememberSaveable { mutableStateOf(false) }
     var newSheet by rememberSaveable { mutableStateOf(false) }
     var newChatSheet by rememberSaveable { mutableStateOf(false) }
     var answeredRaw by rememberSaveable { mutableStateOf("") }       // legacy approvals answered here
     val answered = answeredRaw.split("\n").filter { it.isNotEmpty() }.toSet()
     val sessionHolder = rememberSaveableStateHolder()
     LaunchedEffect(openSid != null) { onSessionOpenChanged(openSid != null) }
+    // Held above the open chat, so the list is where you left it when you come back.
+    val listScroll = rememberSaveable(section, older, saver = ScrollState.Saver) { ScrollState(0) }
+    var openCard by rememberSaveable { mutableStateOf("") }   // the one hub card opened from its row
 
     suspend fun load() {
         try {
@@ -180,12 +185,12 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 LegacyNeeds.count = LegacyNeeds.countOf(data, live, answered)
             }
         } catch (e: ApiError) {
-            if (e.code == 401) onLoggedOut() else error = e.message
+            if (e.code == 401) onLoggedOut() else error = plainError(e)
         }
     }
 
     // Only the Chats screen takes a link: Home and Helpers are this same screen, and one of them would open the chat hidden under itself.
-    val takesLinks = section == ClaudeSection.Chats
+    val takesLinks = section == ClaudeSection.Chats && !older
     val wantS = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantSession.value else ""
     LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDeskRaw = ""; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
     // The command palette's engine rows land here: open New chat with that engine preselected.
@@ -196,10 +201,6 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
             paletteEngine = wantNew.trim(); openSid = null; openDeskRaw = ""; newChatSheet = true
             cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value = ""
         }
-    }
-    val wantSessionSheet = takesLinks && cz.filip.missioncontrol.MainActivity.wantNewSession.value
-    LaunchedEffect(wantSessionSheet) {
-        if (wantSessionSheet) { openSid = null; openDeskRaw = ""; newSheet = true; cz.filip.missioncontrol.MainActivity.wantNewSession.value = false }
     }
     openSid?.let { sid ->
         // Per-chat saveable state (draft, expansions, picks) is kept by sid (D03).
@@ -273,75 +274,117 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
     LaunchedEffect(resumed) { while (resumed) { load(); delay(4000) } }
 
+    val openChat: (String) -> Unit = { id ->
+        openDeskRaw = DeskChatsCache.chats?.firstOrNull { it.id == id }?.let(::encodeDeskSummary).orEmpty(); openSid = id
+    }
+    val wantedNeed = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantNeedsId.value else ""
+    LaunchedEffect(wantedNeed) { if (wantedNeed.isNotBlank()) listScroll.scrollTo(0) }
+
     Column(modifier.fillMaxSize().imePadding()) {
-        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; load(); onRefreshExtra(); refreshing = false } },
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; load(); Needs.refresh(ctx); Needs.retryPending(ctx); refreshing = false } },
             modifier = Modifier.weight(1f)) {
-            Column(Modifier.fillMaxSize().verticalScroll(
-                rememberSaveable(section, saver = ScrollState.Saver) { ScrollState(0) }
-            ).padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(listScroll).padding(vertical = 8.dp)) {
                 val d = data
-                if (section == ClaudeSection.Needs) status()
-                // The signed hub cards (admin Run/Deny): at the top of Needs, above the chat requests.
-                val hubApprovals: @Composable () -> Unit = hub@{
-                    if (d == null) return@hub
-                    val approvals = d.optJSONArray("approvals").objects().filter { it.optString("id") !in answered }
-                    if (approvals.isNotEmpty()) Label("Approvals · ${approvals.size}", Mc.Warn)
-                    // A card that expired or was answered at the PC while the phone was away: say so instead of showing nothing.
-                    val nowS = System.currentTimeMillis() / 1000.0
-                    d.optJSONArray("recent_approvals").objects()
-                        // A notes subject card is withdrawn by Dismiss or by picking the subject elsewhere: nothing to report.
-                        .filter { it.optString("type") != "notes-subject" && it.optString("status") == "withdrawn" && nowS - it.optDouble("closed_at", 0.0) < 900 && it.optString("id") !in answered }
-                        .forEach { r -> McCard { Text("Expired: ${r.optString("title")}", color = Mc.Muted, fontSize = 14.sp); Text("It was answered at the PC or timed out before you opened it.", color = Mc.Muted, fontSize = 12.sp) } }
-                    approvals.forEach { a ->
-                        key(a.optString("id")) {
-                            ApprovalCard(a, legacyPending[a.optString("id")], legacyOption[a.optString("id")],
-                                onAnswer = { dec, opt -> answer(a, dec, opt) },
-                                onReply = { replyId = a.optString("id") },
-                                onPicture = { n -> bigPicId = a.getString("id"); bigPicN = n })
+                if (section == ClaudeSection.Usage) {
+                    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        error?.let { ErrorRetry(it) { scope.launch { load() } } }
+                        if (d == null) { if (error == null) SkeletonCards(); return@Column }
+                        Label("Usage")
+                        UsageCard(d.optJSONObject("usage") ?: JSONObject(), d.optJSONObject("parked") ?: JSONObject())
+                        d.optJSONObject("helpers")?.let { HelpersCard(it) }
+                        HubStatus(d.optJSONObject("logs") ?: JSONObject(), d.optString("handoff"))
+                    }
+                    return@Column
+                }
+                if (older) {
+                    ChatList(older = true, inNeeds = emptySet(), onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
+                    return@Column
+                }
+                error?.let { Box(Modifier.padding(horizontal = 12.dp)) { ErrorRetry(it) { scope.launch { load() } } } }
+                if (d != null && d.optBoolean("helper") == false && d.optBoolean("pc_online"))
+                    Text("The PC helper is not reporting, so this may be old.", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+
+                val snap by Needs.snapshot.collectAsState()
+                val available by Needs.needsAvailable.collectAsState()
+                val known = snap ?: remember { Needs.lastKnown(ctx) }
+                val items = known?.items.orEmpty().filterNot { NeedsLogic.isOldFailure(it) }
+                val approvals = d?.optJSONArray("approvals").objects().filter { it.optString("id") !in answered }
+                val questions = NeedsLogic.openQuestions(d)
+                val gates = NeedsLogic.actionableGates(live)
+                val proposals = live?.optJSONArray("proposals").objects()
+                // A card that expired or was answered at the PC while the phone was away: say so instead of showing nothing.
+                val nowS = System.currentTimeMillis() / 1000.0
+                val gone = d?.optJSONArray("recent_approvals").objects()
+                    .filter { it.optString("type") != "notes-subject" && it.optString("status") == "withdrawn" && nowS - it.optDouble("closed_at", 0.0) < 900 && it.optString("id") !in answered }
+                val count = approvals.size + questions.size + gates.size + proposals.size + items.size
+                val any = count > 0 || gone.isNotEmpty() || known?.items.orEmpty().isNotEmpty() || NeedsLogic.banner(known) != null
+
+                if (any) {
+                    Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp)) {
+                        Label(if (count > 0) "Needs you · $count" else "Needs you", Mc.Warn)
+                        if (snap == null && available) { Spacer(Modifier.width(8.dp)); Text("updating…", color = Mc.Muted, fontSize = 11.sp) }
+                    }
+                    Box(Modifier.padding(horizontal = 12.dp)) {
+                        Group {
+                            approvals.forEach { a ->
+                                val id = a.optString("id")
+                                key(id) {
+                                    val full = openCard == id
+                                    if (full) Column(Modifier.padding(8.dp)) {
+                                        ApprovalCard(a, legacyPending[id], legacyOption[id],
+                                            onAnswer = { dec, opt -> answer(a, dec, opt) }, onReply = { replyId = id },
+                                            onPicture = { n -> bigPicId = id; bigPicN = n })
+                                        TextButton(onClick = { openCard = "" }, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-needs-less")) { Text("Show less", color = Mc.Muted) }
+                                    } else HubRow(a, legacyPending[id], onOpen = { openCard = id },
+                                        onApprove = { answer(a, "approve") }, onReject = { answer(a, "reject") })
+                                }
+                            }
+                            NeedsSection(onLoggedOut, onOpenChat = openChat)
+                            questions.forEach { q ->
+                                val id = q.optString("id")
+                                key(id) {
+                                    if (openCard == id) Column(Modifier.padding(8.dp)) {
+                                        HelperQuestionCard(q, helperPending[id]) { text, done -> sendAnswer(id, text, done) }
+                                    } else AskRow("${q.optString("helper")} asks", "", keyedTag("mc-helper-row", id), onOpen = { openCard = id }) {
+                                        Text(q.optString("question"), color = Mc.Text, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                        AskFooter("") { AskYes(helperPending[id] ?: "Answer", keyedTag("mc-helper-answer", id), true) { openCard = id } }
+                                    }
+                                }
+                            }
+                            // The Claude app's own requests are answered in their chat, where the whole request is.
+                            gates.forEach { g ->
+                                val sid = g.optString("session_id").ifBlank { g.optString("id") }
+                                AskRow(g.optString("session").ifBlank { "Claude app" }, "", keyedTag("mc-gate-row", g.optString("id")), onOpen = { openDeskRaw = ""; openSid = sid }) {
+                                    Text(wholeDrive(g.optString("summary")), color = Mc.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    AskFooter(when (g.optString("kind")) { "question" -> "Question"; "plan" -> "Plan"; "appcard" -> "Claude app card · ${toolShort(g.optString("tool"))}"
+                                        else -> "Permission · ${toolShort(g.optString("tool"))}" }) { AskYes("Read", keyedTag("mc-gate-read", g.optString("id")), true) { openDeskRaw = ""; openSid = sid } }
+                                }
+                            }
+                            proposals.forEach { p ->
+                                AskRow(p.optString("title"), "", keyedTag("mc-proposal-row", p.optString("session_id")), onOpen = { openDeskRaw = ""; openSid = p.optString("session_id") }, titleLines = 2) {
+                                    AskFooter("New session · ${p.optString("session")}") { AskYes("Read", "mc-proposal-read", true) { openDeskRaw = ""; openSid = p.optString("session_id") } }
+                                }
+                            }
+                            NeedsSection(onLoggedOut, part = NeedsPart.Dead, onOpenChat = openChat)
+                            gone.forEach { r ->
+                                HorizontalDivider(color = Mc.Border)
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text("Expired: ${r.optString("title")}", color = Mc.Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text("It was answered at the PC or timed out before you opened it.", color = Mc.Muted, fontSize = 12.sp)
+                                }
+                            }
                         }
                     }
-                }
-                if (section == ClaudeSection.Needs) NeedsLogic.blocks.forEach {
-                    when (it) {
-                        NeedsLogic.Block.HubApprovals -> hubApprovals()
-                        NeedsLogic.Block.ChatRequests -> top()
-                    }
-                }
-                if (section == ClaudeSection.Chats) {
-                    // Single source, mounted before the /api/claude gate: cached cards
-                    // show instantly even while that fetch is pending or failing.
-                    DeskChatsSection(onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
-                    return@Column
-                }
-                error?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }
-                val openRunning: (cz.filip.missioncontrol.data.DeskChatSummary) -> Unit = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }
-                if (d == null) {
-                    if (error == null && section != ClaudeSection.Needs) SkeletonCards()
-                    if (section == ClaudeSection.Needs) bottom(openRunning)
-                    return@Column
-                }
-                if (section != ClaudeSection.Usage && d.optBoolean("helper") == false && d.optBoolean("pc_online")) {
-                    Text("The PC helper is not reporting, so this may be old.", color = Mc.Warn, fontSize = 13.sp)
-                }
+                } else Column { NeedsSection(onLoggedOut, onOpenChat = openChat) }   // still asks while nothing waits
+                if (!available && known == null) Text("This Pi does not offer chat requests.", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                if (live?.optBoolean("fresh") == false && (gates.isNotEmpty() || proposals.isNotEmpty()))
+                    Text("The PC is not reporting sessions right now (asleep or helper off).", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
 
-                if (section == ClaudeSection.Usage) {
-                    Label("Usage")
-                    UsageCard(d.optJSONObject("usage") ?: JSONObject(), d.optJSONObject("parked") ?: JSONObject())
-                    d.optJSONObject("helpers")?.let { HelpersCard(it) }
-                    HubStatus(d.optJSONObject("logs") ?: JSONObject(), d.optString("handoff"))
-                    return@Column
-                }
-
-                val approvals = d.optJSONArray("approvals").objects().filter { it.optString("id") !in answered }
-                val asks = NeedsLogic.actionableGates(live).size + (live?.optJSONArray("proposals")?.length() ?: 0)
-                val questions = NeedsLogic.openQuestions(d)
-                if (approvals.isEmpty() && asks == 0 && newNeedsCount == 0 && questions.isEmpty()) Text("Nothing is waiting for you.", color = Mc.Muted, fontSize = 14.sp)
-                if (questions.isNotEmpty()) Label("Helper questions · ${questions.size}", Mc.Warn)
-                questions.forEach { q -> HelperQuestionCard(q, helperPending[q.optString("id")]) { text, done -> sendAnswer(q.getString("id"), text, done) } }
-
-                live?.let { SessionList(it, onOpen = { sid -> openDeskRaw = ""; openSid = sid }, onConfig = { gateConfig = true } ) }
-                if (section == ClaudeSection.Needs) bottom(openRunning)
+                // A chat that waits above is not listed again below.
+                val titles = approvals.map { it.optString("session") }.filter { it.isNotBlank() }.toSet()
+                val inNeeds = items.map { it.chatId }.filter { it.isNotBlank() }.toSet() +
+                    gates.map { it.optString("session_id") } + DeskChatsCache.chats.orEmpty().filter { it.title in titles }.map { it.id }
+                ChatList(older = false, inNeeds = inNeeds, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
             }
         }
     }
@@ -360,9 +403,8 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         }
     }
     if (newSheet) NewSessionSheet { newSheet = false; scope.launch { load() } }
-    if (newChatSheet) NewChatSheet(onClose = { newChatSheet = false }, onStarted = { scope.launch { load() } }, initialEngine = paletteEngine)
-    if (gateConfig) GateConfigDialog(live?.optJSONObject("gate_config")?.optString("auto") ?: "none",
-        live?.optBoolean("has_key") == true) { gateConfig = false; scope.launch { load() } }
+    if (newChatSheet) NewChatSheet(onClose = { newChatSheet = false }, onStarted = { id -> if (id.isNotBlank()) { openDeskRaw = ""; openSid = id } else scope.launch { load() } },
+        initialEngine = paletteEngine, onMore = { newChatSheet = false; newSheet = true })
     bigPicId?.let { id ->
         val n = bigPicN
         Dialog(onDismissRequest = { bigPicId = null }) {
@@ -436,6 +478,33 @@ private fun HelperQuestionCard(q: JSONObject, pendingVerb: String?, onSend: (Str
     }
 }
 
+/** A hub card (plan, decision, admin command) in the "Needs you" list. Approve sits here only when the row shows all of it. */
+@Composable
+private fun HubRow(a: JSONObject, pending: CardPending?, onOpen: () -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
+    val id = a.optString("id")
+    val text = a.optString("text")
+    val plain = a.optJSONArray("options").strings().isEmpty() && a.optInt("pictures") == 0 && AdminCard.of(a) == null
+    var titleCut by remember(id, a.optString("title")) { mutableStateOf(true) }
+    var textCut by remember(id, text) { mutableStateOf(text.isNotBlank()) }
+    val decided = DecidedCards.label(decidedKey("legacy", id))
+    val session = a.optString("session")
+    AskRow(a.optString("title"), "", keyedTag("mc-hub-row", id), onOpen, titleLines = 2, onTitleCut = { titleCut = it }) {
+        if (text.isNotBlank()) Text(text, color = Mc.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { textCut = it.hasVisualOverflow }, modifier = Modifier.padding(top = 2.dp))
+        val whole = plain && !titleCut && !textCut
+        val kind = a.optString("type").replace('-', ' ').replaceFirstChar { it.uppercase() }
+        AskFooter(listOf(session.ifBlank { kind }, if (whole) "" else "read it first").filter { it.isNotBlank() }.joinToString(" · "),
+            if (whole) Mc.Muted else Mc.Warn) {
+            if (decided != null && pending == null) Text(decided, color = Mc.Muted, fontSize = 14.sp)
+            else {
+                if (plain) AskNo("Reject", keyedTag("mc-hub-reject", id), pending == null, onClick = onReject)
+                if (whole) AskYes(pending?.verb ?: "Approve", keyedTag("mc-hub-approve", id), pending == null, onApprove)
+                else AskYes(pending?.verb ?: "Read", keyedTag("mc-hub-read", id), true, onOpen)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: String?,
                          onAnswer: (String, String) -> Unit, onReply: () -> Unit, onPicture: (Int) -> Unit) {
@@ -444,7 +513,9 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
     val pics = a.optInt("pictures")
     McCard {
         Label(type.replace('-', ' '), Mc.Accent)
-        Text(a.optString("title"), color = Mc.Text, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+        var whole by rememberSaveable(a.optString("id")) { mutableStateOf(false) }
+        Text(a.optString("title"), color = Mc.Text, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = if (whole) Int.MAX_VALUE else 4,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).clickable { whole = !whole })
         val sub = listOfNotNull(a.optString("session").ifBlank { null }, if (pics > 0) "$pics picture${if (pics > 1) "s" else ""}" else null)
         if (sub.isNotEmpty()) Text(sub.joinToString(" · "), color = Mc.Muted, fontSize = 14.sp)
         val admin = AdminCard.of(a)

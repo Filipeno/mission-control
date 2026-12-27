@@ -9,7 +9,7 @@ import org.junit.Test
 class TabsTest {
     @Test fun tabNumbersStayAsTheyWere() {
         // Pinned widgets, posted notifications and the saved last tab hold these numbers.
-        assertEquals(listOf("Overview", "Home", "Chats", "Board", "Devices", "Settings", "Queue", "Projects"), Tabs.titles)
+        assertEquals(listOf("Overview", "Needs you", "Chats", "Board", "Devices", "More", "Queue", "Projects"), Tabs.titles)
         assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7),
             listOf(Tabs.OVERVIEW, Tabs.NEEDS, Tabs.CHATS, Tabs.BOARD, Tabs.SYSTEMS, Tabs.MORE, Tabs.QUEUE, Tabs.PROJECTS))
         assertEquals(Tabs.COUNT, Tabs.titles.size)
@@ -17,17 +17,17 @@ class TabsTest {
     }
 
     @Test fun everyOldTargetLandsOnAPlaceAndPage() {
-        assertEquals(Tabs.Route(Tabs.NEEDS), Tabs.route(Tabs.OVERVIEW))
-        assertEquals(Tabs.Route(Tabs.NEEDS), Tabs.route(Tabs.NEEDS))
+        assertEquals(Tabs.Route(Tabs.CHATS), Tabs.route(Tabs.OVERVIEW))   // widget, and its Sleep question
+        assertEquals(Tabs.Route(Tabs.CHATS), Tabs.route(Tabs.NEEDS))      // approval and question notifications
         assertEquals(Tabs.Route(Tabs.CHATS), Tabs.route(Tabs.CHATS))
-        assertEquals(Tabs.Route(Tabs.CHATS, Pages.QUEUE), Tabs.route(Tabs.QUEUE))
+        assertEquals(Tabs.Route(Tabs.MORE, Pages.QUEUE), Tabs.route(Tabs.QUEUE))
         assertEquals(Tabs.Route(Tabs.PROJECTS, Pages.DOCS), Tabs.route(Tabs.BOARD))   // a doc link names no segment
         assertEquals(Tabs.Route(Tabs.PROJECTS, Pages.DOCS), Tabs.route(Tabs.BOARD, board = Tabs.BOARD_DOCS))
-        assertEquals(Tabs.Route(Tabs.NEEDS, Pages.TODO), Tabs.route(Tabs.BOARD, board = Tabs.BOARD_TODO))
+        assertEquals(Tabs.Route(Tabs.MORE, Pages.TODO), Tabs.route(Tabs.BOARD, board = Tabs.BOARD_TODO))
         assertEquals(Tabs.Route(Tabs.PROJECTS, Pages.PLAN), Tabs.route(Tabs.BOARD, board = Tabs.BOARD_PLAN))
-        assertEquals(Tabs.Route(Tabs.SYSTEMS), Tabs.route(Tabs.SYSTEMS))   // the widget's Sleep question
-        assertEquals(Tabs.Route(Tabs.SYSTEMS), Tabs.route(Tabs.SYSTEMS, systems = Tabs.SYS_DEVICES))
-        assertEquals(Tabs.Route(Tabs.SYSTEMS, Pages.HARDWARE), Tabs.route(Tabs.SYSTEMS, systems = Tabs.SYS_HARDWARE))
+        assertEquals(Tabs.Route(Tabs.CHATS), Tabs.route(Tabs.SYSTEMS))   // a saved or posted "Devices"
+        assertEquals(Tabs.Route(Tabs.CHATS), Tabs.route(Tabs.SYSTEMS, systems = Tabs.SYS_DEVICES))
+        assertEquals(Tabs.Route(Tabs.MORE, Pages.HARDWARE), Tabs.route(Tabs.SYSTEMS, systems = Tabs.SYS_HARDWARE))
         assertEquals(Tabs.Route(Tabs.MORE, Pages.RULES), Tabs.route(Tabs.SYSTEMS, systems = Tabs.SYS_RULES))
         assertEquals(Tabs.Route(Tabs.MORE, Pages.USAGE), Tabs.route(Tabs.SYSTEMS, systems = Tabs.SYS_USAGE))
         assertEquals(Tabs.Route(Tabs.MORE, Pages.QUOTA), Tabs.route(Tabs.SYSTEMS, systems = Tabs.SYS_QUOTA))
@@ -35,16 +35,14 @@ class TabsTest {
         assertEquals(Tabs.Route(Tabs.PROJECTS), Tabs.route(Tabs.PROJECTS))
     }
 
-    @Test fun backFromAUsagePageReturnsToLimits() {
-        listOf(Pages.USAGE, Pages.QUOTA, Pages.HELPERS).forEach { assertEquals(Pages.LIMITS, Pages.parent(it)) }
-        assertEquals("", Pages.parent(Pages.LIMITS))
-        assertEquals("", Pages.parent(Pages.PROJECT + "sample-app"))
+    @Test fun backFromAPageReturnsToItsPlace() {
+        listOf(Pages.USAGE, Pages.QUOTA, Pages.HELPERS, Pages.OLDER, Pages.PROJECT + "sample-app").forEach { assertEquals("", Pages.parent(it)) }
     }
 
     @Test fun everyPageHasATitle() {
         listOf(Pages.QUEUE, Pages.AGENTS, Pages.TODO, Pages.ACTIVITY, Pages.INBOX, Pages.DOCS, Pages.PLAN, Pages.IDEAS, Pages.SCHOOL,
             Pages.HARDWARE, Pages.LIMITS, Pages.USAGE, Pages.QUOTA, Pages.HELPERS, Pages.RULES, Pages.SETTINGS, Pages.ROUTINES,
-            Pages.OFFLOAD, Pages.GRAPHIFY, Pages.EXTRAS).forEach { assertTrue(it, Pages.title(it).isNotBlank()) }
+            Pages.OFFLOAD, Pages.GRAPHIFY, Pages.EXTRAS, Pages.OLDER).forEach { assertTrue(it, Pages.title(it).isNotBlank()) }
         assertEquals("sample-game", Pages.title(Pages.PROJECT + "sample-game"))
     }
 
@@ -59,12 +57,12 @@ class TabsTest {
     }
 
     @Test fun openingRule() {
-        assertEquals(Tabs.CHATS, Tabs.startTab(target = Tabs.CHATS, waiting = 5, last = Tabs.PROJECTS))   // a deep link wins
-        assertEquals(Tabs.NEEDS, Tabs.startTab(-1, 2, Tabs.PROJECTS))                                      // anything waiting: Home
-        assertEquals(Tabs.SYSTEMS, Tabs.startTab(-1, 0, Tabs.SYSTEMS))                                     // else the last place
-        assertEquals(Tabs.NEEDS, Tabs.startTab(-1, 0, 99))
-        assertEquals(Tabs.NEEDS, Tabs.startTab(-1, 0, Tabs.QUEUE))   // a saved tab that is no place any more: Home
-        assertEquals(listOf(Tabs.NEEDS, Tabs.CHATS, Tabs.PROJECTS, Tabs.SYSTEMS), Tabs.bar)
+        assertEquals(Tabs.PROJECTS, Tabs.startTab(target = Tabs.PROJECTS, waiting = 5, last = Tabs.MORE))   // a deep link wins
+        assertEquals(Tabs.CHATS, Tabs.startTab(-1, 2, Tabs.PROJECTS))                                      // anything waiting
+        assertEquals(Tabs.MORE, Tabs.startTab(-1, 0, Tabs.MORE))                                           // else the last place
+        // A saved "Home" or "Devices" from the old layout, or anything else that is no place: Chats.
+        listOf(Tabs.NEEDS, Tabs.SYSTEMS, Tabs.QUEUE, 99).forEach { assertEquals(Tabs.CHATS, Tabs.startTab(-1, 0, it)) }
+        assertEquals(listOf(Tabs.CHATS, Tabs.PROJECTS, Tabs.MORE), Tabs.bar)
         assertTrue(Tabs.valid(7)); assertFalse(Tabs.valid(8)); assertFalse(Tabs.valid(-1))
     }
 

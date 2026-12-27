@@ -187,38 +187,6 @@ fun stateChip(state: String): Pair<String, Color> = when (state.lowercase()) {
     else -> "Idle" to Mc.Idle
 }
 
-/** Asks block of the Needs tab: gates + proposals + auto-approve footer.
- *  The old Claude-sessions row list is gone (declutter): Chats is the single
- *  mc-desk card list, so back can never flash the old UI. */
-@Composable
-fun SessionList(s: JSONObject, onOpen: (String) -> Unit, onConfig: () -> Unit) {
-    val gates = NeedsLogic.actionableGates(s)
-    val props = s.optJSONArray("proposals").objs()
-    if (!s.optBoolean("fresh")) Text("The PC is not reporting sessions right now (asleep or helper off).", color = Mc.Warn, fontSize = 13.sp)
-    if (gates.isNotEmpty() || props.isNotEmpty()) {
-        Label("Asks you · ${gates.size + props.size}", Mc.Warn)
-        gates.forEach { g ->
-            McCard(onClick = { onOpen(g.optString("session_id").ifBlank { g.optString("id") }) }) {
-                Label(when (g.optString("kind")) { "question" -> "Question"; "plan" -> "Plan"; "appcard" -> "Claude app card · ${toolShort(g.optString("tool"))}"
-                    else -> "Permission · ${toolShort(g.optString("tool"))}" }, Mc.Warn)
-                Text(wholeDrive(g.optString("summary")), color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 3,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                Text(g.optString("session"), color = Mc.Muted, fontSize = 13.sp)
-            }
-        }
-        props.forEach { p ->
-            McCard(onClick = { onOpen(p.optString("session_id")) }) {
-                Label("New session", Mc.Warn)
-                Text(p.optString("title"), color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-                Text(p.optString("session"), color = Mc.Muted, fontSize = 13.sp)
-            }
-        }
-    }
-    val cfg = s.optJSONObject("gate_config") ?: JSONObject()
-    Text("Auto-approve: " + (if (cfg.optString("auto") == "readonly") "read-only tools" else "nothing") + " · change",
-        color = Mc.Accent, fontSize = 13.sp, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-session-auto-approve-change").clickable(onClick = onConfig).padding(vertical = 12.dp))
-}
-
 /** Dialog to change what the phone gate auto-approves (needs the fingerprint). */
 @Composable
 fun GateConfigDialog(current: String, hasKey: Boolean, onClose: () -> Unit) {
@@ -328,6 +296,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     var queueManualCollapsed by rememberSaveable(sid) { mutableStateOf(false) }
     LaunchedEffect(imeOpen) { if (imeOpen) queueExpandedIme = false }
     var showArtifacts by remember { mutableStateOf(false) }   // this chat's artifacts (round palette/artifacts)
+    val org = rememberChatOrg()
     var checkpointSheet by remember { mutableStateOf<Boolean?>(null) }
     var checkpointCount by remember { mutableStateOf<Int?>(null) }
     var checkpointPending by remember { mutableStateOf(false) }
@@ -422,6 +391,9 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     val lastRowMark = rows.lastOrNull()?.let { "${it.optString("role")}|${it.optDouble("at", 0.0)}|${it.optString("text").length}|${it.optBoolean("running")}" } ?: ""
     LaunchedEffect(rows.size, lastRowMark, sending.size, data?.optJSONArray("gates")?.length(),
         data?.optJSONArray("proposals")?.length()) { if (stick) scroll.animateScrollTo(scroll.maxValue) }
+
+    // The keyboard takes height from the bottom: at the latest answer, stay at it while it opens.
+    LaunchedEffect(imeOpen) { if (imeOpen) androidx.compose.runtime.snapshotFlow { scroll.maxValue }.collect { if (stick) scroll.scrollTo(it) } }
 
     val s = data?.optJSONObject("session")
     val working = s?.optString("state")?.lowercase() in setOf("working", "running", "busy") ||
@@ -777,7 +749,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
         if (s != null) {
             val desktop = s.optString("kind") == "desktop"
             HorizontalDivider(color = Mc.Border)
-            ChatNeeds(sid, if (imeOpen) 200.dp else 360.dp, onLoggedOut)
+            ChatNeeds(sid, minOf(if (imeOpen) 200 else 360, windowDp * 9 / 20).dp, onLoggedOut)
             if (!desktop) Text("Messages from the phone work only for Claude Desktop sessions. Use the Claude app link above.",
                 color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             // Composer (Variant A + round 6i, keyboard layout D02): the slash menu REPLACES the
@@ -945,6 +917,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                                     onClick = { menu = false; checkpointSheet = true })
                                 DropdownMenuItem(text = { Text("Artifacts", color = Mc.Text) },
                                     onClick = { menu = false; showArtifacts = true })
+                                DeskChatsCache.chats?.firstOrNull { it.id == sid && it.host.isBlank() }?.let { row -> OrgItems(row, org) { menu = false } }
                             }
                         }
                     }

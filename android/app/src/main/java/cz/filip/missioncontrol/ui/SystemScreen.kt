@@ -73,9 +73,10 @@ import org.json.JSONObject
 private fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
+/** [embedded]: a section inside another scrolling page, which owns the scrolling and the pull to refresh. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
+fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -145,15 +146,7 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         return
     }
 
-    PullToRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } },
-        modifier = modifier.fillMaxSize(),
-    ) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    val content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = content@{
             val d = data
             Row(verticalAlignment = Alignment.Bottom) {
                 Spacer(Modifier.weight(1f))
@@ -171,7 +164,7 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
             error?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }
             if (d == null) {
                 if (error == null) SkeletonCards()
-                return@Column
+                return@content
             }
             PcCard(d, shot, shotAt, waitingShot, onShot = ::requestShot, onOpen = { full = true }, onMode = { mode, model ->
                 scope.launch {
@@ -254,7 +247,17 @@ fun SystemScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
             SelfTestCard(d.optJSONObject("selftest"))
             SlimeCard(d.optJSONObject("roblox"))
             Timeline(d.optJSONArray("timeline"), moreTimeline) { moreTimeline = !moreTimeline }
-        }
+    }
+    if (embedded) Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    else PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } },
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
+        )
     }
 
     if (full && shot != null) FullScreenShot(shot!!) { full = false }

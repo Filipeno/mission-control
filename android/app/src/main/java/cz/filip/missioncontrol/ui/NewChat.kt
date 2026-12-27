@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -151,11 +152,12 @@ private fun LocalModelInfo(m: DeskModel) {
  * "New chat" bottom sheet in the Chats tab: starts a chat on the PC (mc-desk, any engine) through the Pi proxy.
  * Not the same as "New session" (a Claude Code session the main session starts). Tier 0: no fingerprint.
  * [initialEngine] preselects an engine (the command palette's engine rows).
- * [onStarted] runs after a chat was created (refresh the list); the sheet then closes itself.
+ * [onStarted] gets the new chat's id after the sheet has closed, to open it. [onMore]: the Claude app session form.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine: String = "") {
+fun NewChatSheet(onClose: () -> Unit, onStarted: (String) -> Unit = {}, initialEngine: String = "",
+                 onMore: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf<DeskEngines?>(null) }
@@ -248,7 +250,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                             if (r.value.auto) " · AUTO on" else "", Toast.LENGTH_LONG).show()
                         // D03 devil F3: clear saveable form so title/message/AUTO do not resurrect.
                         title = ""; firstMessage = ""; auto = false
-                        onStarted(); onClose()
+                        onClose(); onStarted(r.value.id)
                     }
                     is DeskResult.Cancelled -> error = r.reason
                     is DeskResult.NotConfigured -> error = "New chats are not set up yet: the Pi has no mc-desk relay configured."
@@ -533,6 +535,11 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: () -> Unit = {}, initialEngine:
                             enabled = !anyBusy, modifier = Modifier.mcTag("mc-new-chat-auto"), colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent),
                         )
                     }
+                }
+            }
+            onMore?.let { more ->
+                TextButton(onClick = more, enabled = !anyBusy, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-new-chat-more")) {
+                    Text("More options: Claude app session (area, permission mode)", color = Mc.Accent)
                 }
             }
         }

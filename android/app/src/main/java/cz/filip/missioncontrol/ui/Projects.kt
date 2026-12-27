@@ -305,9 +305,6 @@ fun DevicesExtra(onOpenPage: (String) -> Unit, onLoggedOut: () -> Unit) {
             MyPhone.Unknown -> "Unknown"
         }, first = true, dot = if (phone == MyPhone.Connected) Mc.Good else Mc.Idle) { onOpenPage(Pages.EXTRAS) }
     }
-    Group {
-        LinkRow("PC mode and services", "mc-devices-hardware", "Screenshot, temperatures, local AI, Claude app", first = true) { onOpenPage(Pages.HARDWARE) }
-    }
     if (lab == null) return
     Label("Test phones and emulator")
     Group {

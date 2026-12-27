@@ -66,7 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private fun netLabel(c: Context, reachable: Boolean?): Pair<String, Boolean?> {
+internal fun netLabel(c: Context, reachable: Boolean?): Pair<String, Boolean?> {
     val cm = c.getSystemService(ConnectivityManager::class.java)
     val caps = cm.getNetworkCapabilities(cm.activeNetwork)
     return netName(reachable, caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
@@ -90,7 +90,7 @@ enum class HomeSection { Overview, Devices }
 fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                sleepAsk: Boolean = false, onSleepAsked: () -> Unit = {}, onOpenTodos: () -> Unit = {},
                onOpenRecord: () -> Unit = {}, section: HomeSection = HomeSection.Overview, onOpenNeeds: () -> Unit = {},
-               extra: @Composable () -> Unit = {}) {
+               extra: @Composable () -> Unit = {}, onAskSleep: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -184,7 +184,7 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 if (error == null) SkeletonCards()
                 return@Column
             }
-            PcCard(d, busy || pcPending != null, pcPending, onWake = { act("/api/pc/wake", ok = "Wake sent", pending = "wake") }, onSleep = { sleepDialog = true })
+            PcCard(d, busy || pcPending != null, pcPending, onWake = { act("/api/pc/wake", ok = "Wake sent", pending = "wake") }, onSleep = { if (onAskSleep != null) onAskSleep() else sleepDialog = true })
             if (section == HomeSection.Overview) {
                 WaitingCard((d.optJSONObject("claude") ?: JSONObject()))
                 TodoCard(TodoCount.open, onOpenTodos)

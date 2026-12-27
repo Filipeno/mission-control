@@ -21,6 +21,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -66,20 +68,6 @@ fun NeedsStrip(onOpen: () -> Unit) {
     }
 }
 
-@Composable
-fun NeedsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
-                onSessionOpenChanged: (Boolean) -> Unit = {}, onOpenPage: (String) -> Unit = {}) {
-    val ctx = LocalContext.current
-    val snap by Needs.snapshot.collectAsState()
-    ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = modifier, section = ClaudeSection.Needs,
-        onSessionOpenChanged = onSessionOpenChanged,
-        newNeedsCount = NeedsLogic.total(snap),
-        onRefreshExtra = { Needs.refresh(ctx); Needs.retryPending(ctx) }, onOpenPage = onOpenPage,
-        status = { HomeStatus(onOpenPage) },
-        top = { NeedsSection(onLoggedOut) },
-        bottom = { open -> HomeTodo(onOpenPage); RunningNow(open); HomeActivity(onOpenPage) })
-}
-
 /** The open chat's waiting requests, above its composer. Takes no room when there is none. */
 @Composable
 fun ChatNeeds(chatId: String, maxHeight: androidx.compose.ui.unit.Dp, onLoggedOut: () -> Unit) {
@@ -97,7 +85,8 @@ private object NeedAnswers {
 }
 
 @Composable
-private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = null) {
+internal fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = null, part: NeedsPart = NeedsPart.Waiting,
+                                     onOpenChat: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val snap by Needs.snapshot.collectAsState()
     val pending by Needs.pending.collectAsState()
@@ -110,7 +99,7 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
     LaunchedEffect(resumed) {
-        while (resumed) {
+        while (resumed && part == NeedsPart.Waiting) {
             if (Needs.refresh(ctx).shouldLogOut) { onLoggedOut(); break }
             delay(5000)
         }
@@ -237,12 +226,14 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
 
     val refused by Needs.refused.collectAsState()
     LaunchedEffect(refused) {
-        if (refused.isEmpty()) return@LaunchedEffect
+        if (refused.isEmpty() || part != NeedsPart.Waiting) return@LaunchedEffect
         refused.forEach { (id, r) -> handle(id, "request", r) }
         Needs.refusalShown(refused.keys)
     }
 
-    val s = snap
+    // Before the first answer: what waited last time, without buttons that act.
+    val s = snap ?: remember { Needs.lastKnown(ctx) }
+    val live = snap != null
     // Inside an open chat: only that chat's requests, as full cards.
     if (only != null) {
         s?.items.orEmpty().filter { it.chatId == only && NeedsLogic.answerable(it) }.forEach { n -> key(n.id) {
@@ -257,55 +248,65 @@ private fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = nu
         } }
         return
     }
-    NeedsLogic.banner(s)?.let { text ->
-        McCard { Text(text, color = Mc.Warn, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+    if (s == null) return
+    val old = s.items.filter { NeedsLogic.isOldFailure(it) }
+    val (open, closed) = (s.items - old.toSet()).partition { NeedsLogic.answerable(it) }
+    val rows: @Composable (List<cz.filip.missioncontrol.data.Need>) -> Unit = { list ->
+        // Keyed per request: a typed reason or a picked option must stay with its card when a card above goes away.
+        NeedsLogic.groups(list, wanted).flatMap { it.items }.forEach { n -> key(n.id) {
+            // A stopped chat has no fuller card: its row keeps the button.
+            if (!live || NeedsLogic.isStopped(n) || openId.isEmpty() || (n.id != openId && n.approvalId != openId)) {
+                NeedRow(n, rowState(n), onOpen = { if (NeedsLogic.isStopped(n)) onOpenChat(n.chatId) else openId = n.id },
+                    onAllow = { if (n is ApprovalNeed) approve(n, "allow", false, "") },
+                    onDeny = { if (n is ApprovalNeed) approve(n, "deny", false, "") },
+                    onStartAgain = { startAgain(n) }, onDismiss = { dismiss(n) },
+                    onPick = { c -> if (n is QuestionNeed) answer(n, mapOf(n.questions.first().question to listOf(c)), emptyMap(), false) },
+                    live = live)
+            } else Column(Modifier.padding(8.dp)) {
+                when {
+                    n is ApprovalNeed && NeedsLogic.answerable(n) -> NeedApprovalCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
+                        onAllow = { approve(n, "allow", false, "") }, onDeny = { t -> approve(n, "deny", false, t) },
+                        onAlways = { approve(n, "allow", true, "") }, onRetry = { retry(n.approvalId) })
+                    n is QuestionNeed && NeedsLogic.answerable(n) -> NeedQuestionCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
+                        onSend = { a, o -> answer(n, a, o, false) }, onSkip = { answer(n, emptyMap(), emptyMap(), true) }, onRetry = { retry(n.approvalId) })
+                    else -> NeedInfoCard(n, stateOf(n.approvalId)) { dismiss(n) }
+                }
+                Row {
+                    TextButton(onClick = { openId = "" }, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-needs-less")) { Text("Show less", color = Mc.Muted) }
+                    if (n.chatId.isNotBlank()) TextButton(onClick = { onOpenChat(n.chatId) }, modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-needs-open-chat", n.chatId))) {
+                        Text("Open chat", color = Mc.Accent)
+                    }
+                }
+            }
+        } }
     }
-    notices.toList().forEach { t ->
-        McCard {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    val line: @Composable (String, androidx.compose.ui.graphics.Color) -> Unit = { words, color ->
+        Text(words, color = color, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+    }
+    if (part == NeedsPart.Waiting) {
+        NeedsLogic.banner(s)?.let { line(it, Mc.Warn) }
+        notices.toList().forEach { t ->
+            Row(Modifier.padding(start = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(t, color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { notices.remove(t) }, modifier = Modifier.mcTag("mc-needs-notice-ok")) { Text("OK", color = Mc.Accent) }
             }
         }
-    }
-    if (!available && s == null) {
-        Text("mc-desk chat requests are not available on this Pi. Claude app cards and helper questions are below.", color = Mc.Muted, fontSize = 13.sp)
+        if (s.truncated) line("Showing ${s.items.size} of ${s.total}.", Mc.Muted)
+        rows(open)
         return
     }
-    if (s == null) return
-    val old = s.items.filter { NeedsLogic.isOldFailure(it) }
-    val groups = NeedsLogic.groups(s.items - old.toSet(), wanted)
-    if (s.truncated) Text("Showing ${s.items.size} of ${s.total}.", color = Mc.Muted, fontSize = 13.sp)
-    if (groups.isNotEmpty()) Label("Needs you · ${groups.sumOf { it.items.size }}")
-    groups.forEach { g ->
-        key(g.key) { Text(g.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2) }
-        // Keyed per request: a typed reason or a picked option must stay with its card when a card above goes away.
-        g.items.forEach { n -> key(n.id) {
-            // A stopped chat has no fuller card: its row keeps the button.
-            if (NeedsLogic.isStopped(n) || openId.isEmpty() || (n.id != openId && n.approvalId != openId)) {
-                NeedRow(n, rowState(n), onOpen = { openId = n.id },
-                    onAllow = { if (n is ApprovalNeed) approve(n, "allow", false, "") },
-                    onDeny = { if (n is ApprovalNeed) approve(n, "deny", false, "") },
-                    onStartAgain = { startAgain(n) }, onDismiss = { dismiss(n) })
-            } else when {
-                n is ApprovalNeed && NeedsLogic.answerable(n) -> NeedApprovalCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
-                    onAllow = { approve(n, "allow", false, "") }, onDeny = { t -> approve(n, "deny", false, t) },
-                    onAlways = { approve(n, "allow", true, "") }, onRetry = { retry(n.approvalId) })
-                n is QuestionNeed && NeedsLogic.answerable(n) -> NeedQuestionCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,
-                    onSend = { a, o -> answer(n, a, o, false) }, onSkip = { answer(n, emptyMap(), emptyMap(), true) }, onRetry = { retry(n.approvalId) })
-                else -> NeedInfoCard(n, stateOf(n.approvalId)) { dismiss(n) }
-            }
-        } }
-    }
+    rows(closed)
     if (old.isNotEmpty()) {
         var oldOpen by rememberSaveable { mutableStateOf(false) }
-        McCard(onClick = { oldOpen = !oldOpen }, modifier = Modifier.mcTag("mc-needs-old-failures")) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("${old.size} older failed ${if (old.size == 1) "job" else "jobs"}", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                Text(if (oldOpen) "Hide" else "Show", color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
+        androidx.compose.material3.HorizontalDivider(color = Mc.Border)
+        Row(Modifier.fillMaxWidth().mcTag("mc-needs-old-failures").clickable { oldOpen = !oldOpen }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("${old.size} older failed ${if (old.size == 1) "job" else "jobs"}", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text(if (oldOpen) "Hide" else "Show", color = Mc.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (oldOpen) old.forEach { n -> key(n.id) { NeedInfoCard(n, stateOf(n.approvalId)) { dismiss(n) } } }
+        if (oldOpen) old.forEach { n -> key(n.id) { Column(Modifier.padding(8.dp)) { NeedInfoCard(n, stateOf(n.approvalId)) { dismiss(n) } } } }
     }
-    if (groups.isEmpty() && old.isEmpty() && s.error == null) Text("No chat requests waiting.", color = Mc.Muted, fontSize = 14.sp)
 }
+
+/** The two halves of the "Needs you" card: what can still be answered, and what only informs (expired, failed, stopped). */
+internal enum class NeedsPart { Waiting, Dead }

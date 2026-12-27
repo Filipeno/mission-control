@@ -401,7 +401,21 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                 Column(Modifier.verticalScroll(rememberScrollState())
                     .padding(top = 10.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!loading && ranked.isEmpty() && error == null)
+                    // Chats the phone already knows, archived ones too: found here even when the PC's search leaves them out.
+                    val own = if (query.isBlank()) emptyList() else DeskChatsCache.chats.orEmpty()
+                        .filter { cz.filip.missioncontrol.data.DeskChatSections.matches(it, query) }
+                    val ownIds = own.map { it.id }.toSet()
+                    if (own.isNotEmpty()) {
+                        Label("Your chats", Mc.Accent)
+                        own.take(20).forEach { c ->
+                            McCard(onClick = { nav.onOpenChat(c.id, c.title); onClose() }, modifier = Modifier.mcTag(keyedTag("mc-chats-found", c.id))) {
+                                Text(c.title.ifBlank { c.id }, color = Mc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(ProjectList.folderName(c.folder), if (c.archived) "archived" else ChatSplit.stateWord(c.state)).filter { it.isNotBlank() }.joinToString(" · "),
+                                    color = Mc.Muted, fontSize = 13.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                    if (!loading && ranked.isEmpty() && own.isEmpty() && error == null)
                         Text(if (query.isBlank())
                             "Nothing here yet. Chats, commands, needs, plans and Graphify hits will appear."
                         else "No matches for “$query”.",
@@ -410,7 +424,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
                     // the strongest match's group comes first.
                     val orderedKinds = ranked.map { it.kind }.distinct()
                     orderedKinds.forEach { kind ->
-                        val group = ranked.filter { it.kind == kind }
+                        val group = ranked.filter { it.kind == kind && !(it.kind == "chat" && it.param("chat_id").ifBlank { it.targetId } in ownIds) }
                         if (group.isNotEmpty()) {
                             Label(KIND_LABEL[kind] ?: kind, Mc.Accent)
                             group.forEach { item ->

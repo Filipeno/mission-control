@@ -55,7 +55,9 @@ object Needs {
             val app = c.applicationContext
             val store = PendingStore({ sp(app).getString("needs_pending", null) }, { sp(app).edit().putString("needs_pending", it).apply() })
             val transport = object : NeedsTransport {
-                override fun send(method: String, path: String, bodyText: String?) = Api.raw(app, method, path, bodyText)
+                override fun send(method: String, path: String, bodyText: String?): RawReply = Api.raw(app, method, path, bodyText).also {
+                    if (path == "/api/needs" && it.status == 200) sp(app).edit().putString("needs_last", it.json.toString()).apply()
+                }
             }
             return NeedsClient(transport, store).also { client = it; init(app, it) }
         }
@@ -72,6 +74,13 @@ object Needs {
         _available.value = v
         sp(c).edit().putBoolean("needs_available", v).apply()
     }
+
+    /** What waited at the last successful read, kept on the phone: shown (without buttons) until a fresh answer arrives. */
+    fun lastKnown(c: Context): NeedsSnapshot? =
+        sp(c).getString("needs_last", null)?.let { raw -> runCatching { NeedsParse.snapshot(JSONObject(raw)) }.getOrNull() }
+
+    /** At log out: nothing of this account stays. */
+    fun forget(c: Context) { sp(c).edit().remove("needs_last").apply(); _snapshot.value = null }
 
     /** Called by EventService with the needs_seq of every /api/events reply. */
     fun onNeedsSeq(n: Long) { if (n >= 0 && _needsSeq.value != n) _needsSeq.value = n }

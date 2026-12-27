@@ -245,14 +245,6 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
         McCard {
             Label("Account")
             Text("Pi: ${Store.baseUrl(ctx)}", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-            TextButton(modifier = Modifier.mcTag("mc-settings-logout"), onClick = {
-                // Leave at once; the Pi is told in the background with the token we still hold.
-                val token = Store.token(ctx)
-                val app = ctx.applicationContext
-                kotlin.concurrent.thread { runCatching { Api.call(app, "POST", "/api/logout", JSONObject(), token = token) } }
-                Store.setToken(ctx, null)
-                onLoggedOut()
-            }) { Text("Log out", color = Mc.Bad) }
         }
     }
 }

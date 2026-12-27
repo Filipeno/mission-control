@@ -90,6 +90,7 @@ fun RulesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
         Text("Tools you allowed for good in a folder. mc-desk chats and Claude app cards are listed together. Remove one and it asks again.",
             color = Mc.Muted, fontSize = 13.sp)
         loadError?.let { McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) } }
+        PhoneGate()
         val s = snap
         if (s != null && (!s.mcOnline || s.cached)) {
             McCard { Text("mc-desk offline" + (s.ageS?.let { ", rules last seen ${NeedsLogic.ageMinutes(it)}" } ?: ""), color = Mc.Warn, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
@@ -124,4 +125,19 @@ fun RulesScreen(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** What the Claude app's permission gate may allow by itself; changing it asks for the fingerprint. */
+@Composable
+private fun PhoneGate() {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
+    val live = polled(30_000, "gate-$reload") { cz.filip.missioncontrol.data.Api.get(ctx, "/api/sessions") }.first ?: return
+    val auto = live.optJSONObject("gate_config")?.optString("auto") ?: "none"
+    McCard(onClick = { open = true }, modifier = Modifier.mcTag("mc-session-auto-approve-change")) {
+        Text("Claude app, without asking: " + if (auto == "readonly") "read-only tools" else "nothing", color = Mc.Text, fontSize = 15.sp)
+        Text("Change", color = Mc.Accent, fontSize = 13.sp)
+    }
+    if (open) GateConfigDialog(auto, live.optBoolean("has_key")) { open = false; reload++ }
 }
