@@ -35,6 +35,16 @@ object ChatGroups {
 object LaterTasks {
     fun startsLater(items: List<WorkItem>, query: String): List<WorkItem> =
         items.filter { (it.state == "queued" || it.state == "limited") && (query.isBlank() || it.title.contains(query.trim(), ignoreCase = true)) }
+
+    /**
+     * [later] split into chats that moved here (each once, with its tasks) and tasks shown on their own: no known chat,
+     * or one that is listed higher up or in the archive.
+     */
+    fun split(later: List<WorkItem>, chats: List<DeskChatSummary>, needIds: Set<String>): Pair<List<Pair<DeskChatSummary, List<WorkItem>>>, List<WorkItem>> {
+        val movable = chats.filter { !it.archived && !ChatGroups.isNeeding(it, needIds) && !ChatGroups.isWorking(it) }.associateBy { it.id }
+        val (with, loose) = later.partition { it.chatId in movable }
+        return with.groupBy { it.chatId }.map { (id, tasks) -> movable.getValue(id) to tasks } to loose
+    }
 }
 
 /** What mc-desk accepts, so the phone only offers buttons that can work. Pure, unit tested. */

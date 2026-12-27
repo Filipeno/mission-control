@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.filip.missioncontrol.Pages
@@ -168,6 +169,16 @@ fun ProjectPage(name: String, onLoggedOut: () -> Unit, modifier: Modifier = Modi
     }
 }
 
+/** Ideas whose talk is made but not yet marked (the second call failed): kept while the app runs. */
+internal object TalkMade { val ids: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf<String>()) }
+
+/** The two calls of "Talk it through". After a failed [route], the next try does not [create] the talk again. */
+internal fun talkItThrough(id: String, made: MutableSet<String>, create: () -> Unit, route: () -> Unit) {
+    if (id !in made) { create(); made += id }
+    route()
+    made -= id
+}
+
 /** One box and one list; "Talk it through" makes a Brainstorm talk and marks the idea, no AI runs until a step is pressed. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -211,7 +222,7 @@ fun IdeasPage(onLoggedOut: () -> Unit, modifier: Modifier = Modifier) {
             open.forEach { s ->
                 key(s.id) {
                     McCard {
-                        Text(s.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(s.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Text("${s.stage} · ${s.entries} entries", color = Mc.Muted, fontSize = 13.sp)
                         ServerRules.nextStep(s.stage, s.entries)?.let { next ->
                             OutlinedButton(enabled = busy.isEmpty(), modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp).mcTag(keyedTag("mc-ideas-next", s.id)),
@@ -237,7 +248,7 @@ private fun IdeaCard(i: IdeaRow, free: Boolean, act: (String, () -> Unit, () -> 
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
             if (ServerRules.canTalk(i.state)) OutlinedButton(enabled = free, modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-ideas-talk", i.id)),
-                onClick = { act("talk-${i.id}", {}) { Stage89.create(ctx, listOf(title, i.url).filter { it.isNotBlank() }.distinct().joinToString(" ")); Stage12184.route(ctx, i.id) } }) { Text("Talk it through", color = Mc.Text) }
+                onClick = { act("talk-${i.id}", {}) { talkItThrough(i.id, TalkMade.ids, { Stage89.create(ctx, listOf(title, i.url).filter { it.isNotBlank() }.distinct().joinToString(" ")) }, { Stage12184.route(ctx, i.id) }) } }) { Text("Talk it through", color = Mc.Text) }
             if (ServerRules.canTriage(i.state)) Box {
                 TextButton(enabled = free, modifier = Modifier.heightIn(min = 48.dp).mcTag(keyedTag("mc-ideas-more", i.id)), onClick = { menu = true }) { Text("⋯", color = Mc.Text, fontSize = 18.sp) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

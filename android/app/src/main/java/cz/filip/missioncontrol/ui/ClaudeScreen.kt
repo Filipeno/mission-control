@@ -644,11 +644,16 @@ private object IdeaBox {
     var returned by mutableStateOf("")
 }
 
+/** Draft key of the inbox note: not a chat id. */
+internal const val INBOX_DRAFT = "claude-inbox"
+
 @Composable
 internal fun IdeaDock(audioMode: Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by rememberSaveable { mutableStateOf("") }
+    // One draft, wherever the box is open from (kept like a chat's unsent text).
+    var text by remember { mutableStateOf(cz.filip.missioncontrol.data.Store.draft(ctx, INBOX_DRAFT)) }
+    LaunchedEffect(text) { cz.filip.missioncontrol.data.Store.setDraft(ctx, INBOX_DRAFT, text) }
     val sending = IdeaBox.sending
     LaunchedEffect(IdeaBox.returned) { if (IdeaBox.returned.isNotBlank()) { text = listOf(IdeaBox.returned, text).filter { it.isNotBlank() }.joinToString("\n"); IdeaBox.returned = "" } }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }

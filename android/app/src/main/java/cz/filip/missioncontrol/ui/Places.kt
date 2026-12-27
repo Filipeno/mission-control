@@ -115,6 +115,9 @@ fun Group(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/** Long to-do, project and task names are cut, so one of them cannot fill the screen. */
+internal const val ROW_TITLE_LINES = 2
+
 /** A row in a [Group]: a title, maybe one plain line under it, and a chevron. */
 @Composable
 fun LinkRow(title: String, tag: String, sub: String = "", subColor: androidx.compose.ui.graphics.Color = Mc.Muted, first: Boolean = false, onClick: () -> Unit) {
@@ -122,8 +125,8 @@ fun LinkRow(title: String, tag: String, sub: String = "", subColor: androidx.com
     Row(Modifier.fillMaxWidth().mcTag(tag).clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            if (sub.isNotBlank()) Text(sub, color = subColor, fontSize = 13.sp)
+            Text(title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = ROW_TITLE_LINES, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotBlank()) Text(sub, color = subColor, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Mc.Muted)
     }

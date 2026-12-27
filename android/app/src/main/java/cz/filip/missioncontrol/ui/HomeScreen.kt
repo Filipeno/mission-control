@@ -67,14 +67,18 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private fun netLabel(c: Context, reachable: Boolean): Pair<String, Boolean> {
-    if (!reachable) return "Offline" to false
     val cm = c.getSystemService(ConnectivityManager::class.java)
     val caps = cm.getNetworkCapabilities(cm.activeNetwork)
-    return when {
-        caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true -> "VPN" to true
-        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "Home Wi-Fi" to true
-        else -> "Connected" to true
-    }
+    return netName(reachable, caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
+        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
+}
+
+/** How the phone reaches the Pi, and whether that is good news. */
+internal fun netName(reachable: Boolean, vpn: Boolean, wifi: Boolean): Pair<String, Boolean> = when {
+    !reachable -> "Offline" to false
+    vpn -> "VPN" to true
+    wifi -> "Home Wi-Fi" to true
+    else -> "Connected" to true
 }
 
 /** The old Home tab is split: a quick look (Overview tab) and the devices (Systems tab, Devices segment). */
@@ -159,6 +163,14 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            val (net, good) = netLabel(ctx, error == null && data != null)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                CapFontScale(ROW_FONT_SCALE) { Text(
+                    net, color = if (good) Mc.Good else Mc.Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).mcTag("mc-home-net")
+                        .background(if (good) Mc.GoodBg else Mc.BadBg).padding(horizontal = 12.dp, vertical = 6.dp),
+                ) }
+            }
             error?.let {
                 McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) }
             }

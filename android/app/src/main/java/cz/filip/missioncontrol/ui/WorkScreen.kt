@@ -125,7 +125,7 @@ fun WorkScreen(onOpenChat: (String) -> Unit, onLoggedOut: () -> Unit, modifier: 
 private fun WorkCard(i: WorkItem, onOpenChat: (String) -> Unit) {
     val tone = when (i.state) { "running" -> Mc.Accent; "stuck", "failed" -> Mc.Bad; "done" -> Mc.Good; else -> Mc.Warn }
     McCard(modifier = Modifier.mcTag(keyedTag("mc-work-item", i.id))) {
-        Text(i.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(i.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (i.goal.isNotBlank()) Text("Goal: ${i.goal}", color = Mc.Muted, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text(WorkApi.stateWord(i.state), color = tone, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
