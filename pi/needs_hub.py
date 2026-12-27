@@ -13,6 +13,7 @@ What the app gets (all behind the app bearer token):
   POST /api/needs/questions/{id}/answer    {answers, other, skip, expected_version, mutation_id, ts, sig}
   GET  /api/needs/rules                    mc-desk rules + desktop rules ("source": "mc-desk" | "desktop")
   POST /api/needs/rules/{rid}/remove       {mutation_id, ts, sig}
+  POST /api/needs/dismiss                  {id, key} (a row with dismissible / dismiss_key; no signature)
 Signed message (tiers.needs_tier is "0" for every answer since Filip 2026-12-17: no fingerprint, ts/sig optional; a signature, if sent, must still be valid):
   needs|<id>|<action>|<always 0/1>|<expected_version>|<mutation_id>|<ts>|<sha256 hex of the canonical JSON of the content>
   content: {"text": ..} approve/deny, {"answers": .., "other": .., "skip": bool} question, {} remove; canonical JSON =
@@ -563,6 +564,18 @@ class NeedsHub:
         self.log("approval", f"Needs {decision}{' (always)' if always else ''} from the phone: {str(item.get('tool') or kind)[:40]}")
         self._after_change()
         return result
+
+    def dismiss(self, d: dict) -> dict:
+        """POST /api/needs/dismiss: hide one failed-job / notes card. mc-desk stores it and refuses every other kind.
+        Safe to repeat. The list is re-read before answering, so the app's next read no longer has the card."""
+        d = d if isinstance(d, dict) else {}
+        nid, key = str(d.get("id") or ""), str(d.get("key") or "")
+        if not (0 < len(nid) <= 200) or not (0 < len(key) <= 80):
+            raise NeedsError(400, "bad_args", "id and key are required")
+        self._call("hub_needs_dismiss", {"id": nid, "key": key})
+        self.refetch()
+        self.log("approval", "Card dismissed from the phone")
+        return {"ok": True, "id": nid}
 
     def _after_change(self) -> None:
         threading.Thread(target=self.refetch, daemon=True).start()

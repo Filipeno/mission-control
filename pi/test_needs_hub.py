@@ -237,6 +237,18 @@ class Relay(Base):
         self.assertNotIn("always", b)
         self.assertEqual(len(b["mutation_id"]), 16)                  # mutation_id goes on to mc-desk's own dedupe too
 
+    def test_dismiss_relays_id_and_key_and_rereads_the_list(self):
+        self.stub.override["hub_needs_dismiss"] = (200, {"ok": True, "id": "job:x"})
+        before = len(self.relayed("hub_needs"))
+        self.assertEqual(self.hub.dismiss({"id": "job:x", "key": "k1", "extra": 1}), {"ok": True, "id": "job:x"})
+        self.assertEqual(self.relayed("hub_needs_dismiss")[0]["body"], {"id": "job:x", "key": "k1"})
+        self.assertGreater(len(self.relayed("hub_needs")), before)
+        for bad in ({}, {"id": "job:x"}, {"key": "k"}, None):
+            self.assertEqual(self.err(self.hub.dismiss, bad).code, "bad_args")
+        self.stub.override["hub_needs_dismiss"] = (400, {"ok": False, "error": "not_dismissable", "detail": "no"})
+        e = self.err(self.hub.dismiss, {"id": "approval:a1", "key": "k"})
+        self.assertEqual((e.status, e.code), (400, "not_dismissable"))
+
     def test_unsigned_allow_relays_no_fingerprint(self):
         d = {"decision": "allow", "expected_version": 1, "mutation_id": "m" * 12}
         r = self.hub.decide(TH, "approval", "a1", d)

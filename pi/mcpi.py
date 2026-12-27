@@ -1208,6 +1208,10 @@ def make_app(state: AppState):
     def needs_question(req: Request, aid: str, d: dict = Body(default={})):
         return needs_call(req, lambda: state.needs.decide(_hash_token(bearer(req)), "question", aid, d))
 
+    @app.post("/api/needs/dismiss")
+    def needs_dismiss(req: Request, d: dict = Body(default={})):
+        return needs_call(req, lambda: state.needs.dismiss(d))
+
     @app.get("/api/needs/rules")
     def needs_rules(req: Request):
         return needs_call(req, state.needs.rules)
