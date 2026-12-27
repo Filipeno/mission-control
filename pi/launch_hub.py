@@ -23,6 +23,8 @@ EFFORTS = ("low", "medium", "high", "xhigh")
 PERMS = ("default", "acceptEdits", "auto", "bypassPermissions")
 AREAS = {"projects": "D:\\projekty", "skola": "D:\\\u0160kola"}
 MAX_PROMPT = 2500          # the typed brief is capped at 3900 characters in all
+MUTATION_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+MUTATION_TTL = 600
 MAX_NOTE = 400
 MAX_UPLOAD = 25 * 1024 * 1024
 MAX_FILES = 6
@@ -42,6 +44,8 @@ class LaunchHub:
         self.folders = {"projects": [], "skola": [], "at": 0}
         self.uploads = {}                        # id -> {"name", "size", "at"}
         self.jobs = {}                           # queue key -> {"state", "detail", "at", "subject"}
+        self.start_lock = threading.Lock()
+        self.starts = {}                         # (token_hash, mutation_id) -> (request, reply, at): 10 minutes
         self.sweep()
 
     # ------------------------------------------------------------ from mc-pc
@@ -120,6 +124,27 @@ class LaunchHub:
         return {"id": uid, "size": n, "name": name}
 
     def new_session(self, token_hash: str, d: dict) -> dict:
+        """With a mutation_id (8-128 letters, digits, - _) a repeated request starts nothing and gets the first reply
+        again, marked deduped. Without one (an older app) every request starts. A failed start is not remembered."""
+        mid = str(d.get("mutation_id") or "")
+        if not mid:
+            return self._new_session(token_hash, d)
+        if not MUTATION_RE.match(mid):
+            raise ValueError("bad mutation_id")
+        what = tuple(str(d.get(k) or "") for k in ("area", "name", "model", "effort", "permission", "prompt"))
+        with self.start_lock:                    # held while starting: a duplicate waits, it cannot run beside the first
+            now = self.clock()
+            self.starts = {k: v for k, v in self.starts.items() if now - v[2] < MUTATION_TTL}
+            done = self.starts.get((token_hash, mid))
+            if done:
+                if done[0] != what:
+                    raise ValueError("this mutation_id was used for a different request")
+                return dict(done[1], deduped=True)
+            r = self._new_session(token_hash, d)
+            self.starts[(token_hash, mid)] = (what, r, now)
+            return r
+
+    def _new_session(self, token_hash: str, d: dict) -> dict:
         area, name = str(d.get("area") or ""), str(d.get("name") or "")
         model, effort, perm = str(d.get("model") or ""), str(d.get("effort") or ""), str(d.get("permission") or "")
         prompt = str(d.get("prompt") or "").strip()

@@ -1,5 +1,6 @@
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -70,6 +71,52 @@ class T(unittest.TestCase):
         for perm in ("acceptEdits", "auto", "bypassPermissions"):
             self.h.new_session("th", self.sess(permission=perm))
         self.assertEqual(self.c.tiers, ["0", "0", "0"])               # any other mode: no fingerprint either
+
+    def test_new_session_same_mutation_id_starts_once(self):
+        d = self.sess(mutation_id="mutation-1")
+        first = self.h.new_session("th", d)
+        again = self.h.new_session("th", d)
+        self.assertEqual((len(self.s.typed), again["deduped"], again["folder"]), (1, True, first["folder"]))
+        with self.assertRaises(ValueError):                           # same id, other request
+            self.h.new_session("th", self.sess(mutation_id="mutation-1", prompt="something else"))
+        self.h.new_session("other-phone", d)
+        self.h.new_session("th", self.sess(mutation_id="mutation-2"))
+        self.assertEqual(len(self.s.typed), 3)
+
+    def test_new_session_duplicate_during_the_first_starts_once(self):
+        gate, inside = threading.Event(), threading.Event()
+        real = self.s.type_to_boss
+
+        def slow(*a, **k):
+            inside.set()
+            gate.wait(5)
+            return real(*a, **k)
+
+        self.s.type_to_boss = slow
+        replies = []
+        run = lambda: replies.append(self.h.new_session("th", self.sess(mutation_id="mutation-1")))
+        ts = [threading.Thread(target=run) for _ in range(3)]
+        ts[0].start()
+        inside.wait(5)
+        for t in ts[1:]:
+            t.start()
+        gate.set()
+        for t in ts:
+            t.join(5)
+        self.assertEqual((len(self.s.typed), len(replies)), (1, 3))
+
+    def test_new_session_without_id_or_after_a_failure(self):
+        self.h.new_session("th", self.sess())
+        self.h.new_session("th", self.sess())                         # an older app sends no id
+        self.assertEqual(len(self.s.typed), 2)
+        boss, self.s.boss = self.s.boss, None
+        with self.assertRaises(LookupError):
+            self.h.new_session("th", self.sess(mutation_id="mutation-1"))
+        self.s.boss = boss
+        self.assertNotIn("deduped", self.h.new_session("th", self.sess(mutation_id="mutation-1")))
+        self.assertEqual(len(self.s.typed), 3)
+        with self.assertRaises(ValueError):
+            self.h.new_session("th", self.sess(mutation_id="no spaces!"))
 
     def test_skola_session_czech_note(self):
         self.h.new_session("th", self.sess(area="skola", name="MAT"))

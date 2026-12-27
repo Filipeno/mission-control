@@ -457,6 +457,9 @@ class Handler(BaseHTTPRequestHandler):
                                "owner": None, "source_name": "notes.md", "unsent": 0})
         if self.path == "/api/todos/fixture-t1" and method == "GET":
             return self._send(dict(PLACES["/api/todos"]["open"][0], note="", checklist=""))
+        if self.path == "/api/sessions/new" and method == "POST":
+            time.sleep(3)          # slow enough for a second tap; count these lines in the log
+            return self._send({"ok": True, "boss": "Fixture boss", "folder": "D:\\fixture"})
         if self.path == "/api/folders":
             return self._send({
                 "projects": ["fixture-project", "fixture-other"],

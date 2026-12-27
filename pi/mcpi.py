@@ -1045,7 +1045,8 @@ def make_app(state: AppState):
     def session_new(req: Request, d: dict = Body(default={})):
         need_app(req)
         r = sess_call(lambda: state.launch.new_session(_hash_token(bearer(req)), d))
-        state.system.log("claude", "New Claude session asked for from the phone")
+        if not r.get("deduped"):
+            state.system.log("claude", "New Claude session asked for from the phone")
         return r
 
     @app.post("/api/launch/skola")

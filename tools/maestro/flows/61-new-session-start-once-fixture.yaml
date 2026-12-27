@@ -1,0 +1,42 @@
+# New session: Start double-tapped against a slow fake /api/sessions/new.
+# The fake log must show exactly ONE "POST /api/sessions/new" line, with a
+# mutation_id. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- extendedWaitUntil:
+    visible: "Fixture pinned chat"
+    timeout: 20000
+- tapOn:
+    id: "mc-top-new"
+- tapOn:
+    id: "mc-new-session"
+- extendedWaitUntil:
+    visible:
+      id: "mc-new-session-folder-fixture-other"
+    timeout: 20000
+- tapOn:
+    id: "mc-new-session-folder-fixture-other"
+- scrollUntilVisible:
+    element:
+      id: "mc-new-session-prompt"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-new-session-prompt"
+- waitForAnimationToEnd
+- inputText: "Fixture prompt text"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "mc-new-session-start"
+    direction: DOWN
+    timeout: 30000
+- doubleTapOn:
+    id: "mc-new-session-start"
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-sheet-new-session"
+    timeout: 20000

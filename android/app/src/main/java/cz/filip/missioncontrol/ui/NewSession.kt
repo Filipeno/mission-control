@@ -65,6 +65,13 @@ private val EFFORTS = listOf("low" to "Low", "medium" to "Medium", "high" to "Hi
 private val PERMS = listOf("default" to "Default", "acceptEdits" to "Accept edits", "auto" to "Auto", "bypassPermissions" to "Bypass")
 internal const val MAX_PROMPT = 2500
 
+/**
+ * What one Start is known by, as [request, mutation_id]: the same request tried again (a lost reply, a rotation) keeps
+ * its id, so mc-pi starts it once; a changed request is a new start.
+ */
+internal fun startId(request: String, previous: List<String>, newId: () -> String = { java.util.UUID.randomUUID().toString() }): ArrayList<String> =
+    arrayListOf(request, previous.getOrNull(1)?.takeIf { previous[0] == request } ?: newId())
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Choice(label: String, options: List<Pair<String, String>>, value: String, onPick: (String) -> Unit) {
@@ -96,6 +103,7 @@ fun NewSessionSheet(onClose: () -> Unit) {
     fun setP(v: NewPrefs) { pModel = v.model; pEffort = v.effort; pPerm = v.perm }
     var prompt by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var sent by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val names = data?.optJSONArray(area)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
     fun pick(a: String, n: String) { area = a; name = n; setP(loadNewPrefs(ctx, a, n)) }
     // Restore the remembered choices of the last-used folder once the list is here.
@@ -129,15 +137,18 @@ fun NewSessionSheet(onClose: () -> Unit) {
                 minLines = 4, maxLines = 10, modifier = Modifier.fillMaxWidth().mcTag("mc-new-session-prompt"))
             Button(enabled = !busy && name.isNotBlank() && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth().mcTag("mc-new-session-start"), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent), onClick = {
+                    if (busy) return@Button          // a second tap before the button is redrawn as disabled
                     busy = true
                     val body = JSONObject().put("area", area).put("name", name).put("model", p.model).put("effort", p.effort)
                         .put("permission", p.perm).put("prompt", prompt.trim())
+                    sent = startId(body.toString(), sent)
+                    body.put("mutation_id", sent[1])
                     signedPostEx(ctx, "New session in $name".take(60), "newsess|$area|$name|${p.model}|${p.effort}|${p.perm}|${prompt.trim()}",
                         "/api/sessions/new", body, data?.optBoolean("has_key") == true, onSigned = {},
                         tier = "0") { err ->   // any permission mode: one tap (Filip 2026-12-18)
                         busy = false
                         if (err != null) Toast.makeText(ctx, "Not started: $err", Toast.LENGTH_LONG).show()
-                        else { saveNewPrefs(ctx, area, name, p); prompt = ""; Toast.makeText(ctx, "Asked your main session to start it", Toast.LENGTH_LONG).show(); onClose() }
+                        else { saveNewPrefs(ctx, area, name, p); prompt = ""; sent = arrayListOf(); Toast.makeText(ctx, "Asked your main session to start it", Toast.LENGTH_LONG).show(); onClose() }
                     }
                 }) { Text(if (busy) "Waiting…" else "Start", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             TextButton(enabled = !busy, onClick = onClose, modifier = Modifier.mcTag("mc-new-session-cancel")) { Text("Cancel") }
