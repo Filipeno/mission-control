@@ -2,3 +2,5 @@
 fastapi==0.162.2
 uvicorn==0.54.0
 pydantic==2.14.3
+# Needed by fastapi's TestClient in the tests; pure Python (so are httpcore2 and truststore), fine on armv7.
+httpx2==2.14.0

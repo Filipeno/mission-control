@@ -7,11 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from docs_hub import folder_owner, is_broad
-try:
-    from fastapi.testclient import TestClient
-    import mcpi
-except ImportError:                       # pragma: no cover
-    TestClient = None
+from fastapi.testclient import TestClient
+import mcpi
 
 CJL = r"D:\Škola\CJL\Zápisky\2026-12-15 - Psaní motivačního dopisu a pravidla slohu.md"
 CJL_DIR = r"D:\Škola\CJL\Zápisky"
@@ -56,7 +53,6 @@ class FolderOwner(unittest.TestCase):
         self.assertIsNone(self.owner(CJL_DIR, r"D:\Škola\CJL", r"D:\Škola\CJL"))
 
 
-@unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class DocOwnerHttp(unittest.TestCase):
     """The same through the endpoints the phone uses."""
     def setUp(self):

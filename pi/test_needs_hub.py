@@ -19,12 +19,8 @@ import tiers
 from needs_hub import DesktopRules, NeedsError, NeedsHub, norm_folder
 from test_tiers import Key, claude_hub
 
-try:
-    from fastapi.testclient import TestClient
-    import mcpi
-except ImportError:                       # pragma: no cover - fastapi only lives in the Pi's venv
-    TestClient = None
-    import mcpi
+from fastapi.testclient import TestClient
+import mcpi
 
 TOKEN = "tok-" + "SECRET-" + "0123456789" + "abcdef"
 TH = "th-test-login"
@@ -1032,7 +1028,6 @@ class BadgeTotal(Base):
         self.assertEqual(v["badge_total"], 2)
 
 
-@unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class Http(Base):
     def setUp(self):
         super().setUp()

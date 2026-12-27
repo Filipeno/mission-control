@@ -10,12 +10,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_desk_hub import TOKEN, Base, FakeOpener
 
-try:
-    from fastapi.testclient import TestClient
-    import mcpi
-except ImportError:                       # pragma: no cover - fastapi only lives in the Pi's venv
-    TestClient = None
-    import mcpi
+from fastapi.testclient import TestClient
+import mcpi
 
 ROW = {"engine": "claude", "model": "claude-opus-4-8", "events": 12, "input_tokens": 120000,
        "output_tokens": 30000, "cache_read": 500000, "cache_creation": 20000, "total_tokens": 670000,
@@ -182,7 +178,6 @@ class Usage(Base):
         self.assertEqual(e.status, 502)                        # never a bare daemon status to the app
 
 
-@unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class UsageHttp(Base):
     def setUp(self):
         super().setUp()

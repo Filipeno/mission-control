@@ -6,11 +6,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-try:
-    from fastapi.testclient import TestClient
-    import mcpi
-except ImportError:                       # pragma: no cover
-    TestClient = None
+from fastapi.testclient import TestClient
+import mcpi
 
 LAN = ("10.1.0.29", 50000)
 TID = "20261101-000000-abcd"
@@ -18,7 +15,6 @@ JPG = b"\xff\xd8\xff\xe0test"
 BASE = "/api/pc/todos/ui/item/" + TID
 
 
-@unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class TodoPcUi(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

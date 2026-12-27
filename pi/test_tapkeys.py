@@ -16,11 +16,8 @@ import p256
 import tapkeys
 from test_tiers import Key
 
-try:
-    from fastapi.testclient import TestClient
-    from starlette.websockets import WebSocketDisconnect
-except ImportError:                                          # pragma: no cover
-    TestClient = None
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 VECTOR = json.loads((Path(__file__).parent / "testdata" / "sign-vector.json").read_text(encoding="utf-8"))
 LAN = ("10.1.0.29", 50000)
@@ -53,7 +50,6 @@ class Vector(unittest.TestCase):
         self.assertTrue(p256.verify(point, b["message"].encode(), base64.b64decode(b["signature"])))
 
 
-@unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class Http(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

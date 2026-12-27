@@ -20,12 +20,8 @@ from needs_hub import NeedsError
 from plan_hub import PlanHub
 from test_tiers import Key, claude_hub
 
-try:
-    from fastapi.testclient import TestClient
-    import mcpi
-except ImportError:                       # pragma: no cover - fastapi only lives in the Pi's venv
-    TestClient = None
-    import mcpi
+from fastapi.testclient import TestClient
+import mcpi
 
 TOKEN = "plan-test-token-0123456789"
 TH = "th-test-login"
@@ -337,7 +333,6 @@ class TierPolicy(unittest.TestCase):
             self.assertEqual(tiers.plan_tier(a, s), "H", (a, s))
 
 
-@unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class Http(Base):
     def setUp(self):
         super().setUp()

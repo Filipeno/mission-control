@@ -17,12 +17,8 @@ from desk_hub import DeskHub
 from needs_hub import NeedsError
 from test_tiers import Key, claude_hub
 
-try:
-    from fastapi.testclient import TestClient
-    import mcpi
-except ImportError:                       # pragma: no cover - fastapi only lives in the Pi's venv
-    TestClient = None
-    import mcpi
+from fastapi.testclient import TestClient
+import mcpi
 
 TOKEN = "desk-test-token-0123456789"
 TH = "th-test-login"
@@ -1611,7 +1607,6 @@ class Tiers(unittest.TestCase):
             self.assertEqual(tiers.offload_tier(profile, execute), "H", (profile, execute))
 
 
-@unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class Http(Base):
     def setUp(self):
         super().setUp()

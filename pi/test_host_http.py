@@ -6,16 +6,12 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-try:
-    from fastapi.testclient import TestClient
-    import mcpi
-except ImportError:                       # pragma: no cover
-    TestClient = None
+from fastapi.testclient import TestClient
+import mcpi
 
 LAN = ("10.1.0.29", 50000)                # dummy addresses (RFC 1918 style); the real ones live in mc-pi.env
 
 
-@unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class HostHttp(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

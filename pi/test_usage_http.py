@@ -6,11 +6,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-try:
-    from fastapi.testclient import TestClient
-    import mcpi
-except ImportError:                       # pragma: no cover
-    TestClient = None
+from fastapi.testclient import TestClient
+import mcpi
 
 LAN = ("10.1.0.29", 50000)               # dummy address (RFC 1918 style)
 SID = "local_0fa0f2e7-2ebe-4839-bbed-ad5a003b81ad"
@@ -20,7 +17,6 @@ SNAP = {"exists": True, "updated": 1.0, "limits": {"five_hour_pct": 10, "seven_d
         "connectors": {"always_on": [], "catalog": [{"name": "Notion", "tools": 52}]}, "events": []}
 
 
-@unittest.skipIf(TestClient is None, "fastapi / httpx not installed")
 class UsageHttp(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
