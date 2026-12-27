@@ -1,0 +1,19 @@
+# A chat link (what a chat notification sends) that arrives while Home is on screen
+# opens that chat, not just the chat list. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-home"
+- extendedWaitUntil:
+    visible: "Fixture approval chat.*"
+    timeout: 20000
+- launchApp:
+    stopApp: false
+    arguments:
+      mc_session: "fixture-pinned"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- assertVisible: ".*Fixture pinned chat.*"

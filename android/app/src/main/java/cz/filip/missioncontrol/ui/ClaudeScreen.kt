@@ -184,18 +184,20 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         }
     }
 
-    val wantS = cz.filip.missioncontrol.MainActivity.wantSession.value
+    // Only the Chats screen takes a link: Home and Helpers are this same screen, and one of them would open the chat hidden under itself.
+    val takesLinks = section == ClaudeSection.Chats
+    val wantS = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantSession.value else ""
     LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDeskRaw = ""; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
     // The command palette's engine rows land here: open New chat with that engine preselected.
     var paletteEngine by remember { mutableStateOf("") }
-    val wantNew = cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value
+    val wantNew = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value else ""
     LaunchedEffect(wantNew) {
         if (wantNew.isNotEmpty()) {
             paletteEngine = wantNew.trim(); openSid = null; openDeskRaw = ""; newChatSheet = true
             cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value = ""
         }
     }
-    val wantSessionSheet = cz.filip.missioncontrol.MainActivity.wantNewSession.value
+    val wantSessionSheet = takesLinks && cz.filip.missioncontrol.MainActivity.wantNewSession.value
     LaunchedEffect(wantSessionSheet) {
         if (wantSessionSheet) { openSid = null; openDeskRaw = ""; newSheet = true; cz.filip.missioncontrol.MainActivity.wantNewSession.value = false }
     }
