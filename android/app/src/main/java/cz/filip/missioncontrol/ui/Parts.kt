@@ -87,6 +87,11 @@ fun narrowWindow(windowDp: Int): Boolean = windowDp < 340
 /** Large system text: a list row puts its chips under the title, so the title keeps the whole width. */
 fun chipsBelow(fontScale: Float): Boolean = fontScale >= ROW_FONT_SCALE
 
+/** The first screen's rows: lines closer together than the app's reading text. */
+@Composable
+fun CompactText(content: @Composable () -> Unit) =
+    androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(lineHeight = 1.3.em), content)
+
 @Composable
 fun Label(text: String, color: Color = Mc.Muted) =
     Text(text.uppercase(), color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.em)

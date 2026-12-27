@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.DateRange
 import cz.filip.missioncontrol.ui.*
@@ -81,8 +82,8 @@ internal val tabs = listOf(
     Tab(Tabs.titles[Tabs.CHATS], Icons.Filled.Email),
     Tab(Tabs.titles[Tabs.BOARD], Icons.Filled.DateRange),
     Tab(Tabs.titles[Tabs.SYSTEMS], Icons.Filled.Build),
-    Tab(Tabs.titles[Tabs.MORE], Icons.Filled.Settings),
-    Tab(Tabs.titles[Tabs.QUEUE], Icons.Filled.Menu),
+    Tab(Tabs.titles[Tabs.MORE], Icons.Filled.Menu),
+    Tab(Tabs.titles[Tabs.QUEUE], Icons.Filled.PlayArrow),
     Tab(Tabs.titles[Tabs.PROJECTS], Icons.Filled.List),
 )
 

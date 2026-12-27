@@ -201,7 +201,7 @@ fun ChatList(older: Boolean, inNeeds: Set<String>, onOpen: (DeskChatSummary) -> 
     val waiting = LaterTasks.startsLater(tasks, "")
     val split = ChatSplit.split(all, inNeeds, waiting.map { it.chatId }.toSet(), System.currentTimeMillis() / 1000)
 
-    Column(Modifier.fillMaxWidth()) {
+    CompactText { Column(Modifier.fillMaxWidth()) {
         error?.let { Box(Modifier.padding(horizontal = 12.dp)) { ErrorRetry(it) { error = null; again++ } } }
         val row: @Composable (DeskChatSummary, String) -> Unit = { chat, later -> ChatRow(chat, later, org, onOpen) }
         if (!older) {
@@ -235,7 +235,7 @@ fun ChatList(older: Boolean, inNeeds: Set<String>, onOpen: (DeskChatSummary) -> 
             if (split.archived.isNotEmpty()) { head("Archived · ${split.archived.size}"); split.archived.forEach { row(it, "") } }
             if (split.behind == 0 && waiting.isEmpty()) Text("Nothing older.", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
         }
-    }
+    } }
 }
 
 /** Two lines: state dot, title, state and age; then the folder, and only when set: queued, laptop, context, AUTO. Hold for options. */

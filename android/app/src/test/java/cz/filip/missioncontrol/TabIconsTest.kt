@@ -3,6 +3,7 @@ package cz.filip.missioncontrol
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import org.junit.Assert.assertEquals
@@ -23,7 +24,9 @@ class TabIconsTest {
         val systems = tabs[Tabs.SYSTEMS].icon
         assertNotEquals(Icons.Filled.Star, chats)
         assertNotEquals(Icons.Filled.Settings, systems)
-        assertEquals(Icons.Filled.Settings, tabs[Tabs.MORE].icon)   // the gear is Settings and nothing else
+        assertEquals(Icons.Filled.Menu, tabs[Tabs.MORE].icon)
+        // The gear means Settings; no tab is Settings.
+        assertEquals(false, tabs.any { it.icon == Icons.Filled.Settings })
         assertEquals(Icons.Filled.Email, chats)
         assertEquals(Icons.Filled.Build, systems)
     }

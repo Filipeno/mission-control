@@ -316,8 +316,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 val nowS = System.currentTimeMillis() / 1000.0
                 val gone = d?.optJSONArray("recent_approvals").objects()
                     .filter { it.optString("type") != "notes-subject" && it.optString("status") == "withdrawn" && nowS - it.optDouble("closed_at", 0.0) < 900 && it.optString("id") !in answered }
-                val count = approvals.size + questions.size + gates.size + proposals.size + items.size
-                val any = count > 0 || gone.isNotEmpty() || known?.items.orEmpty().isNotEmpty() || NeedsLogic.banner(known) != null
+                // The heading counts what can be answered; expired, failed and stopped rows sit under it.
+                val count = approvals.size + questions.size + gates.size + proposals.size + items.count { NeedsLogic.answerable(it) }
+                val any = count > 0 || items.isNotEmpty() || gone.isNotEmpty() || known?.items.orEmpty().isNotEmpty() || NeedsLogic.banner(known) != null
 
                 if (any) {
                     Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp)) {
@@ -325,8 +326,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                         if (snap == null && available) { Spacer(Modifier.width(8.dp)); Text("updating…", color = Mc.Muted, fontSize = 11.sp) }
                     }
                     Box(Modifier.padding(horizontal = 12.dp)) {
-                        Group {
-                            approvals.forEach { a ->
+                        Group { CompactText {
+                            val (admin, plans) = approvals.partition { AdminCard.of(it) != null }
+                            val hub: @Composable (JSONObject) -> Unit = { a ->
                                 val id = a.optString("id")
                                 key(id) {
                                     val full = openCard == id
@@ -339,7 +341,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                                         onApprove = { answer(a, "approve") }, onReject = { answer(a, "reject") })
                                 }
                             }
+                            admin.forEach { hub(it) }
                             NeedsSection(onLoggedOut, onOpenChat = openChat)
+                            plans.forEach { hub(it) }
                             questions.forEach { q ->
                                 val id = q.optString("id")
                                 key(id) {
@@ -373,7 +377,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                                     Text("It was answered at the PC or timed out before you opened it.", color = Mc.Muted, fontSize = 12.sp)
                                 }
                             }
-                        }
+                        } }
                     }
                 } else Column { NeedsSection(onLoggedOut, onOpenChat = openChat) }   // still asks while nothing waits
                 if (!available && known == null) Text("This Pi does not offer chat requests.", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
