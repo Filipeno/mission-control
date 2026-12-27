@@ -1,0 +1,68 @@
+# A document being edited and a comment being typed survive rotation.
+# Fake-pi only, nothing is saved or posted. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- setOrientation: PORTRAIT
+- tapOn:
+    id: "mc-tab-projects"
+- scrollUntilVisible:
+    element:
+      id: "mc-projects-docs"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "mc-projects-docs"
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-tab-docs"
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-tab-docs"
+- extendedWaitUntil:
+    visible:
+      id: "mc-docs-row-fixture-doc"
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-row-fixture-doc"
+- extendedWaitUntil:
+    visible: "Fixture second line."
+    timeout: 15000
+- tapOn:
+    id: "mc-docs-edit"
+- tapOn:
+    id: "mc-docs-editor"
+- inputText: "ZZTYPED"
+- hideKeyboard
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "(?s).*ZZTYPED.*"
+    timeout: 20000
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "(?s).*ZZTYPED.*"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-docs-cancel"
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: "mc-docs-cancel"
+- assertNotVisible: "(?s).*ZZTYPED.*"
+- longPressOn:
+    id: "mc-docs-line-1"
+- tapOn:
+    id: "mc-docs-comment"
+- inputText: "ZZCOMMENT"
+- hideKeyboard
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: ".*ZZCOMMENT.*"
+    timeout: 20000
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: ".*ZZCOMMENT.*"
+    timeout: 20000
+- tapOn:
+    id: "mc-docs-comments-close"

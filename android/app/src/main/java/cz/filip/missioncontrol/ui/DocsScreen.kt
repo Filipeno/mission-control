@@ -104,6 +104,19 @@ private fun resolveComment(doc: JSONObject, id: String) {
 }
 
 /** Markdown marks that would show raw: **bold**, `code`. */
+/** A document being edited: what it said when Edit was tapped ([base]) and what is typed now. Kept in app settings, so a
+ *  rotation or a killed app does not lose it (too large for saved state). Gone on Save, Cancel or Back. */
+internal data class DocDraft(val base: String, val text: String) {
+    fun toJson(): String = JSONObject().put("base", base).put("text", text).toString()
+    companion object {
+        fun parse(raw: String?): DocDraft? = raw?.let { runCatching { JSONObject(it).let { o -> DocDraft(o.getString("base"), o.getString("text")) } }.getOrNull() }
+    }
+}
+
+private fun docDrafts(ctx: Context) = ctx.getSharedPreferences("mc-docdraft", Context.MODE_PRIVATE)
+private fun keepDocDraft(ctx: Context, slug: String, d: DocDraft?) =
+    docDrafts(ctx).edit().apply { if (d == null) remove(slug) else putString(slug, d.toJson()) }.apply()
+
 private fun plain(s: String) = s.replace("**", "").replace("`", "")
 
 private fun ago(t: Double): String {
@@ -280,7 +293,7 @@ private fun DocDetail(slug: String, onBack: () -> Unit, modifier: Modifier) {
         }
     }
 
-    BackHandler(onBack = onBack)      // the top bar's arrow and system Back; no arrow of its own
+    BackHandler { keepDocDraft(ctx, slug, null); onBack() }      // the top bar's arrow and system Back; no arrow of its own
     if (pdf) { PdfViewer(slug, d?.optString("title").orEmpty(), onBack = { pdf = false }); return }
     Column(modifier.fillMaxSize().imePadding()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp)) {
@@ -317,7 +330,7 @@ private fun Checklist(slug: String, doc: JSONObject, post: (String, JSONObject, 
     val done = blocks.count { it.optString("t") == "item" && items.optJSONObject(it.optInt("id").toString())?.optString("status") in setOf("pass", "fail", "skip") }
     val failed = blocks.count { it.optString("t") == "item" && items.optJSONObject(it.optInt("id").toString())?.optString("status") == "fail" }
     var shotFor by remember { mutableStateOf<Int?>(null) }
-    var commentsFor by remember { mutableStateOf<Int?>(null) }
+    var commentsFor by rememberSaveable { mutableStateOf<Int?>(null) }
     var viewShots by remember { mutableStateOf<List<String>?>(null) }
     val camFile = remember { File(ctx.cacheDir, "shot.jpg") }
 
@@ -458,7 +471,7 @@ private fun SmallButton(text: String, tag: String, onClick: () -> Unit) =
 
 @Composable
 private fun CommentsDialog(list: List<JSONObject>, onDismiss: () -> Unit, onAdd: (String) -> Unit, onResolve: (String) -> Unit, title: String = "Comments") {
-    var text by remember { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf("") }
     AlertDialog(modifier = Modifier.mcTag("mc-dialog-picker"), onDismissRequest = onDismiss, containerColor = Mc.Card, title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -487,9 +500,10 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
     val comments = doc.optJSONArray("comments").objs()
     val owner = doc.optJSONObject("owner")
     val unsent = doc.optInt("unsent")
-    var editing by remember { mutableStateOf(false) }
-    var draft by remember(text) { mutableStateOf(text) }
-    var lineFor by remember { mutableStateOf<Int?>(null) }
+    var draft by remember(slug) { mutableStateOf(DocDraft.parse(docDrafts(ctx).getString(slug, null))) }
+    val editing = draft != null
+    fun edit(d: DocDraft?) { draft = d; keepDocDraft(ctx, slug, d) }
+    var lineFor by rememberSaveable { mutableStateOf<Int?>(null) }
     var starting by remember { mutableStateOf(false) }
 
     Column(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
@@ -500,11 +514,11 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
     @OptIn(ExperimentalLayoutApi::class)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (editing) {
-            SmallButton("Save", "mc-docs-save") { post("/text", JSONObject().put("text", draft), "Saved") { dd -> dd.put("text", draft) }; editing = false }
-            SmallButton("Cancel", "mc-docs-cancel") { draft = text; editing = false }
+            SmallButton("Save", "mc-docs-save") { draft?.let { d -> post("/text", JSONObject().put("text", d.text), "Saved") { dd -> dd.put("text", d.text) }; edit(null) } }
+            SmallButton("Cancel", "mc-docs-cancel") { edit(null) }
         } else {
             if (kind == "skola" && doc.optBoolean("has_pdf")) SmallButton("Open PDF", "mc-docs-open-pdf", onPdf)
-            if (kind == "doc") SmallButton("Edit", "mc-docs-edit") { editing = true }
+            if (kind == "doc") SmallButton("Edit", "mc-docs-edit") { edit(DocDraft(text, text)) }
             if (kind == "plan" && doc.optJSONObject("gate") != null) { /* his decision goes through Approve / Reject below; the comments travel with a reject */ }
             else if (ownerReachable(owner)) {
                 val who = owner?.optString("title").orEmpty().take(22)
@@ -520,8 +534,10 @@ private fun ColumnScope.DocText(slug: String, doc: JSONObject, post: (String, JS
             }
         }
     }
-    if (editing) {
-        OutlinedTextField(value = draft, onValueChange = { draft = it }, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Mc.Text),
+    draft?.let { d ->
+        if (d.base != text) Text("The document changed after you started editing. Save replaces the newer text.", color = Mc.Warn, fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 16.dp))
+        OutlinedTextField(value = d.text, onValueChange = { edit(d.copy(text = it)) }, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Mc.Text),
             modifier = Modifier.fillMaxSize().padding(16.dp).mcTag("mc-docs-editor"))
         return
     }
