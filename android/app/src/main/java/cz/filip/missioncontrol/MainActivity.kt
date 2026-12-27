@@ -274,7 +274,9 @@ private fun App(onLoggedIn: () -> Unit) {
         floatingActionButton = {
             // Hidden inside an open session like the bottom nav: there it overlapped the composer's mic/send.
             // Also away while typing or reading further down, and above the idea box: it covered that box's Send.
-            if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected && !typing && !SearchFab.hidden) FloatingActionButton(
+            // Home has none: its search button sits in the header, where it covers no answer button.
+            if (loggedIn && !recordClass && artifactsFor == null && sessionOpenTab != selected && !typing && !SearchFab.hidden &&
+                selected != Tabs.NEEDS) FloatingActionButton(
                 onClick = { paletteOpen = true },
                 containerColor = Mc.Accent, contentColor = Mc.OnAccent,
                 modifier = Modifier.padding(bottom = if (selected == Tabs.CHATS) SearchFab.dock else 0.dp).testTag("mc-palette-fab").semantics { contentDescription = "Search, command palette" },
@@ -332,7 +334,8 @@ private fun App(onLoggedIn: () -> Unit) {
                         sleepAsk = MainActivity.wantSleep.value, onSleepAsked = { MainActivity.wantSleep.value = false },
                         section = HomeSection.Overview, onOpenNeeds = { selected = Tabs.NEEDS; userChose = true })
                     selected == Tabs.NEEDS -> NeedsScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m,
-                        onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.NEEDS else if (sessionOpenTab == Tabs.NEEDS) -1 else sessionOpenTab })
+                        onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.NEEDS else if (sessionOpenTab == Tabs.NEEDS) -1 else sessionOpenTab },
+                        onSearch = { paletteOpen = true })
                     selected == Tabs.CHATS -> ClaudeScreen(onSettings = openSettings, onLoggedOut = logout, modifier = m, section = ClaudeSection.Chats,
                         onSessionOpenChanged = { open -> sessionOpenTab = if (open) Tabs.CHATS else if (sessionOpenTab == Tabs.CHATS) -1 else sessionOpenTab })
                     selected == Tabs.QUEUE -> WorkScreen(onLoggedOut = logout, modifier = m,

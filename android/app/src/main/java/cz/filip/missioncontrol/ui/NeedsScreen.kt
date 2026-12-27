@@ -68,13 +68,13 @@ fun NeedsStrip(onOpen: () -> Unit) {
 
 @Composable
 fun NeedsScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
-                onSessionOpenChanged: (Boolean) -> Unit = {}) {
+                onSessionOpenChanged: (Boolean) -> Unit = {}, onSearch: () -> Unit = {}) {
     val ctx = LocalContext.current
     val snap by Needs.snapshot.collectAsState()
     ClaudeScreen(onSettings = onSettings, onLoggedOut = onLoggedOut, modifier = modifier, section = ClaudeSection.Needs,
         onSessionOpenChanged = onSessionOpenChanged,
         newNeedsCount = NeedsLogic.total(snap),
-        onRefreshExtra = { Needs.refresh(ctx); Needs.retryPending(ctx) },
+        onRefreshExtra = { Needs.refresh(ctx); Needs.retryPending(ctx) }, onSearch = onSearch,
         top = { NeedsSection(onLoggedOut) },
         bottom = { open -> RunningNow(open) })
 }

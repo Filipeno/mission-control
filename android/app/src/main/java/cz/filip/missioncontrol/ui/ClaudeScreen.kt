@@ -37,6 +37,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -137,7 +141,7 @@ private object PiAnswers {
 fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                  section: ClaudeSection = ClaudeSection.Chats, newNeedsCount: Int = 0,
                  onSessionOpenChanged: (Boolean) -> Unit = {},
-                 onRefreshExtra: suspend () -> Unit = {}, top: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
+                 onRefreshExtra: suspend () -> Unit = {}, onSearch: () -> Unit = {}, top: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
                  bottom: @Composable androidx.compose.foundation.layout.ColumnScope.((cz.filip.missioncontrol.data.DeskChatSummary) -> Unit) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -264,6 +268,21 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     LaunchedEffect(resumed) { while (resumed) { load(); delay(4000) } }
 
     Column(modifier.fillMaxSize().imePadding()) {
+        val header: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Box(Modifier.weight(1f)) { Header(when (section) { ClaudeSection.Needs -> "Home"; ClaudeSection.Chats -> "Chats"; ClaudeSection.Usage -> "Usage" }) }
+                // Home has its search button up here: floating, it covered the answer buttons.
+                if (section == ClaudeSection.Needs) IconButton(onClick = onSearch,
+                    modifier = Modifier.testTag("mc-palette-fab").semantics { contentDescription = "Search, command palette" }.padding(bottom = 2.dp)) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = Mc.Accent)
+                }
+                IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-claude-settings").padding(bottom = 2.dp)) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
+                }
+            }
+        }
+        // Home's header stays put, so search is always one tap away.
+        if (section == ClaudeSection.Needs) Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) { header() }
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; load(); onRefreshExtra(); refreshing = false } },
             modifier = Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(
@@ -271,12 +290,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
             ).padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val d = data
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.weight(1f)) { Header(when (section) { ClaudeSection.Needs -> "Home"; ClaudeSection.Chats -> "Chats"; ClaudeSection.Usage -> "Usage" }) }
-                    IconButton(onClick = onSettings, modifier = Modifier.mcTag("mc-claude-settings").padding(bottom = 2.dp)) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Mc.Muted)
-                    }
-                }
+                if (section != ClaudeSection.Needs) header()
                 if (section == ClaudeSection.Chats) {
                     // Two different starts, labelled as such: a chat on the PC (any engine) vs a Claude Code session.
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
