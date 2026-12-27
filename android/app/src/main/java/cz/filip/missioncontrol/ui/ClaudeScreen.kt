@@ -1,5 +1,9 @@
 package cz.filip.missioncontrol.ui
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.FlowRow
@@ -174,6 +178,16 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     // Held above the open chat, so the list is where you left it when you come back.
     val listScroll = rememberSaveable(section, older, saver = ScrollState.Saver) { ScrollState(0) }
     var openCard by rememberSaveable { mutableStateOf("") }   // the one hub card opened from its row
+    // The list can be shorter on its first frame back (rows still filling in), which would pull the position up.
+    var keptScroll by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(openSid != null) {
+        if (openSid != null) keptScroll = listScroll.value
+        else if (keptScroll > 0) {
+            repeat(2) { withFrameNanos { } }
+            withTimeoutOrNull(3000) { snapshotFlow { listScroll.maxValue }.first { it >= keptScroll && it != Int.MAX_VALUE } }
+            listScroll.scrollTo(keptScroll); keptScroll = 0
+        }
+    }
 
     suspend fun load() {
         try {
@@ -387,7 +401,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 // A chat that waits above is not listed again below.
                 val titles = approvals.map { it.optString("session") }.filter { it.isNotBlank() }.toSet()
                 val inNeeds = items.map { it.chatId }.filter { it.isNotBlank() }.toSet() +
-                    gates.map { it.optString("session_id") } + DeskChatsCache.chats.orEmpty().filter { it.title in titles }.map { it.id }
+                    gates.map { it.optString("session_id") } + DeskChatsCache.chats.orEmpty().groupBy { it.title }.filter { (t, same) -> t in titles && same.size == 1 }.map { it.value.first().id }
                 ChatList(older = false, inNeeds = inNeeds, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
             }
         }
