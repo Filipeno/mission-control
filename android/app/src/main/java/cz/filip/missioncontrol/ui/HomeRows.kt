@@ -112,19 +112,25 @@ private val runningStates = setOf("working", "running", "busy")
 fun RunningNow(onOpen: (DeskChatSummary) -> Unit) {
     val ctx = LocalContext.current
     var chats by remember { mutableStateOf(DeskChatsCache.chats) }
+    var unreachable by remember { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
     LaunchedEffect(resumed) {
         while (resumed) {
             when (val r = Desk.fetchChats(ctx)) {
-                is DeskResult.Ok -> chats = r.value
+                is DeskResult.Ok -> { chats = r.value; unreachable = false }
                 is DeskResult.NotConfigured -> chats = null
-                else -> {}
+                else -> unreachable = true
             }
             delay(10_000)
         }
     }
     val all = chats ?: return
+    if (unreachable) {   // an old list says nothing about now
+        Label("Chats working now · unknown")
+        Text("Mission Control on the PC is not answering.", color = Mc.Muted, fontSize = 14.sp)
+        return
+    }
     val running = all.filter { !it.archived && it.state.lowercase() in runningStates }
     // Only mc-desk's own chats are known here (not headless jobs or other apps' agents): say exactly that.
     Label("Chats working now · ${running.size}")

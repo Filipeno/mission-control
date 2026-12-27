@@ -130,8 +130,10 @@ object NeedsLogic {
 
     fun ageMinutes(ageS: Int): String = if (ageS < 60) "under 1 min" else if (ageS < 3600) "${ageS / 60} min" else "${ageS / 3600} h"
 
-    /** Desk part of the Needs badge: badge_total when the daemon sends it, else total (never below the list shown). */
-    fun total(s: NeedsSnapshot?): Int = s?.let { it.badgeTotal ?: maxOf(it.total, it.items.size) } ?: 0
+    /** Desk part of the Needs badge: badge_total when the daemon sends it, else total (never below the list shown),
+     *  less the older failures folded away under one line (the PC page's badge leaves them out too). */
+    fun total(s: NeedsSnapshot?): Int =
+        s?.let { maxOf(0, (it.badgeTotal ?: maxOf(it.total, it.items.size)) - it.items.count { n -> isOldFailure(n) }) } ?: 0
 
     fun relTime(created: String?, nowSec: Long = System.currentTimeMillis() / 1000): String {
         if (created.isNullOrBlank()) return ""

@@ -192,4 +192,12 @@ class NeedsLogicTest {
         org.junit.Assert.assertNull(NeedsLogic.parkedUntil(parked, "agy", 1000))
         org.junit.Assert.assertNull(NeedsLogic.parkedUntil(parked, "claude", 1000))
     }
+
+    @Test fun badgeLeavesOutOlderFailures() {
+        val now = java.time.Instant.now()
+        val s = NeedsParse.snapshot(JSONObject("""{"badge_total":2,"total":2,"items":[
+            {"id":"job:new","kind":"job_failed","created_at":"$now"},
+            {"id":"job:old","kind":"job_failed","created_at":"${now.minusSeconds(3 * 86400)}"}]}"""))
+        assertEquals(1, NeedsLogic.total(s))
+    }
 }
