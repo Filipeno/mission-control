@@ -15,6 +15,12 @@ appId: cz.filip.missioncontrol
     id: "mc-top-new"
 - tapOn:
     id: "mc-new-chat"
+- extendedWaitUntil:
+    visible:
+      id: "mc-sheet-new-chat"
+    timeout: 20000
+# the sheet slides in; a swipe during that closes it
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element:
       id: "mc-new-chat-more"
