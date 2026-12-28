@@ -90,6 +90,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.filip.missioncontrol.data.Api
 import cz.filip.missioncontrol.data.ApiError
+import cz.filip.missioncontrol.data.DeskChatSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -122,7 +123,7 @@ private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() e
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
 /** The old Claude tab is split over three tabs: what waits for you (Needs), the sessions (Chats), usage and hub (More). */
-enum class ClaudeSection { Chats, Usage }
+enum class ClaudeSection { Chats, Usage, Home, Needs }
 
 /** Open items the Pi itself holds (PC-inbox approvals, helper questions, desktop gates, session proposals): the part of the Needs badge mc-desk does not count. */
 object LegacyNeeds {
@@ -149,7 +150,8 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                  section: ClaudeSection = ClaudeSection.Chats,
                  onSessionOpenChanged: (Boolean) -> Unit = {},
                  onOpenPage: (String) -> Unit = {},
-                 older: Boolean = false) {
+                 older: Boolean = false,
+                 onOpenChats: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -207,12 +209,15 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     val takesLinks = section == ClaudeSection.Chats && !older
     val wantS = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantSession.value else ""
     LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDeskRaw = ""; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
-    val wantedNeed = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantNeedsId.value else ""
+    val wantedNeed = if (section == ClaudeSection.Home) cz.filip.missioncontrol.MainActivity.wantNeedsId.value else ""
     // A tapped request closes whatever chat is open and shows the list from the top.
     var topNeed by rememberSaveable { mutableStateOf("") }
+    // The tapped request that a fresh answer no longer holds: said in words instead of showing nothing.
+    var goneNeed by rememberSaveable { mutableStateOf("") }
+    var checkNeed by remember { mutableStateOf("") }
     LaunchedEffect(wantedNeed) {
         if (wantedNeed.isNotBlank()) {
-            topNeed = wantedNeed; openSid = null; keptScroll = 0
+            topNeed = wantedNeed; checkNeed = wantedNeed; goneNeed = ""; openSid = null; keptScroll = 0
             cz.filip.missioncontrol.MainActivity.wantNeedsId.value = ""
             listScroll.scrollTo(0)
         }
@@ -302,10 +307,21 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
         openDeskRaw = DeskChatsCache.chats?.firstOrNull { it.id == id }?.let(::encodeDeskSummary).orEmpty(); openSid = id
     }
 
+    // Asked again first: the list in memory may be older than the request the notification is about.
+    LaunchedEffect(checkNeed) {
+        val id = checkNeed
+        if (id.isEmpty()) return@LaunchedEffect
+        Needs.refresh(ctx); load()
+        val s = Needs.snapshot.value
+        val d = data
+        if (s != null && !s.cached && s.mcOnline && d != null && s.items.none { it.id == id || it.approvalId == id } &&
+            d.optJSONArray("approvals").objects().none { it.optString("id") == id }) goneNeed = id
+    }
+
     Column(modifier.fillMaxSize().imePadding()) {
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; load(); Needs.refresh(ctx); Needs.retryPending(ctx); refreshing = false } },
             modifier = Modifier.weight(1f)) {
-            Column(Modifier.fillMaxSize().verticalScroll(listScroll).padding(vertical = 8.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(listScroll).padding(vertical = if (section == ClaudeSection.Home) 4.dp else 8.dp)) {
                 val d = data
                 if (section == ClaudeSection.Usage) {
                     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -319,12 +335,15 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     return@Column
                 }
                 if (older) {
-                    ChatList(older = true, inNeeds = emptySet(), onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
+                    ChatList(older = true, marked = emptySet(), onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
                     return@Column
                 }
                 error?.let { Box(Modifier.padding(horizontal = 12.dp)) { ErrorRetry(it) { scope.launch { load() } } } }
                 if (d != null && d.optBoolean("helper") == false && d.optBoolean("pc_online"))
                     Text("The PC helper is not reporting, so this may be old.", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+
+                val home = section == ClaudeSection.Home
+                if (home) HomeUsage(onOpenPage)
 
                 val snap by Needs.snapshot.collectAsState()
                 val available by Needs.needsAvailable.collectAsState()
@@ -342,14 +361,44 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 val count = approvals.size + questions.size + gates.size + proposals.size + items.count { NeedsLogic.answerable(it) }
                 val any = count > 0 || items.isNotEmpty() || gone.isNotEmpty() || known?.items.orEmpty().isNotEmpty() || NeedsLogic.banner(known) != null
 
-                if (any) {
-                    Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp)) {
-                        Label(if (count > 0) "Needs you · $count" else "Needs you", Mc.Warn)
+                // A chat that waits is marked in Chats, plans too (their card names the chat).
+                val waitingChats = ChatSplit.inNeeds(items, gates.map { it.optString("session_id") },
+                    approvals.map { it.optString("session") }, DeskChatsCache.chats.orEmpty())
+                if (section == ClaudeSection.Chats) {
+                    ChatList(older = false, marked = waitingChats, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
+                    return@Column
+                }
+
+                // Home: the rows a tap can answer, then the dead ones; failed jobs are counted under Today instead.
+                val (adminAll, plansAll) = approvals.partition { AdminCard.of(it) != null }
+                val (liveNeeds, deadNeeds) = items.filterNot { home && it.kind == "job_failed" }.partition { NeedsLogic.answerable(it) }
+                fun hubKey(a: JSONObject) = "a:" + a.optString("id")
+                val liveKeys = adminAll.map(::hubKey) + NeedsLogic.groups(liveNeeds).flatMap { it.items }.map { "n:" + it.id } + plansAll.map(::hubKey) +
+                    questions.map { "q:" + it.optString("id") } + gates.map { "g:" + it.optString("id") } +
+                    proposals.map { "p:" + it.optString("session_id") + it.optString("title") }
+                val deadKeys = NeedsLogic.groups(deadNeeds).flatMap { it.items }.map { "n:" + it.id } + gone.map { "x:" + it.optString("id") }
+                val wantedKey = items.firstOrNull { it.id == topNeed || it.approvalId == topNeed }?.let { "n:" + it.id } ?: "a:$topNeed"
+                val picked = HomeLogic.pick(liveKeys, deadKeys, wantedKey, if (home) HomeLogic.ROWS else Int.MAX_VALUE)
+                val total = liveKeys.size + deadKeys.size
+                val shownNeeds: Set<String>? = if (home) picked.filter { it.startsWith("n:") }.map { it.removePrefix("n:") }.toSet() else null
+
+                if (goneNeed.isNotEmpty() && goneNeed == topNeed) Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("That request has expired or was already answered.", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.weight(1f).mcTag("mc-needs-gone"))
+                    TextButton(onClick = { goneNeed = ""; topNeed = "" }, modifier = Modifier.mcTag("mc-needs-gone-ok")) { Text("OK", color = Mc.Accent) }
+                }
+                // Said only on a fresh answer: an old or missing list is not "nothing".
+                if (home && total == 0 && d != null && snap != null && error == null && NeedsLogic.banner(snap) == null)
+                    Text("Nothing needs you right now.", color = Mc.Muted, fontSize = 15.sp, modifier = Modifier.mcTag("mc-home-nothing").padding(horizontal = 16.dp, vertical = 8.dp))
+
+                if (if (home) total > 0 else any) {
+                    if (home) Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp)) {
+                        Label("Needs you · $total", Mc.Warn)
                         if (snap == null && available) { Spacer(Modifier.width(8.dp)); Text("updating…", color = Mc.Muted, fontSize = 11.sp) }
                     }
                     Box(Modifier.padding(horizontal = 12.dp)) {
-                        Group { CompactText {
-                            val (admin, plans) = approvals.partition { AdminCard.of(it) != null }
+                        Group { CompactText { androidx.compose.runtime.CompositionLocalProvider(LocalTightRows provides (home && picked.size >= HomeLogic.ROWS)) {
+                            val admin = adminAll.filter { hubKey(it) in picked }
+                            val plans = plansAll.filter { hubKey(it) in picked }
                             val hub: @Composable (JSONObject) -> Unit = { a ->
                                 val id = a.optString("id")
                                 key(id) {
@@ -370,9 +419,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                                 }
                             }
                             admin.forEach { hub(it) }
-                            NeedsSection(onLoggedOut, onOpenChat = openChat, wanted = topNeed)
+                            NeedsSection(onLoggedOut, onOpenChat = openChat, wanted = topNeed, show = shownNeeds)
                             plans.forEach { hub(it) }
-                            questions.forEach { q ->
+                            questions.filter { "q:" + it.optString("id") in picked }.forEach { q ->
                                 val id = q.optString("id")
                                 key(id) {
                                     if (openCard == id) Column(Modifier.padding(8.dp)) {
@@ -384,7 +433,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                                 }
                             }
                             // The Claude app's own requests are answered in their chat, where the whole request is.
-                            gates.forEach { g -> key(g.optString("id")) {
+                            gates.filter { "g:" + it.optString("id") in picked }.forEach { g -> key(g.optString("id")) {
                                 val sid = g.optString("session_id").ifBlank { g.optString("id") }
                                 AskRow(g.optString("session").ifBlank { "Claude app" }, "", keyedTag("mc-gate-row", g.optString("id")), onOpen = { openDeskRaw = ""; openSid = sid }) {
                                     Text(wholeDrive(g.optString("summary")), color = Mc.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -392,30 +441,35 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                                         else -> "Permission · ${toolShort(g.optString("tool"))}" }) { AskYes("Open", keyedTag("mc-gate-read", g.optString("id")), true) { openDeskRaw = ""; openSid = sid } }
                                 }
                             } }
-                            proposals.forEach { p -> key(p.optString("session_id"), p.optString("title")) {
+                            proposals.filter { "p:" + it.optString("session_id") + it.optString("title") in picked }.forEach { p -> key(p.optString("session_id"), p.optString("title")) {
                                 AskRow(p.optString("title"), "", keyedTag("mc-proposal-row", p.optString("session_id")), onOpen = { openDeskRaw = ""; openSid = p.optString("session_id") }, titleLines = 2) {
                                     AskFooter("New session · ${p.optString("session")}") { AskYes("Open", "mc-proposal-read", true) { openDeskRaw = ""; openSid = p.optString("session_id") } }
                                 }
                             } }
-                            NeedsSection(onLoggedOut, part = NeedsPart.Dead, onOpenChat = openChat, wanted = topNeed)
-                            gone.forEach { r ->
+                            NeedsSection(onLoggedOut, part = NeedsPart.Dead, onOpenChat = openChat, wanted = topNeed, show = shownNeeds)
+                            gone.filter { "x:" + it.optString("id") in picked }.forEach { r ->
                                 HorizontalDivider(color = Mc.Border)
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                     Text("Expired: ${r.optString("title")}", color = Mc.Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text("It was answered at the PC or timed out before you opened it.", color = Mc.Muted, fontSize = 12.sp)
                                 }
                             }
-                        } }
+                            if (total > picked.size) {
+                                HorizontalDivider(color = Mc.Border)
+                                HomeLine("${total - picked.size} more", "mc-home-more", { onOpenPage(cz.filip.missioncontrol.Pages.NEEDS) }, color = Mc.Accent)
+                            }
+                        } } }
                     }
-                } else Column { NeedsSection(onLoggedOut, onOpenChat = openChat, wanted = topNeed) }   // still asks while nothing waits
+                } else Column { NeedsSection(onLoggedOut, onOpenChat = openChat, wanted = topNeed, show = shownNeeds) }   // still asks while nothing waits
                 if (!available && known == null) Text("This Pi does not offer chat requests.", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 if (live?.optBoolean("fresh") == false && (gates.isNotEmpty() || proposals.isNotEmpty()))
                     Text("The PC is not reporting sessions right now (asleep or helper off).", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
 
-                // A chat that waits above is not listed again below.
-                val inNeeds = ChatSplit.inNeeds(items, gates.map { it.optString("session_id") },
-                    approvals.map { it.optString("session") }, DeskChatsCache.chats.orEmpty())
-                ChatList(older = false, inNeeds = inNeeds, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
+                if (home) {
+                    HomeWorking(waitingChats, short = picked.size >= HomeLogic.ROWS, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onAll = onOpenChats)
+                    val failures = known?.items.orEmpty().filter { it.kind == "job_failed" || it.kind == "note_failed" }
+                    HomeToday(items.count { it.kind == "job_failed" }, failures.count { NeedsLogic.isOldFailure(it) }, onOpenPage)
+                }
             }
         }
     }

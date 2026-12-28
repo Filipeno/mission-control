@@ -1,6 +1,10 @@
 package cz.filip.missioncontrol.ui
 
 import android.widget.Toast
+import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,25 +65,99 @@ internal fun usageTopLabel(five: Double?, week: Double?): String? {
     return listOfNotNull(f?.let { "5 h ${it.toInt()}%" }, w?.let { "week ${it.toInt()}%" }).joinToString(" · ")
 }
 
-/** The PC as the Pi last reported it. [data] null: no answer yet. */
-class PcStateNow(val data: JSONObject?, val failed: Boolean) {
+/** The PC as the Pi last reported it. [data] null: no answer yet. [code]: the failed answer's status, 0 = no answer at all. */
+class PcStateNow(val data: JSONObject?, val failed: Boolean, val code: Int = 0) {
     val pc: JSONObject? get() = data?.optJSONObject("pc")
     val online: Boolean get() = pc?.optBoolean("online") == true
-    val word: String get() = when {
-        failed -> "Offline"
-        pc == null -> "PC ?"
-        online -> "PC on"
-        else -> "PC asleep"
-    }
+    /** Sleep is carried out by the PC helper; without it the button is off. */
+    val helper: Boolean get() = pc?.optBoolean("helper") == true
+    val word: String get() = pcWord(failed, code, pc != null, online, "")
     val good: Boolean get() = !failed && online
 }
 
-/** [tick] changes after a tap, so the answer is asked for again at once. */
+/** [pending] is "wake", "sleep" or "": what was tapped and is not confirmed yet. A 502 is the Pi saying it cannot see the PC. */
+internal fun pcWord(failed: Boolean, code: Int, known: Boolean, online: Boolean, pending: String): String = when {
+    failed && code == 0 -> "Offline"
+    failed -> "PC unreachable"
+    pending == "wake" -> "PC waking…"
+    pending == "sleep" -> "Going to sleep…"
+    !known -> "PC ?"
+    online -> "PC on"
+    else -> "PC asleep"
+}
+
 @Composable
-fun rememberPcState(tick: Int = 0): PcStateNow {
+fun rememberPcState(): PcStateNow {
     val ctx = LocalContext.current
-    val r = polled(8_000, "pc-$tick") { Api.get(ctx, "/api/home") }
-    return PcStateNow(r.first, r.second != null)
+    var now by remember { mutableStateOf(PcStateNow(null, false)) }
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
+    LaunchedEffect(resumed) {
+        while (resumed) {
+            now = try { PcStateNow(withContext(Dispatchers.IO) { Api.get(ctx, "/api/home") }, false) }
+            catch (e: ApiError) { PcStateNow(now.data, true, e.code) }
+            delay(if (now.data == null) 2_000 else 5_000)
+        }
+    }
+    return now
+}
+
+/** Wake and Sleep, shared by Home's button, the PC sheet and the Sleep question, so all of them see a tap that is on its way. */
+class PcActions(private val run: (String, String, String) -> Unit, val pending: String) {
+    fun wake() = run("/api/pc/wake", "Wake sent", "wake")
+    fun sleep() = run("/api/pc/sleep", "Sleep sent", "sleep")
+}
+
+@Composable
+fun rememberPcActions(state: PcStateNow): PcActions {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf("") }
+    // The PC confirms by changing state; a tap it never confirmed is forgotten.
+    if ((pending == "wake" && state.online) || (pending == "sleep" && !state.online && !state.failed)) pending = ""
+    LaunchedEffect(pending) { if (pending.isNotEmpty()) { delay(90_000); pending = "" } }
+    return PcActions({ path, ok, word ->
+        if (pending.isEmpty()) {
+            pending = word
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { Api.post(ctx, path) }
+                    McWidget.refresh(ctx)
+                    Toast.makeText(ctx, ok, Toast.LENGTH_SHORT).show()
+                } catch (e: ApiError) {
+                    pending = ""
+                    Toast.makeText(ctx, plainError(e), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }, pending)
+}
+
+/** Home's top line: the state (a tap opens the PC sheet) and the one button. Wake is filled; Sleep is outlined, unlike Allow. */
+@Composable
+fun HomeStatus(state: PcStateNow, actions: PcActions, onPc: () -> Unit, onSleep: () -> Unit) {
+    CapFontScale(ROW_FONT_SCALE) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(onClick = onPc, shape = RoundedCornerShape(50), color = Mc.ButtonDark, modifier = Modifier.weight(1f, fill = false).mcTag("mc-top-pc")) {
+                Row(Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (state.good) Mc.Good else if (state.failed) Mc.Bad else Mc.Idle))
+                    Spacer(Modifier.width(8.dp))
+                    Text(pcWord(state.failed, state.code, state.pc != null, state.online, actions.pending), color = Mc.Text, fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 18.sp, modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Mc.Muted)
+                }
+            }
+            if (state.pc != null && !state.failed) {
+                Spacer(Modifier.width(8.dp))
+                val m = Modifier.heightIn(min = 48.dp)
+                if (state.online) OutlinedButton(onClick = onSleep, enabled = state.helper && actions.pending.isEmpty(),
+                    contentPadding = PaddingValues(horizontal = 16.dp), modifier = m.mcTag("mc-top-sleep")) { Text("Sleep", color = Mc.Text, maxLines = 1, softWrap = false) }
+                else Button(onClick = { actions.wake() }, enabled = actions.pending.isEmpty(), contentPadding = PaddingValues(horizontal = 16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
+                    modifier = m.mcTag("mc-top-wake")) { Text("Wake", maxLines = 1, softWrap = false) }
+            }
+        }
+    }
 }
 
 /** The pill at the top left of every place; the usage warning sits beside it. */
@@ -107,56 +184,56 @@ fun TopStatus(state: PcStateNow, onPc: () -> Unit, onUsage: () -> Unit) {
     }
 }
 
-/** The PC state sheet (Wake, Sleep, all devices) and the Sleep question, which a widget can also ask. */
+/** The PC state sheet (Wake, Sleep, lights, laptop, Pi, all devices) and the Sleep question, which a widget can also ask. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PcControls(sheetOpen: Boolean, askSleep: Boolean, onSheet: (Boolean) -> Unit, onAskSleep: (Boolean) -> Unit, onAllDevices: () -> Unit) {
+fun PcControls(state: PcStateNow, actions: PcActions, sheetOpen: Boolean, askSleep: Boolean, onSheet: (Boolean) -> Unit, onAskSleep: (Boolean) -> Unit,
+               onAllDevices: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tick by remember { mutableIntStateOf(0) }
-    var pending by remember { mutableStateOf("") }
-
-    fun act(path: String, ok: String, word: String) {
-        pending = word
+    fun post(path: String, body: JSONObject = JSONObject(), ok: String) {
         scope.launch {
-            try {
-                withContext(Dispatchers.IO) { Api.post(ctx, path) }
-                McWidget.refresh(ctx)
-                Toast.makeText(ctx, ok, Toast.LENGTH_SHORT).show()
-            } catch (e: ApiError) {
-                pending = ""
-                Toast.makeText(ctx, plainError(e), Toast.LENGTH_LONG).show()
-            }
-            tick++
+            try { withContext(Dispatchers.IO) { Api.post(ctx, path, body) }; Toast.makeText(ctx, ok, Toast.LENGTH_SHORT).show() }
+            catch (e: ApiError) { Toast.makeText(ctx, plainError(e), Toast.LENGTH_LONG).show() }
         }
     }
 
     if (sheetOpen) ModalBottomSheet(onDismissRequest = { onSheet(false) }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-pc")) {
-        val state = rememberPcState(tick)
-        if ((pending == "wake" && state.online) || (pending == "sleep" && !state.online)) pending = ""
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(when {
-                pending == "wake" -> "PC is waking…"
-                pending == "sleep" -> "PC is going to sleep…"
-                state.failed -> "Offline"
+                state.failed && state.code == 0 -> "Offline"
+                state.failed -> "PC unreachable"
+                actions.pending == "wake" -> "PC is waking…"
+                actions.pending == "sleep" -> "PC is going to sleep…"
                 state.data == null -> "Checking…"
                 state.online -> "PC is on"
                 else -> "PC is asleep"
             }, color = Mc.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            val (net, _) = netLabel(ctx, if (state.failed) false else if (state.data != null) true else null)
-            Text(if (state.failed) "The Pi is not answering. Check home Wi-Fi or VPN." else net, color = Mc.Muted, fontSize = 14.sp,
-                modifier = Modifier.mcTag("mc-home-net"))
-            if (state.data != null && !state.failed) {
-                val pc = state.pc
-                if (state.online) Button(onClick = { onAskSleep(true) }, enabled = pending.isEmpty() && pc?.optBoolean("helper") == true,
-                    colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).mcTag("mc-home-sleep")) { Text("Put to sleep") }
-                else Button(onClick = { act("/api/pc/wake", "Wake sent", "wake") }, enabled = pending.isEmpty(),
+            val (net, _) = netLabel(ctx, if (state.failed && state.code == 0) false else if (state.data != null) true else null)
+            Text(when {
+                state.failed && state.code == 0 -> "The Pi is not answering. Check home Wi-Fi or VPN."
+                state.failed -> "The Pi answers, but cannot see the PC."
+                else -> net
+            }, color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.mcTag("mc-home-net"))
+            val d = state.data
+            if (d != null && !state.failed) {
+                if (state.online) OutlinedButton(onClick = { onAskSleep(true) }, enabled = actions.pending.isEmpty() && state.helper,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).mcTag("mc-home-sleep")) { Text("Put to sleep", color = Mc.Text) }
+                else Button(onClick = { actions.wake() }, enabled = actions.pending.isEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = Mc.Accent, contentColor = Mc.OnAccent),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).mcTag("mc-home-wake")) { Text("Wake PC") }
-                if (state.online && pc?.optBoolean("helper") != true)
+                if (state.online && !state.helper)
                     Text("Sleep needs the PC helper (mc-pc), which is not reporting.", color = Mc.Muted, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    d.optJSONObject("lights")?.takeIf { it.length() > 0 }?.let { l ->
+                        LightsTile(l, Modifier.weight(1f)) { on -> post("/api/lights", JSONObject().put("on", on), "Lights ${if (on) "on" else "off"} sent") }
+                    }
+                    d.optJSONObject("pi")?.takeIf { it.length() > 0 }?.let { PiTile(it, Modifier.weight(1f)) }
+                }
+                d.optJSONObject("hosts")?.optJSONObject("laptop")?.let { lap ->
+                    HostCard(lap, false, onWake = { post("/api/hosts/laptop/wake", ok = "Wake sent (not confirmed until the laptop answers)") }, onChanged = {})
+                }
             }
             OutlinedButton(onClick = { onSheet(false); onAllDevices() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).mcTag("mc-pc-all")) {
                 Text("All devices", color = Mc.Text)
@@ -169,7 +246,7 @@ fun PcControls(sheetOpen: Boolean, askSleep: Boolean, onSheet: (Boolean) -> Unit
         onDismissRequest = { onAskSleep(false) },
         title = { Text("Put the PC to sleep?") },
         text = { Text("It sleeps right away, even if something is running.") },
-        confirmButton = { TextButton(modifier = Modifier.mcTag("mc-home-sleep-confirm"), onClick = { onAskSleep(false); act("/api/pc/sleep", "Sleep sent", "sleep") }) { Text("Sleep") } },
+        confirmButton = { TextButton(modifier = Modifier.mcTag("mc-home-sleep-confirm"), onClick = { onAskSleep(false); actions.sleep() }) { Text("Sleep") } },
         dismissButton = { TextButton(onClick = { onAskSleep(false) }, modifier = Modifier.mcTag("mc-home-sleep-cancel")) { Text("Cancel") } },
         containerColor = Mc.Card,
     )

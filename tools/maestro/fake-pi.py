@@ -199,7 +199,8 @@ PLACES = {
         {"id": "fixture-t2", "title": "Sign in to the fixture site", "kind": "sign-in",
          "status": "open", "steps": "1. Sign in", "created": 1766304000, "photos": []}]},
     "/api/usage": {"exists": True, "live": True, "pc_online": True,
-                   "limits": {"five_hour_pct": 64, "seven_day_pct": 38},
+                   "limits": {"five_hour_pct": 64, "seven_day_pct": 38,
+                              "five_hour_resets": time.time() + 7200, "seven_day_resets": time.time() + 200000},
                    "settings": {"opus_block": False, "auto_handoff": True}},
     "/api/desk/work": {"available": True, "paused": False, "accounts": [], "items": [
         {"id": "fixture-w1", "title": "Fixture nightly check", "state": "queued",
@@ -238,6 +239,46 @@ DOC = {"text": "Fixture first line.\nFixture second line.", "saves": 0}
 # ---- scenarios: what the everyday rows look like when they happen. POST /fixture/scenario/<name> picks one,
 # POST /fixture/reset puts every mutable thing back (run it before each flow). All of it is invented.
 SCENARIO = [""]
+# The PC as /api/home reports it: [on now, what it turns into, when]. Wake and Sleep take a few seconds, like the real one.
+PC = [True, True, 0.0]
+
+
+def pc_online():
+    if PC[2] and time.time() >= PC[2]:
+        PC[0], PC[2] = PC[1], 0.0
+    return PC[0]
+
+
+# "home-none", "home-two", "home-five", "home-more": the Home tab with that much waiting, working chats and Today lines.
+def home_chats():
+    def chat(cid, title, state, minutes):
+        return dict(START["chats"][1], id=cid, title=title, state=state, last_activity=_ago(minutes), engine="claude")
+    working = 2 if SCENARIO[0] != "home-five" else 4
+    return [chat("fixture-w%d" % n, "Fixture working chat %d" % n, "working", n) for n in range(1, working + 1)] + \
+        [chat("fixture-planchat", "Fixture plan chat", "idle", 4000)]
+
+
+def home_needs():
+    ids = {"home-two": ["a1"], "home-five": ["a1", "a2", "a3"]}.get(SCENARIO[0], [])
+    rows = [_need("fixture-" + i, "fixture-chat-" + i, "Fixture chat " + i, 9 - n,
+                  input="git push origin fixture-%s && ./fixture-deploy.sh --all --verbose --restart-the-fixture-controller" % i)
+            for n, i in enumerate(ids)]
+    if SCENARIO[0] != "home-none":
+        rows.append({"id": "job:fixture-job", "approval_id": "fixture-job", "kind": "job_failed", "subject": "Fixture nightly build",
+                     "detail": "Fixture: the build did not finish", "chat_id": "", "chat_title": "", "created_at": _ago(30),
+                     "informational": True, "source": "mc-desk"})
+    return [r for r in rows if r["approval_id"] not in GONE]
+
+
+HOME_VIEWS = {
+    "/api/desk/work": {"available": True, "paused": False, "items": [],
+                       "accounts": [{"id": "main", "own": 0, "cap": 2, "five_hour_pct": 64},
+                                    {"id": "claude2", "own": 0, "cap": 2, "five_hour_pct": 12}]},
+    "/api/todos": {"open_count": 3, "done": [], "open": [
+        {"id": "fixture-t1", "title": "Plug in the fixture cable", "kind": "hardware", "status": "open", "steps": "1. Plug it in",
+         "created": 1766307600, "photos": []}]},
+    "/api/system": {"problems": ["Vaultwarden backup"]},
+}
 GONE = set()          # ids answered, dismissed or started in the current scenario
 ANSWERS = []          # "<id>=<what>" in the order they arrived; GET /fixture/answers
 LONG = [False]
@@ -255,6 +296,9 @@ def reset(name=""):
     GONE.clear()
     del ANSWERS[:]
     SCENARIO[0] = name
+    PC[:] = [True, True, 0.0]
+    if name.startswith("home-"):
+        CHATS[:] = home_chats()
     if name == "dead":
         for cid, title in (("fixture-expired", "Fixture expired chat"), ("fixture-stopped", "Fixture stopped chat")):
             CHATS.append(dict(START["chats"][1], id=cid, title=title, last_activity=_ago(20)))
@@ -268,6 +312,8 @@ def _need(nid, chat, title, minutes, **more):
 
 
 def scenario_needs():
+    if SCENARIO[0].startswith("home-"):
+        return home_needs()
     if SCENARIO[0] == "pair":
         rows = [_need("fixture-a1", "fixture-chat-1", "Fixture first chat", 9,
                       input="git push origin fixture-branch && ./fixture-deploy.sh --all --verbose --restart-the-fixture-controller"),
@@ -289,6 +335,14 @@ def scenario_claude():
     if SCENARIO[0] == "dead":
         out["recent_approvals"] = [{"id": "fixture-old", "title": "Fixture withdrawn plan", "type": "plan",
                                     "status": "withdrawn", "closed_at": time.time() - 60}]
+    if SCENARIO[0] in ("home-two", "home-five"):
+        out["approvals"] = [{"id": "fixture-plan", "title": "Fixture plan: import the old rows", "type": "plan", "session": "Fixture plan chat",
+                             "text": "Read the fixture file first, then merge by date.", "options": [], "pictures": 0}]
+        if SCENARIO[0] == "home-five":
+            out["questions"] = [{"id": "fixture-h1", "helper": "Codex", "question": "Fixture helper question?",
+                                 "task": "Fixture task", "state": "open"}]
+        out["approvals"] = [a for a in out["approvals"] if a["id"] not in GONE]
+        out["questions"] = [q for q in out["questions"] if q["id"] not in GONE]
     if SCENARIO[0] == "hub":
         command = "Write-Output 'fixture admin command'"
         out["approvals"] = [
@@ -338,10 +392,12 @@ def scenario(handler, method, path, raw):
         return False
     elif name == "down" and method == "GET" and path in ("/api/claude", "/api/needs", "/api/desk/chats", "/api/sessions"):
         return handler._send({"error": "mc_offline", "detail": "Fixture: the PC does not answer"}, 503) or True
-    elif path == "/api/needs" and method == "GET" and name in ("pair", "dead", "hub", "gates"):
+    elif path == "/api/needs" and method == "GET" and (name in ("pair", "dead", "hub", "gates") or name.startswith("home-")):
         rows = scenario_needs()
         return handler._send({"items": rows, "total": len(rows), "badge_total": len(rows), "needs_seq": 1,
                               "mc_online": True, "cached": False, "truncated": False}) or True
+    elif name.startswith("home-") and method == "GET" and path in HOME_VIEWS:
+        return handler._send(HOME_VIEWS[path]) or True
     elif path == "/api/claude" and method == "GET":
         return handler._send(scenario_claude()) or True
     elif path == "/api/sessions" and method == "GET":
@@ -405,6 +461,13 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
         print(f"{method} {self.path} {raw[:120]!r}", flush=True)
+        if self.path in ("/api/pc/wake", "/api/pc/sleep") and method == "POST":
+            ANSWERS.append("pc=" + self.path.rsplit("/", 1)[1])
+            PC[0], PC[1], PC[2] = pc_online(), self.path.endswith("wake"), time.time() + 4
+            return self._send({"ok": True})
+        if self.path == "/fixture/pc/asleep" and method == "POST":
+            PC[:] = [False, False, 0.0]
+            return self._send({"ok": True})
         if scenario(self, method, urlparse(self.path).path, raw):
             return
         if LONG[0] and self.path == "/api/todos":
@@ -668,9 +731,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(body, code)
         if self.path == "/api/home":
             return self._send({
-                "pc": {"online": True, "helper": True},
+                "pc": {"online": pc_online(), "helper": True},
                 "autosleep": {"enabled": False, "idle_min": 30},
-                "claude": {}, "room": {}, "lights": {}, "pi": {},
+                "claude": {}, "room": {}, "lights": {"applied": "off", "want": "off"}, "pi": {},
                 "recent": [],
             })
         if method == "GET" and path in PLACES:

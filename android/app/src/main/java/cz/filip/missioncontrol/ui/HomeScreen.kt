@@ -89,7 +89,7 @@ enum class HomeSection { Overview, Devices }
 @Composable
 fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifier = Modifier,
                sleepAsk: Boolean = false, onSleepAsked: () -> Unit = {}, onOpenTodos: () -> Unit = {},
-               onOpenRecord: () -> Unit = {}, section: HomeSection = HomeSection.Overview, onOpenNeeds: () -> Unit = {},
+               onOpenRecord: () -> Unit = {}, section: HomeSection = HomeSection.Overview,
                extra: @Composable () -> Unit = {}, onAskSleep: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -176,7 +176,6 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                 McCard { Text(it, color = Mc.Bad, fontSize = 14.sp) }
             }
             if (section == HomeSection.Overview) {
-                NeedsStrip(onOpenNeeds)
                 RecordClassCard(onOpen = onOpenRecord)
             }
             val d = data
@@ -283,7 +282,7 @@ private fun RoomTile(r: JSONObject, modifier: Modifier) {
 }
 
 @Composable
-private fun LightsTile(l: JSONObject, modifier: Modifier, set: (Boolean) -> Unit) {
+internal fun LightsTile(l: JSONObject, modifier: Modifier, set: (Boolean) -> Unit) {
     val on = (l.optString("applied").ifBlank { l.optString("want") }) == "on"
     val pending = l.optString("want").isNotBlank() && l.optString("applied").isNotBlank() && l.optString("want") != l.optString("applied")
     Tile("Lights", if (on) "On" else "Off", if (pending) "Switching…" else "Tap to turn ${if (on) "off" else "on"}",
@@ -339,7 +338,7 @@ private fun AutoSleepTile(a: JSONObject, modifier: Modifier, call: (String, JSON
 }
 
 @Composable
-private fun PiTile(p: JSONObject, modifier: Modifier) {
+internal fun PiTile(p: JSONObject, modifier: Modifier) {
     val healthy = p.optBoolean("healthy")
     val down = p.optJSONArray("down")
     val temp = p.optDouble("temp_c").takeIf { !it.isNaN() }?.let { "${it.toInt()} °C" }

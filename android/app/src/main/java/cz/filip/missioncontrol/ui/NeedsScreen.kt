@@ -51,22 +51,6 @@ fun needsBadge(): Int {
     return Tabs.badge(NeedsLogic.total(snap), LegacyNeeds.count)
 }
 
-/** Overview card: one line, taps through to Needs. */
-@Composable
-fun NeedsStrip(onOpen: () -> Unit) {
-    val n = needsBadge()
-    McCard(onClick = onOpen) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Label("Needs you")
-                Text(if (n == 0) "Nothing is waiting." else "$n waiting: tap to review", color = if (n == 0) Mc.Muted else Mc.Text, fontSize = 15.sp,
-                    modifier = Modifier.padding(top = 4.dp))
-            }
-            Text("$n", color = if (n > 0) Mc.Warn else Mc.Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-        }
-    }
-}
-
 /** The open chat's waiting requests, above its composer. Takes no room when there is none. */
 @Composable
 fun ChatNeeds(chatId: String, maxHeight: androidx.compose.ui.unit.Dp, onLoggedOut: () -> Unit) {
@@ -85,7 +69,9 @@ private object NeedAnswers {
 
 @Composable
 internal fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = null, part: NeedsPart = NeedsPart.Waiting,
-                                     onOpenChat: (String) -> Unit = {}, wanted: String = "") {
+                                     onOpenChat: (String) -> Unit = {}, wanted: String = "",
+                                     /** Home: only the rows with these ids; null = all. */
+                                     show: Set<String>? = null) {
     val ctx = LocalContext.current
     val snap by Needs.snapshot.collectAsState()
     val pending by Needs.pending.collectAsState()
@@ -291,11 +277,11 @@ internal fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = n
             }
         }
         if (s.truncated) line("Showing ${s.items.size} of ${s.total}.", Mc.Muted)
-        rows(open)
+        rows(open.filter { show == null || it.id in show })
         return
     }
-    rows(closed)
-    if (old.isNotEmpty()) {
+    rows(closed.filter { show == null || it.id in show })
+    if (show == null && old.isNotEmpty()) {
         var oldOpen by rememberSaveable { mutableStateOf(false) }
         androidx.compose.material3.HorizontalDivider(color = Mc.Border)
         Row(Modifier.fillMaxWidth().mcTag("mc-needs-old-failures").clickable { oldOpen = !oldOpen }.heightIn(min = 48.dp).padding(horizontal = 12.dp),

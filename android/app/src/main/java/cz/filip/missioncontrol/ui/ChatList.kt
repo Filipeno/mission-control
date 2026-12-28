@@ -70,20 +70,18 @@ object ChatSplit {
     private fun seconds(at: String): Long? = runCatching { java.time.Instant.parse(at).epochSecond }.getOrNull() ?: at.toDoubleOrNull()?.toLong()
 
     /**
-     * [inNeeds]: chats already listed under "Needs you" (never listed twice). [laterIds]: chats a waiting task starts later.
+     * [waiting]: chats with a request on Home; they stay on the first screen. [laterIds]: chats a waiting task starts later.
      * A pinned or working chat stays on the first screen however old; a chat without a time counts as recent.
      */
-    fun split(chats: List<DeskChatSummary>, inNeeds: Set<String>, laterIds: Set<String>, nowS: Long): Split {
+    fun split(chats: List<DeskChatSummary>, waiting: Set<String>, laterIds: Set<String>, nowS: Long): Split {
         val (archived, open) = chats.partition { it.archived }
-        val free = open.filter { it.id !in inNeeds }
-        val (later, rest) = free.partition { it.id in laterIds && !ChatGroups.isWorking(it) }
-        val (main, older) = rest.partition { c -> c.pinned || ChatGroups.isWorking(c) || seconds(c.lastActivity)?.let { nowS - it < DAY_S } != false }
+        val (later, rest) = open.partition { it.id in laterIds && it.id !in waiting && !ChatGroups.isWorking(it) }
+        val (main, older) = rest.partition { c -> c.pinned || c.id in waiting || ChatGroups.isWorking(c) || seconds(c.lastActivity)?.let { nowS - it < DAY_S } != false }
         return Split(main.sortedByDescending { it.pinned }, older, later, archived)
     }
 
     /**
-     * The chats that wait under "Needs you" and so are not listed again. An expired request does not count: nothing
-     * can be answered there, and its chat would be hard to find.
+     * The chats with a request waiting, to mark them "Needs you". An expired request does not count: nothing can be answered there.
      */
     fun inNeeds(items: List<Need>, gateChats: List<String>, hubSessions: List<String>, chats: List<DeskChatSummary>): Set<String> {
         val titles = hubSessions.filter { it.isNotBlank() }.toSet()
@@ -177,10 +175,10 @@ fun rememberChatOrg(onDone: () -> Unit = {}): ChatOrg {
 
 /**
  * The chat list. [older] false: the first screen (recent, working and pinned chats, then the row to the rest);
- * true: the Older page. [inNeeds] chats are listed above and left out. The list refreshes itself while it is on screen.
+ * true: the Older page. [marked] chats have a request waiting and say "Needs you". The list refreshes itself while it is on screen.
  */
 @Composable
-fun ChatList(older: Boolean, inNeeds: Set<String>, onOpen: (DeskChatSummary) -> Unit, onOpenPage: (String) -> Unit) {
+fun ChatList(older: Boolean, marked: Set<String>, onOpen: (DeskChatSummary) -> Unit, onOpenPage: (String) -> Unit) {
     val ctx = LocalContext.current
     var chats by remember { mutableStateOf(DeskChatsCache.chats ?: decodeDeskChats(Store.deskChats(ctx)).also { DeskChatsCache.chats = it }) }
     var fresh by remember { mutableStateOf(false) }
@@ -210,16 +208,14 @@ fun ChatList(older: Boolean, inNeeds: Set<String>, onOpen: (DeskChatSummary) -> 
     if (hidden) return
     val tasks = workItems()
     val waiting = LaterTasks.startsLater(tasks, "")
-    val split = ChatSplit.split(all, inNeeds, waiting.map { it.chatId }.toSet(), System.currentTimeMillis() / 1000)
+    val split = ChatSplit.split(all, marked, waiting.map { it.chatId }.toSet(), System.currentTimeMillis() / 1000)
 
     CompactText { Column(Modifier.fillMaxWidth()) {
         error?.let { Box(Modifier.padding(horizontal = 12.dp)) { ErrorRetry(it) { error = null; again++ } } }
-        val row: @Composable (DeskChatSummary, String) -> Unit = { chat, later -> ChatRow(chat, later, org, onOpen) }
+        val row: @Composable (DeskChatSummary, String) -> Unit = { chat, later -> ChatRow(chat, later, org, chat.id in marked, onOpen) }
         if (!older) {
-            Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)) {
-                Label("Chats")
-                if (!fresh && error == null) { Spacer(Modifier.width(8.dp)); Text("updating…", color = Mc.Muted, fontSize = 11.sp, modifier = Modifier.mcTag("mc-chats-updating")) }
-            }
+            // The tab is already called Chats: no heading.
+            if (!fresh && error == null) Text("updating…", color = Mc.Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 16.dp).mcTag("mc-chats-updating"))
             split.main.forEach { row(it, "") }
             if (fresh && all.isEmpty()) Text("No mc-desk chats yet. Start one with +.", color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp))
             val more = split.behind + waiting.count { w -> split.later.none { it.id == w.chatId } }
@@ -252,10 +248,10 @@ fun ChatList(older: Boolean, inNeeds: Set<String>, onOpen: (DeskChatSummary) -> 
 /** Two lines: state dot, title, state and age; then the folder, and only when set: queued, laptop, context, AUTO. Hold for options. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRow(chat: DeskChatSummary, later: String, org: ChatOrg, onOpen: (DeskChatSummary) -> Unit) {
+private fun ChatRow(chat: DeskChatSummary, later: String, org: ChatOrg, needsYou: Boolean, onOpen: (DeskChatSummary) -> Unit) {
     var menu by remember(chat.id) { mutableStateOf(false) }
     val pending = org.pending[chat.id]
-    val color = when (chat.state.lowercase()) {
+    val color = when (if (needsYou) "needs" else chat.state.lowercase()) {
         "working", "running", "busy" -> Mc.Good
         "waiting", "needs", "queued" -> Mc.Warn
         "error", "failed" -> Mc.Bad
@@ -276,7 +272,7 @@ private fun ChatRow(chat: DeskChatSummary, later: String, org: ChatOrg, onOpen: 
                             Text(title, color = if (chat.archived) Mc.Muted else Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
-                            Text(pending ?: listOf(ChatSplit.stateWord(chat.state), shortAge(chat.lastActivity)).filter { it.isNotBlank() }.joinToString(" · "),
+                            Text(pending ?: listOf(ChatSplit.stateWord(if (needsYou) "needs" else chat.state), shortAge(chat.lastActivity)).filter { it.isNotBlank() }.joinToString(" · "),
                                 color = if (pending != null) Mc.Accent else color, fontSize = 12.sp, maxLines = 1)
                         }
                     }

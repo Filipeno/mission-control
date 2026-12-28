@@ -37,12 +37,15 @@ import cz.filip.missioncontrol.data.UnknownNeed
 /** The space between two answer buttons, side by side or stacked. */
 internal val ANSWER_GAP = 8.dp
 
+/** True on a full Home (three requests): the rows stand closer, so Today stays on the screen. */
+val LocalTightRows = androidx.compose.runtime.compositionLocalOf { false }
+
 /** One row of the "Needs you" card: a title with its age, what is asked, and its buttons. A tap opens the full card. */
 @Composable
 fun AskRow(title: String, age: String, tag: String, onOpen: () -> Unit, titleLines: Int = 1, onTitleCut: (Boolean) -> Unit = {},
            content: @Composable ColumnScope.() -> Unit) {
     HorizontalDivider(color = Mc.Border)
-    Column(Modifier.fillMaxWidth().mcTag(tag).clickable(onClickLabel = "Open", onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().mcTag(tag).clickable(onClickLabel = "Open", onClick = onOpen).padding(horizontal = 12.dp, vertical = if (LocalTightRows.current) 3.dp else 8.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Text(title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = titleLines, overflow = TextOverflow.Ellipsis,
                 onTextLayout = { onTitleCut(it.hasVisualOverflow) }, modifier = Modifier.weight(1f))

@@ -16,10 +16,10 @@ object Tabs {
     const val PROJECTS = 7
     const val COUNT = 8
     /** OVERVIEW, NEEDS, BOARD, SYSTEMS and QUEUE are only old names: [route] says where they go now. */
-    val titles = listOf("Overview", "Needs you", "Chats", "Board", "Devices", "More", "Queue", "Projects")
+    val titles = listOf("Home", "Needs you", "Chats", "Board", "Devices", "More", "Queue", "Projects")
 
     /** The bottom bar, left to right. */
-    val bar = listOf(CHATS, PROJECTS, MORE)
+    val bar = listOf(OVERVIEW, CHATS, PROJECTS, MORE)
 
     /** Where a tab number lands: a bar place and the page opened on it ("" = the place itself). */
     data class Route(val place: Int, val page: String = "")
@@ -37,11 +37,14 @@ object Tabs {
             SYS_RULES -> Route(MORE, Pages.RULES)
             SYS_USAGE -> Route(MORE, Pages.USAGE)
             SYS_QUOTA -> Route(MORE, Pages.QUOTA)
-            // The widget's Sleep question is asked over Chats; the PC itself is in the sheet at the top.
-            else -> Route(CHATS)
+            // The widget's Sleep question is asked over Home; the PC is in its top line.
+            else -> Route(OVERVIEW)
         }
         MORE -> Route(MORE)
-        else -> Route(CHATS)
+        CHATS -> Route(CHATS)
+        // A Pi card's notification names no request: the whole list, so it cannot sit behind "N more".
+        NEEDS -> Route(OVERVIEW, Pages.NEEDS)
+        else -> Route(OVERVIEW)
     }
 
     /** Board segments. */
@@ -74,16 +77,8 @@ object Tabs {
 
     fun valid(t: Int) = t in 0 until COUNT
 
-    /**
-     * Which tab the app opens on: a deep link / widget / notification target first; else Chats when anything waits;
-     * else the bar tab the user left last (an old "Home" or "Devices" means Chats).
-     */
-    fun startTab(target: Int, waiting: Int, last: Int): Int = when {
-        valid(target) -> target
-        waiting > 0 -> CHATS
-        last in bar -> last
-        else -> CHATS
-    }
+    /** Which place the app opens on: a deep link / widget / notification target first, else Home. */
+    fun startTab(target: Int): Int = if (valid(target)) target else OVERVIEW
 
     /** Needs badge: mc-desk's badge_total (still-decidable items; total on an old daemon) plus what the Pi's own gates/approvals/helper questions hold. */
     fun badge(deskTotal: Int, legacy: Int): Int = maxOf(0, deskTotal) + maxOf(0, legacy)
@@ -92,6 +87,8 @@ object Tabs {
 /** The pages under a place. A project's page is [PROJECT] + its folder name. */
 object Pages {
     const val QUEUE = "queue"
+    /** The whole "Needs you" list, behind Home's "N more". */
+    const val NEEDS = "needs"
     const val AGENTS = "agents"
     const val TODO = "todo"
     const val ACTIVITY = "activity"
@@ -122,6 +119,7 @@ object Pages {
     fun title(page: String): String = when {
         page.startsWith(PROJECT) -> page.removePrefix(PROJECT)
         page == QUEUE -> "Queue"
+        page == NEEDS -> "Needs you"
         page == AGENTS -> "Helper jobs"
         page == TODO -> "To-do"
         page == ACTIVITY -> "Activity"

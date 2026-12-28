@@ -16,12 +16,17 @@ class ChatsFirstTest {
     @Test fun everyChatIsListedExactlyOnce() {
         val chats = listOf(chat("needs"), chat("new"), chat("pinned-old", ago = 200_000, pinned = true), chat("working-old", ago = 200_000, state = "working"),
             chat("old", ago = 90_000), chat("later", ago = 200_000), chat("gone", archived = true))
-        val s = ChatSplit.split(chats, inNeeds = setOf("needs"), laterIds = setOf("later"), nowS = now)
-        assertEquals(listOf("pinned-old", "new", "working-old"), s.main.map { it.id })   // pinned first, the waiting one not repeated
+        val s = ChatSplit.split(chats, waiting = setOf("needs"), laterIds = setOf("later"), nowS = now)
+        assertEquals(listOf("pinned-old", "needs", "new", "working-old"), s.main.map { it.id })   // pinned first, the waiting one listed and marked
         assertEquals(listOf("old"), s.older.map { it.id })
         assertEquals(listOf("later"), s.later.map { it.id })
         assertEquals(listOf("gone"), s.archived.map { it.id })
         assertEquals(3, s.behind)
+    }
+
+    @Test fun aWaitingChatStaysOnTheFirstScreenHoweverOld() {
+        val s = ChatSplit.split(listOf(chat("old", ago = 200_000)), waiting = setOf("old"), laterIds = emptySet(), nowS = now)
+        assertEquals(listOf("old"), s.main.map { it.id })
     }
 
     @Test fun usageReachesTheTopLineFromEightyPercent() {

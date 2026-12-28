@@ -174,12 +174,12 @@ class McWidget : GlanceAppWidget() {
                 Row(GlanceModifier.fillMaxWidth()) {
                     Tile(
                         c, "CLAUDE", "${cl?.optInt("working") ?: 0}", "working · ${cl?.optInt("waiting") ?: 0} need you",
-                        cText, tab = Tabs.CHATS, mod = GlanceModifier.defaultWeight(),
+                        cText, tab = Tabs.OVERVIEW, mod = GlanceModifier.defaultWeight(),
                     )
                     Spacer(GlanceModifier.width(8.dp))
                     Tile(
                         c, "APPROVALS", "$approvals", if (approvals > 0) "tap to answer" else "none waiting",
-                        if (approvals > 0) cWarn else cMuted, tab = Tabs.NEEDS, mod = GlanceModifier.defaultWeight(),
+                        if (approvals > 0) cWarn else cMuted, tab = Tabs.OVERVIEW, mod = GlanceModifier.defaultWeight(),
                     )
                     Spacer(GlanceModifier.width(8.dp))
                     val sub = check?.let {
@@ -195,7 +195,7 @@ class McWidget : GlanceAppWidget() {
             } else {
                 Tile(
                     c, "APPROVALS", "$approvals", if (approvals > 0) "Open Needs tab" else "none waiting",
-                    if (approvals > 0) cWarn else cMuted, tab = Tabs.NEEDS, mod = GlanceModifier.fillMaxWidth(),
+                    if (approvals > 0) cWarn else cMuted, tab = Tabs.OVERVIEW, mod = GlanceModifier.fillMaxWidth(),
                 )
             }
         }
