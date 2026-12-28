@@ -121,7 +121,8 @@ class MainActivity : FragmentActivity() {
         // The explicit tab first; then the more specific extras (a session, a doc, a need) win over it.
         val t = i.getIntExtra(McWidget.EXTRA_TAB, -1)
         if (Tabs.valid(t)) { wantTab.intValue = t }
-        if (t == Tabs.OVERVIEW && !i.hasExtra(EXTRA_SESSION)) wantHome.intValue++
+        // Home or its full list: either may still have a chat open.
+        if (Tabs.valid(t) && Tabs.route(t, -1, -1).place == Tabs.OVERVIEW && !i.hasExtra(EXTRA_SESSION)) wantHome.intValue++
         i.removeExtra(McWidget.EXTRA_TAB)
         i.getIntExtra(EXTRA_BOARD, -1).takeIf { it >= 0 }?.let { wantBoard.intValue = it }
         i.removeExtra(EXTRA_BOARD)
