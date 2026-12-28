@@ -1,0 +1,27 @@
+# The server is down: a plain sentence and Retry (tapped while still down), then it recovers. Fake-pi only.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: scenario.js
+    env:
+      NAME: down
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-retry"
+    timeout: 30000
+- assertVisible: "Fixture: the PC does not answer"
+- tapOn:
+    id: "mc-retry"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "mc-retry"
+    timeout: 30000
+- runScript: reset.js
+- extendedWaitUntil:
+    notVisible:
+      id: "mc-retry"
+    timeout: 30000
+- assertVisible: "Fixture approval chat.*"

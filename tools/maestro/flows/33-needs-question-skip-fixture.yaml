@@ -19,6 +19,7 @@ appId: cz.filip.missioncontrol
       text: "Skip"
     direction: DOWN
     timeout: 30000
+- runScript: wait.js
 - tapOn: "Skip"
 - extendedWaitUntil:
     visible: ".*Skipping.*|.*Skipped.*"

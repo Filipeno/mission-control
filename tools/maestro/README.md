@@ -48,6 +48,12 @@ serves the home shape.
    `17-checkpoint-modes-fixture.yaml`, `18-artifacts-fixture.yaml`
    (state carries over).
 
+## One pass of everything
+
+`POST /fixture/reset` before each flow puts the fake back (some flows change its rows).
+Scenarios (`flows/scenario.js`): `pair`, `dead`, `hub`, `gates`, `down` for flows 68-76; flow 65 turns its
+long name on by itself (`flows/long.js`). Answer buttons wait out a move, so flows run `wait.js` before tapping one.
+
 ## Flows
 
 - `00-login.yaml` — clear state, clear the prefilled Pi address with

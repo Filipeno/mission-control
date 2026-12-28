@@ -22,6 +22,7 @@ appId: cz.filip.missioncontrol
     direction: DOWN
     timeout: 30000
 - assertVisible: "Always for this folder"
+- runScript: wait.js
 - tapOn: "Always for this folder"
 - extendedWaitUntil:
     visible: ".*Always allowing.*|.*Allowed.*"

@@ -27,6 +27,7 @@ appId: cz.filip.missioncontrol
 - inputText: "Fixture deny reason"
 - assertVisible: "Fixture deny reason"
 - hideKeyboard
+- runScript: wait.js
 - tapOn: "Deny"
 - extendedWaitUntil:
     visible: "Denying.*|.*Denied.*"

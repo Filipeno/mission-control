@@ -1,0 +1,58 @@
+# Expired and stopped rows: a chat with only an expired request is still listed under Chats and has
+# "Open chat" on its row; a stopped chat has "Start again" and opens on a tap. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: scenario.js
+    env:
+      NAME: dead
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-open-chat-fixture-expired"
+    timeout: 20000
+- assertVisible: "Expired"
+- assertNotVisible:
+    id: "mc-home-allow-fixture-x1"
+- scrollUntilVisible:
+    element:
+      text: "Expired: Fixture withdrawn plan"
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-fixture-expired"
+    direction: DOWN
+- assertNotVisible:
+    id: "mc-chats-row-fixture-stopped"
+- scrollUntilVisible:
+    element:
+      id: "mc-home-open-chat-fixture-expired"
+    direction: UP
+    centerElement: true
+- tapOn:
+    id: "mc-home-open-chat-fixture-expired"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- tapOn:
+    id: "mc-session-back"
+- scrollUntilVisible:
+    element:
+      id: "mc-home-start-again-fixture-stopped"
+    direction: DOWN
+    centerElement: true
+- runScript: wait.js
+- tapOn:
+    id: "mc-home-start-again-fixture-stopped"
+- extendedWaitUntil:
+    visible: "Started again.|Queued.*"
+    timeout: 10000
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-stopped=message'}
+- tapOn: "Fixture stopped chat"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- runScript: reset.js

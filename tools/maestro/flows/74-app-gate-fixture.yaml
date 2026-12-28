@@ -1,0 +1,23 @@
+# A Claude app gate: the row opens its chat, where it is allowed. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: scenario.js
+    env:
+      NAME: gates
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-gate-read-fixture-g1"
+    timeout: 20000
+- tapOn:
+    id: "mc-gate-read-fixture-g1"
+- extendedWaitUntil:
+    visible: "Allow"
+    timeout: 20000
+- runScript: wait.js
+- tapOn: "Allow"
+- runScript: wait.js
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-g1=allow'}
+- runScript: reset.js

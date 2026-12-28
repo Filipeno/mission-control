@@ -1,0 +1,54 @@
+# A cut plan keeps one-tap Approve on its row; the opened card has Reply. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: scenario.js
+    env:
+      NAME: hub
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-hub-read-fixture-admin"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-hub-approve-fixture-plan"
+    direction: DOWN
+    centerElement: true
+- assertVisible: "Fixture plan chat · tap to read"
+- tapOn: "Fixture plan: move.*"
+- scrollUntilVisible:
+    element:
+      text: "Reply"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Reply"
+- tapOn:
+    id: "mc-claude-reply"
+- inputText: "Fixture reply"
+- tapOn:
+    id: "mc-claude-reply-send"
+- runScript: wait.js
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-plan=reply'}
+- runScript:
+    file: scenario.js
+    env:
+      NAME: hub
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-hub-read-fixture-admin"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-hub-approve-fixture-plan"
+    direction: DOWN
+    centerElement: true
+- runScript: wait.js
+- tapOn:
+    id: "mc-hub-approve-fixture-plan"
+- runScript: wait.js
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-plan=approve'}
+- runScript: reset.js

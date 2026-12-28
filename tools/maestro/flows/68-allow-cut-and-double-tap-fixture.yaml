@@ -1,0 +1,29 @@
+# Allow sits on a cut command. A double tap on it answers that request only, never the row that
+# moves up under the finger. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: scenario.js
+    env:
+      NAME: pair
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-allow-fixture-a1"
+    timeout: 20000
+- assertVisible: "Tap for the full command"
+- runScript: wait.js
+- doubleTapOn:
+    id: "mc-home-allow-fixture-a1"
+- runScript: wait.js
+- runScript: wait.js
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-a1=allow'}
+- assertNotVisible:
+    id: "mc-home-allow-fixture-a1"
+- tapOn:
+    id: "mc-home-allow-fixture-a2"
+- runScript: wait.js
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-a1=allow,fixture-a2=allow'}
+- runScript: reset.js

@@ -13,6 +13,7 @@ appId: cz.filip.missioncontrol
 - extendedWaitUntil:
     visible: "Fixture approval chat.*"
     timeout: 20000
+- runScript: wait.js
 - tapOn:
     id: "mc-home-allow-fixture-a1"
 - extendedWaitUntil:

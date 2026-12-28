@@ -34,16 +34,13 @@ Bind stays loopback; the Android emulator reaches the host via 10.0.2.2.
 
 Usage: python fake-pi.py [port]   (default 8780)
 """
+import copy
 import json
-import os
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-
-# FAKE_PI_LONG=1: a very long to-do name, to see that the app cuts it (flow 65).
-LONG_NAME = " very long name" * 60 if os.environ.get("FAKE_PI_LONG") else ""
 
 SETTINGS = {
     "muted": False, "quiet_on": False, "quiet_from": "22:00", "quiet_to": "07:00",
@@ -197,7 +194,7 @@ SESSION_ROWS = [
 # Invented answers for the Home, Projects, Devices and gear places (GET only).
 PLACES = {
     "/api/todos": {"open_count": 2, "done": [], "open": [
-        {"id": "fixture-t1", "title": "Plug in the fixture cable" + LONG_NAME, "kind": "hardware",
+        {"id": "fixture-t1", "title": "Plug in the fixture cable", "kind": "hardware",
          "status": "open", "steps": "1. Plug it in", "created": 1766307600, "photos": []},
         {"id": "fixture-t2", "title": "Sign in to the fixture site", "kind": "sign-in",
          "status": "open", "steps": "1. Sign in", "created": 1766304000, "photos": []}]},
@@ -238,6 +235,156 @@ PHONE = ["connected"]
 DOC = {"text": "Fixture first line.\nFixture second line.", "saves": 0}
 
 
+# ---- scenarios: what the everyday rows look like when they happen. POST /fixture/scenario/<name> picks one,
+# POST /fixture/reset puts every mutable thing back (run it before each flow). All of it is invented.
+SCENARIO = [""]
+GONE = set()          # ids answered, dismissed or started in the current scenario
+ANSWERS = []          # "<id>=<what>" in the order they arrived; GET /fixture/answers
+LONG = [False]
+START = {k: copy.deepcopy(v) for k, v in (("chats", CHATS), ("queue", QUEUE), ("settings", SETTINGS), ("doc", DOC))}
+
+
+def reset(name=""):
+    CHATS[:] = copy.deepcopy(START["chats"])
+    QUEUE[:] = copy.deepcopy(START["queue"])
+    SETTINGS.clear()
+    SETTINGS.update(copy.deepcopy(START["settings"]))
+    DOC.update(START["doc"])
+    PHONE[0] = "connected"
+    LONG[0] = False
+    GONE.clear()
+    del ANSWERS[:]
+    SCENARIO[0] = name
+    if name == "dead":
+        for cid, title in (("fixture-expired", "Fixture expired chat"), ("fixture-stopped", "Fixture stopped chat")):
+            CHATS.append(dict(START["chats"][1], id=cid, title=title, last_activity=_ago(20)))
+
+
+def _need(nid, chat, title, minutes, **more):
+    return dict({"id": "approval:" + nid, "approval_id": nid, "kind": "approval", "version": 1, "tool": "Bash",
+                 "folder": "D:\\fixture", "chat_id": chat, "chat_title": title, "created_at": _ago(minutes),
+                 "informational": False, "source": "mc-desk", "input": "echo " + nid,
+                 "tiers": {"allow": "0", "deny": "0", "deny_text": "0", "always": "0"}}, **more)
+
+
+def scenario_needs():
+    if SCENARIO[0] == "pair":
+        rows = [_need("fixture-a1", "fixture-chat-1", "Fixture first chat", 9,
+                      input="git push origin fixture-branch && ./fixture-deploy.sh --all --verbose --restart-the-fixture-controller"),
+                # the same length, so its Allow lands exactly where the first one was
+                _need("fixture-a2", "fixture-chat-2", "Fixture second chat", 5,
+                      input="git push origin fixture-second && ./fixture-deploy.sh --all --verbose --restart-the-fixture-controller")]
+    elif SCENARIO[0] == "dead":
+        rows = [_need("fixture-x1", "fixture-expired", "Fixture expired chat", 30, expired=True),
+                {"id": "blocked:fixture-s1", "approval_id": "fixture-s1", "kind": "chat_blocked", "state": "exited",
+                 "chat_id": "fixture-stopped", "chat_title": "Fixture stopped chat", "created_at": _ago(25),
+                 "informational": True, "source": "mc-desk", "note": "Fixture: the process is gone"}]
+    else:
+        rows = []
+    return [r for r in rows if r["approval_id"] not in GONE]
+
+
+def scenario_claude():
+    out = {"approvals": [], "questions": [], "recent_approvals": [], "helper": True, "pc_online": True}
+    if SCENARIO[0] == "dead":
+        out["recent_approvals"] = [{"id": "fixture-old", "title": "Fixture withdrawn plan", "type": "plan",
+                                    "status": "withdrawn", "closed_at": time.time() - 60}]
+    if SCENARIO[0] == "hub":
+        command = "Write-Output 'fixture admin command'"
+        out["approvals"] = [
+            {"id": "fixture-admin", "title": "Fixture admin step", "type": "admin", "session": "Fixture admin chat",
+             "text": "", "options": ["Run", "Deny"], "pictures": 0,
+             "admin": {"pc": "FIXTURE-PC", "challenge": "fixture-challenge", "expiry": int(time.time()) + 900,
+                       "timeout": 60, "command": command, "command_bytes": len(command.encode()),
+                       "reason": "Fixture reason"}},
+            {"id": "fixture-plan", "title": "Fixture plan: move the fixture schedule into the settings screen, keep the old "
+             "schedules working and tell the user about it once", "type": "plan", "session": "Fixture plan chat",
+             "text": "Fixture plan step one. " * 20, "options": [], "pictures": 0},
+        ]
+        out["questions"] = [{"id": "fixture-h1", "helper": "Codex", "question": "Fixture helper question?",
+                             "task": "Fixture task", "state": "open"}]
+        out["approvals"] = [a for a in out["approvals"] if a["id"] not in GONE]
+        out["questions"] = [q for q in out["questions"] if q["id"] not in GONE]
+    return out
+
+
+def scenario_live():
+    live = {"gates": [], "proposals": [], "fresh": True, "has_key": False}
+    if SCENARIO[0] == "gates":
+        if "fixture-g1" not in GONE:
+            live["gates"] = [{"id": "fixture-g1", "session_id": "fixture-pinned", "session": "Fixture app chat",
+                              "summary": "echo fixture-gate", "kind": "permission", "tool": "Bash",
+                              "input": {"command": "echo fixture-gate"}, "cwd": "D:\\fixture"}]
+        if "fixture-p1" not in GONE:
+            live["proposals"] = [{"key": "fixture-p1", "session_id": "fixture-later", "session": "Fixture queued chat",
+                                  "title": "Fixture proposed session", "prompt": "Fixture proposal prompt",
+                                  "folder": "D:\\fixture", "model": "fixture"}]
+    return live
+
+
+def scenario(handler, method, path, raw):
+    """True when the running scenario answered the request."""
+    name = SCENARIO[0]
+    parts = path.split("/")
+    if path.startswith("/fixture/scenario/") and method == "POST":
+        reset(parts[3])
+    elif path == "/fixture/reset" and method == "POST":
+        reset()
+    elif path == "/fixture/long" and method == "POST":
+        LONG[0] = True
+    elif path == "/fixture/answers":
+        return handler._send({"answers": ",".join(ANSWERS)}) or True
+    elif not name:
+        return False
+    elif name == "down" and method == "GET" and path in ("/api/claude", "/api/needs", "/api/desk/chats", "/api/sessions"):
+        return handler._send({"error": "mc_offline", "detail": "Fixture: the PC does not answer"}, 503) or True
+    elif path == "/api/needs" and method == "GET" and name in ("pair", "dead", "hub", "gates"):
+        rows = scenario_needs()
+        return handler._send({"items": rows, "total": len(rows), "badge_total": len(rows), "needs_seq": 1,
+                              "mc_online": True, "cached": False, "truncated": False}) or True
+    elif path == "/api/claude" and method == "GET":
+        return handler._send(scenario_claude()) or True
+    elif path == "/api/sessions" and method == "GET":
+        return handler._send(scenario_live()) or True
+    elif name == "gates" and path == "/api/sessions/fixture-pinned" and method == "GET":
+        live = scenario_live()
+        return handler._send({"session": {"id": "fixture-pinned", "title": "Fixture app chat", "engine": "claude",
+                                          "state": "idle", "kind": "desktop"}, "rows": SESSION_ROWS,
+                              "gates": live["gates"], "proposals": [], "fresh": True, "gone": False}) or True
+    elif name == "gates" and path == "/api/sessions/fixture-later" and method == "GET":
+        live = scenario_live()
+        return handler._send({"session": {"id": "fixture-later", "title": "Fixture queued chat", "engine": "claude",
+                                          "state": "idle", "kind": "desktop"}, "rows": SESSION_ROWS,
+                              "gates": [], "proposals": live["proposals"], "fresh": True, "gone": False}) or True
+    elif method == "POST":
+        body = json.loads(raw or b"{}")
+        if len(parts) == 6 and parts[2] == "needs" and parts[5] == "answer":
+            rid, what = parts[4], body.get("decision", "answer")
+        elif path == "/api/needs/dismiss":
+            rid, what = str(body.get("id", "")).split(":")[-1], "dismiss"
+        elif len(parts) == 5 and parts[2] == "approvals":
+            rid = parts[3]
+            what = body.get("option") or body.get("decision", "")
+            if what == "Run" and not body.get("admin_sig"):
+                return handler._send({"error": "admin_sig missing"}, 400) or True
+        elif len(parts) == 6 and parts[2:4] == ["claude", "questions"]:
+            rid, what = parts[4], "answer"
+        elif len(parts) == 5 and parts[2] == "gate":
+            rid, what = parts[3], body.get("decision", "")
+        elif len(parts) == 5 and parts[2] == "proposals":
+            rid, what = parts[3], parts[4]
+        elif len(parts) == 6 and parts[5] == "queue":
+            ANSWERS.append(parts[4] + "=message")
+            return handler._send({"id": parts[4], "state": "idle", "queued": False, "queue": []}) or True
+        else:
+            return False
+        ANSWERS.append(rid + "=" + what)
+        GONE.add(rid)
+    else:
+        return False
+    return handler._send({"ok": True}) or True
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, obj, code=200):
         body = json.dumps(obj).encode()
@@ -258,6 +405,12 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
         print(f"{method} {self.path} {raw[:120]!r}", flush=True)
+        if scenario(self, method, urlparse(self.path).path, raw):
+            return
+        if LONG[0] and self.path == "/api/todos":
+            todos = copy.deepcopy(PLACES["/api/todos"])
+            todos["open"][0]["title"] += " very long name" * 60
+            return self._send(todos)
         if self.path == "/api/login" and method == "POST":
             try:
                 pw = json.loads(raw or b"{}").get("password", "")

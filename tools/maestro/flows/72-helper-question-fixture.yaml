@@ -1,0 +1,39 @@
+# A helper's question: Answer opens it, the typed answer is sent. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: scenario.js
+    env:
+      NAME: hub
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-hub-read-fixture-admin"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "mc-helper-answer-fixture-h1"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: "mc-helper-answer-fixture-h1"
+- scrollUntilVisible:
+    element:
+      id: "mc-claude-answer"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: "mc-claude-answer"
+- waitForAnimationToEnd
+- inputText: "Fixture helper answer"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "mc-claude-answer-send"
+    direction: DOWN
+- tapOn:
+    id: "mc-claude-answer-send"
+- runScript: wait.js
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-h1=answer'}
+- runScript: reset.js

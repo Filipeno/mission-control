@@ -1,0 +1,33 @@
+# Admin command: the row only opens it (no one-tap answer), the card shows the whole command, then Run.
+# Run is only ever tapped against this fake server. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: scenario.js
+    env:
+      NAME: hub
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-hub-read-fixture-admin"
+    timeout: 20000
+- assertNotVisible:
+    id: "mc-hub-approve-fixture-admin"
+- runScript: wait.js
+- tapOn:
+    id: "mc-hub-read-fixture-admin"
+- scrollUntilVisible:
+    element:
+      id: "mc-claude-admin-command"
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      text: "Run"
+    direction: DOWN
+    centerElement: true
+- runScript: wait.js
+- tapOn: "Run"
+- runScript: wait.js
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-admin=Run'}
+- runScript: reset.js

@@ -1,0 +1,28 @@
+# A proposed session: the row opens its chat, where it is started. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: scenario.js
+    env:
+      NAME: gates
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-proposal-read"
+    timeout: 20000
+- tapOn:
+    id: "mc-proposal-read"
+- extendedWaitUntil:
+    visible: "Fixture assistant reply"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "Start"
+    direction: DOWN
+    centerElement: true
+- runScript: wait.js
+- tapOn: "Start"
+- runScript: wait.js
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-p1=start'}
+- runScript: reset.js

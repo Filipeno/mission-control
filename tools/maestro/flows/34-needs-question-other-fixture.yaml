@@ -29,6 +29,7 @@ appId: cz.filip.missioncontrol
       text: "Send"
     direction: DOWN
     timeout: 30000
+- runScript: wait.js
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: ".*Sending answer.*|.*Answered.*"
