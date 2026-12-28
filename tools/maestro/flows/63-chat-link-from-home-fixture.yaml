@@ -4,7 +4,7 @@ appId: cz.filip.missioncontrol
 ---
 - launchApp
 - tapOn:
-    id: "mc-tab-chats"
+    id: "mc-tab-home"
 - extendedWaitUntil:
     visible: "Fixture approval chat.*"
     timeout: 20000
