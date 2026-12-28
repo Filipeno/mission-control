@@ -199,12 +199,12 @@ fun HomeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modifi
                         if (body.has("minutes")) a.put("keep_awake_until", System.currentTimeMillis() / 1000.0 + body.getInt("minutes") * 60)
                     }
                 }
-                PiTile((d.optJSONObject("pi") ?: JSONObject()), Modifier.weight(1f))
+                SheetPiTile((d.optJSONObject("pi") ?: JSONObject()), Modifier.weight(1f))
             }
             Label("Room")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 RoomTile((d.optJSONObject("room") ?: JSONObject()), Modifier.weight(1f))
-                LightsTile((d.optJSONObject("lights") ?: JSONObject()), Modifier.weight(1f)) { on ->
+                SheetLightsTile((d.optJSONObject("lights") ?: JSONObject()), Modifier.weight(1f)) { on ->
                     if (!busy) act("/api/lights", JSONObject().put("on", on)) { h ->
                         h.getJSONObject("lights").put("applied", if (on) "on" else "off").put("want", if (on) "on" else "off")
                     }
@@ -282,7 +282,7 @@ private fun RoomTile(r: JSONObject, modifier: Modifier) {
 }
 
 @Composable
-internal fun LightsTile(l: JSONObject, modifier: Modifier, set: (Boolean) -> Unit) {
+internal fun SheetLightsTile(l: JSONObject, modifier: Modifier, set: (Boolean) -> Unit) {
     val on = (l.optString("applied").ifBlank { l.optString("want") }) == "on"
     val pending = l.optString("want").isNotBlank() && l.optString("applied").isNotBlank() && l.optString("want") != l.optString("applied")
     Tile("Lights", if (on) "On" else "Off", if (pending) "Switching…" else "Tap to turn ${if (on) "off" else "on"}",
@@ -338,7 +338,7 @@ private fun AutoSleepTile(a: JSONObject, modifier: Modifier, call: (String, JSON
 }
 
 @Composable
-internal fun PiTile(p: JSONObject, modifier: Modifier) {
+internal fun SheetPiTile(p: JSONObject, modifier: Modifier) {
     val healthy = p.optBoolean("healthy")
     val down = p.optJSONArray("down")
     val temp = p.optDouble("temp_c").takeIf { !it.isNaN() }?.let { "${it.toInt()} °C" }

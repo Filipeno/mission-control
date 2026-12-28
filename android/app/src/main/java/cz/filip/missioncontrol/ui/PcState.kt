@@ -227,9 +227,9 @@ fun PcControls(state: PcStateNow, actions: PcActions, sheetOpen: Boolean, askSle
                     Text("Sleep needs the PC helper (mc-pc), which is not reporting.", color = Mc.Muted, fontSize = 14.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     d.optJSONObject("lights")?.takeIf { it.length() > 0 }?.let { l ->
-                        LightsTile(l, Modifier.weight(1f)) { on -> post("/api/lights", JSONObject().put("on", on), "Lights ${if (on) "on" else "off"} sent") }
+                        SheetLightsTile(l, Modifier.weight(1f)) { on -> post("/api/lights", JSONObject().put("on", on), "Lights ${if (on) "on" else "off"} sent") }
                     }
-                    d.optJSONObject("pi")?.takeIf { it.length() > 0 }?.let { PiTile(it, Modifier.weight(1f)) }
+                    d.optJSONObject("pi")?.takeIf { it.length() > 0 }?.let { SheetPiTile(it, Modifier.weight(1f)) }
                 }
                 d.optJSONObject("hosts")?.optJSONObject("laptop")?.let { lap ->
                     HostCard(lap, false, onWake = { post("/api/hosts/laptop/wake", ok = "Wake sent (not confirmed until the laptop answers)") }, onChanged = {})
