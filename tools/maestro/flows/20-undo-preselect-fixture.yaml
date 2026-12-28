@@ -45,8 +45,6 @@ appId: cz.filip.missioncontrol
     visible: "Pick a checkpoint above.*"
     timeout: 10000
 - assertNotVisible: "Allow restore"
-# Sheet was scrolled down: first back collapses, second dismisses.
-- pressKey: back
 - pressKey: back
 - extendedWaitUntil:
     visible:

@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -108,7 +109,9 @@ fun NewSessionSheet(onClose: () -> Unit) {
     fun pick(a: String, n: String) { area = a; name = n; setP(loadNewPrefs(ctx, a, n)) }
     // Restore the remembered choices of the last-used folder once the list is here.
     androidx.compose.runtime.LaunchedEffect(data) { if (name.isNotBlank()) setP(loadNewPrefs(ctx, area, name)) }
-    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-new-session")) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-new-session"),
+        // Half open would put the sticky Cancel/Start footer below the screen.
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("NEW CLAUDE SESSION", color = Mc.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

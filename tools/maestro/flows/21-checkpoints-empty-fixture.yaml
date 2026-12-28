@@ -36,8 +36,6 @@ appId: cz.filip.missioncontrol
 - assertNotVisible: "Allow restore"
 - assertNotVisible:
     id: "mc-checkpoint-restore"
-# First back collapses the sheet, second dismisses it (as flow 20).
-- pressKey: back
 - pressKey: back
 - extendedWaitUntil:
     visible:

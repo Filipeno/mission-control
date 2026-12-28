@@ -23,6 +23,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -277,7 +278,9 @@ fun CheckpointSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { if (!restoring) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-checkpoint")) {
+    ModalBottomSheet(onDismissRequest = { if (!restoring) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-checkpoint"),
+        // Half open would put the rows below the screen.
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),

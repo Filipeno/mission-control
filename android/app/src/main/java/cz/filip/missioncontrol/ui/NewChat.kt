@@ -26,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
@@ -373,7 +374,9 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: (String) -> Unit = {}, initialE
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-new-chat")) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-new-chat"),
+        // Half open would put the sticky Cancel/Start footer below the screen.
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         // Sticky Start/Cancel footer outside the scroll (D06): with the keyboard open on any
         // field, both actions stay visible; only the form above them scrolls.
         Column(

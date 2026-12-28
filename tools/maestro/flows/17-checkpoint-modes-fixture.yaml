@@ -87,7 +87,6 @@ appId: cz.filip.missioncontrol
     timeout: 10000
 - assertNotVisible: "Allow restore"
 - pressKey: back
-- pressKey: back
 - extendedWaitUntil:
     visible:
       id: "mc-composer"
