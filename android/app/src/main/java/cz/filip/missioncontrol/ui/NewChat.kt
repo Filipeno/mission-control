@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -377,14 +378,15 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: (String) -> Unit = {}, initialE
     ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-new-chat"),
         // Half open would put the sticky Cancel/Start footer below the screen.
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        // One height from the start: a sheet that grows once the engines load can stay anchored below the screen.
         // Sticky Start/Cancel footer outside the scroll (D06): with the keyboard open on any
         // field, both actions stay visible; only the form above them scrolls.
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 760.dp).imePadding().navigationBarsPadding()
+            Modifier.fillMaxWidth().heightIn(max = 760.dp).fillMaxHeight(0.9f).imePadding().navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
         Column(
-            Modifier.weight(1f, fill = false).verticalScroll(
+            Modifier.weight(1f).verticalScroll(
                 rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
