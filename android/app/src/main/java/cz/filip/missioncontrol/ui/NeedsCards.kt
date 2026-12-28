@@ -134,6 +134,7 @@ fun NeedApprovalCard(n: ApprovalNeed, st: CardState, highlight: Boolean,
         // spinner + verb in the tapped button, both sides disabled (D09).
         ApprovalFooter(
             tagKey = n.approvalId,
+            content = "${n.id}|${n.version}|${n.input}",
             denyLabel = "Deny", allowLabel = "Allow once",
             pending = st.pending,
             decidedLabel = decided,
@@ -207,6 +208,7 @@ fun NeedQuestionCard(n: QuestionNeed, st: CardState, highlight: Boolean,
         // Skip left outlined / Send right primary (D01), pending verb in the tapped button (D09).
         ApprovalFooter(
             tagKey = n.approvalId,
+            content = "${n.id}|${n.version}",
             denyLabel = "Skip", allowLabel = "Send",
             pending = st.pending,
             decidedLabel = decided,

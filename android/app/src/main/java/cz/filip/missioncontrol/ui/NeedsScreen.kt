@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import cz.filip.missioncontrol.MainActivity
 import cz.filip.missioncontrol.Tabs
 import cz.filip.missioncontrol.data.ApprovalNeed
 import cz.filip.missioncontrol.data.Need
@@ -86,7 +85,7 @@ private object NeedAnswers {
 
 @Composable
 internal fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = null, part: NeedsPart = NeedsPart.Waiting,
-                                     onOpenChat: (String) -> Unit = {}) {
+                                     onOpenChat: (String) -> Unit = {}, wanted: String = "") {
     val ctx = LocalContext.current
     val snap by Needs.snapshot.collectAsState()
     val pending by Needs.pending.collectAsState()
@@ -104,10 +103,10 @@ internal fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = n
             delay(5000)
         }
     }
-    val wanted = MainActivity.wantNeedsId.value
     // The one row opened into its full card. A notification's request starts open.
     var openId by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(wanted) { if (wanted.isNotBlank()) openId = wanted }
+    var openedFor by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(wanted) { if (wanted.isNotBlank() && wanted != openedFor) { openId = wanted; openedFor = wanted } }
 
     fun handle(id: String, label: String, r: NeedsResult<*>) {
         busy.remove(id)
@@ -261,7 +260,7 @@ internal fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = n
                     onDeny = { if (n is ApprovalNeed) approve(n, "deny", false, "") },
                     onStartAgain = { startAgain(n) }, onDismiss = { dismiss(n) },
                     onPick = { c -> if (n is QuestionNeed) answer(n, mapOf(n.questions.first().question to listOf(c)), emptyMap(), false) },
-                    live = live)
+                    live = live, onOpenChat = { onOpenChat(n.chatId) })
             } else Column(Modifier.padding(8.dp)) {
                 when {
                     n is ApprovalNeed && NeedsLogic.answerable(n) -> NeedApprovalCard(n, stateOf(n.approvalId), n.id == wanted || n.approvalId == wanted,

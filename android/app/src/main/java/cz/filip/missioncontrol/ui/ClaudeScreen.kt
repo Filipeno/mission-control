@@ -209,7 +209,14 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDeskRaw = ""; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
     val wantedNeed = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantNeedsId.value else ""
     // A tapped request closes whatever chat is open and shows the list from the top.
-    LaunchedEffect(wantedNeed) { if (wantedNeed.isNotBlank()) { openSid = null; keptScroll = 0; listScroll.scrollTo(0) } }
+    var topNeed by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(wantedNeed) {
+        if (wantedNeed.isNotBlank()) {
+            topNeed = wantedNeed; openSid = null; keptScroll = 0
+            cz.filip.missioncontrol.MainActivity.wantNeedsId.value = ""
+            listScroll.scrollTo(0)
+        }
+    }
     // The command palette's engine rows land here: open New chat with that engine preselected.
     var paletteEngine by remember { mutableStateOf("") }
     val wantNew = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value else ""
@@ -363,7 +370,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                                 }
                             }
                             admin.forEach { hub(it) }
-                            NeedsSection(onLoggedOut, onOpenChat = openChat)
+                            NeedsSection(onLoggedOut, onOpenChat = openChat, wanted = topNeed)
                             plans.forEach { hub(it) }
                             questions.forEach { q ->
                                 val id = q.optString("id")
@@ -377,20 +384,20 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                                 }
                             }
                             // The Claude app's own requests are answered in their chat, where the whole request is.
-                            gates.forEach { g ->
+                            gates.forEach { g -> key(g.optString("id")) {
                                 val sid = g.optString("session_id").ifBlank { g.optString("id") }
                                 AskRow(g.optString("session").ifBlank { "Claude app" }, "", keyedTag("mc-gate-row", g.optString("id")), onOpen = { openDeskRaw = ""; openSid = sid }) {
                                     Text(wholeDrive(g.optString("summary")), color = Mc.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     AskFooter(when (g.optString("kind")) { "question" -> "Question"; "plan" -> "Plan"; "appcard" -> "Claude app card · ${toolShort(g.optString("tool"))}"
-                                        else -> "Permission · ${toolShort(g.optString("tool"))}" }) { AskYes("Read", keyedTag("mc-gate-read", g.optString("id")), true) { openDeskRaw = ""; openSid = sid } }
+                                        else -> "Permission · ${toolShort(g.optString("tool"))}" }) { AskYes("Open", keyedTag("mc-gate-read", g.optString("id")), true) { openDeskRaw = ""; openSid = sid } }
                                 }
-                            }
-                            proposals.forEach { p ->
+                            } }
+                            proposals.forEach { p -> key(p.optString("session_id"), p.optString("title")) {
                                 AskRow(p.optString("title"), "", keyedTag("mc-proposal-row", p.optString("session_id")), onOpen = { openDeskRaw = ""; openSid = p.optString("session_id") }, titleLines = 2) {
-                                    AskFooter("New session · ${p.optString("session")}") { AskYes("Read", "mc-proposal-read", true) { openDeskRaw = ""; openSid = p.optString("session_id") } }
+                                    AskFooter("New session · ${p.optString("session")}") { AskYes("Open", "mc-proposal-read", true) { openDeskRaw = ""; openSid = p.optString("session_id") } }
                                 }
-                            }
-                            NeedsSection(onLoggedOut, part = NeedsPart.Dead, onOpenChat = openChat)
+                            } }
+                            NeedsSection(onLoggedOut, part = NeedsPart.Dead, onOpenChat = openChat, wanted = topNeed)
                             gone.forEach { r ->
                                 HorizontalDivider(color = Mc.Border)
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -400,15 +407,14 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                             }
                         } }
                     }
-                } else Column { NeedsSection(onLoggedOut, onOpenChat = openChat) }   // still asks while nothing waits
+                } else Column { NeedsSection(onLoggedOut, onOpenChat = openChat, wanted = topNeed) }   // still asks while nothing waits
                 if (!available && known == null) Text("This Pi does not offer chat requests.", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 if (live?.optBoolean("fresh") == false && (gates.isNotEmpty() || proposals.isNotEmpty()))
                     Text("The PC is not reporting sessions right now (asleep or helper off).", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
 
                 // A chat that waits above is not listed again below.
-                val titles = approvals.map { it.optString("session") }.filter { it.isNotBlank() }.toSet()
-                val inNeeds = items.map { it.chatId }.filter { it.isNotBlank() }.toSet() +
-                    gates.map { it.optString("session_id") } + DeskChatsCache.chats.orEmpty().groupBy { it.title }.filter { (t, same) -> t in titles && same.size == 1 }.map { it.value.first().id }
+                val inNeeds = ChatSplit.inNeeds(items, gates.map { it.optString("session_id") },
+                    approvals.map { it.optString("session") }, DeskChatsCache.chats.orEmpty())
                 ChatList(older = false, inNeeds = inNeeds, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
             }
         }
@@ -503,28 +509,29 @@ private fun HelperQuestionCard(q: JSONObject, pendingVerb: String?, onSend: (Str
     }
 }
 
-/** A hub card (plan, decision, admin command) in the "Needs you" list. Approve sits here only when the row shows all of it. */
+/** A hub card (plan, decision, admin command) in the "Needs you" list. One-tap Approve only for a plain approve-or-reject. */
 @Composable
 private fun HubRow(a: JSONObject, pending: CardPending?, onOpen: () -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
     val id = a.optString("id")
     val text = a.optString("text")
     val plain = a.optJSONArray("options").strings().isEmpty() && a.optInt("pictures") == 0 && AdminCard.of(a) == null
-    var titleCut by remember(id, a.optString("title")) { mutableStateOf(true) }
-    var textCut by remember(id, text) { mutableStateOf(text.isNotBlank()) }
+    var titleCut by remember(id, a.optString("title")) { mutableStateOf(false) }
+    var textCut by remember(id, text) { mutableStateOf(false) }
+    val guard = rememberTapGuard(listOf(id, a.optString("title"), text).joinToString("|"))
     val decided = DecidedCards.label(decidedKey("legacy", id))
     val session = a.optString("session")
     AskRow(a.optString("title"), "", keyedTag("mc-hub-row", id), onOpen, titleLines = 2, onTitleCut = { titleCut = it }) {
         if (text.isNotBlank()) Text(text, color = Mc.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             onTextLayout = { textCut = it.hasVisualOverflow }, modifier = Modifier.padding(top = 2.dp))
-        val whole = plain && !titleCut && !textCut
         val kind = a.optString("type").replace('-', ' ').replaceFirstChar { it.uppercase() }
-        AskFooter(listOf(session.ifBlank { kind }, if (whole) "" else "read it first").filter { it.isNotBlank() }.joinToString(" · "),
-            if (whole) Mc.Muted else Mc.Warn) {
+        // Approve stays on a plan whose text is cut off (the owner's choice, 27 Dec): a tap on the row reads it all.
+        AskFooter(listOf(session.ifBlank { kind }, if (!plain || titleCut || textCut) "tap to read" else "").filter { it.isNotBlank() }.joinToString(" · ")) {
             if (decided != null && pending == null) Text(decided, color = Mc.Muted, fontSize = 14.sp)
-            else {
-                if (plain) AskNo("Reject", keyedTag("mc-hub-reject", id), pending == null, onClick = onReject)
-                if (whole) AskYes(pending?.verb ?: "Approve", keyedTag("mc-hub-approve", id), pending == null, onApprove)
-                else AskYes(pending?.verb ?: "Read", keyedTag("mc-hub-read", id), true, onOpen)
+            else Row(guard.watch, horizontalArrangement = Arrangement.spacedBy(ANSWER_GAP), verticalAlignment = Alignment.CenterVertically) {
+                if (plain) {
+                    AskNo("Reject", keyedTag("mc-hub-reject", id), pending == null) { guard.tap(onReject) }
+                    AskYes(pending?.verb ?: "Approve", keyedTag("mc-hub-approve", id), pending == null) { guard.tap(onApprove) }
+                } else AskYes(pending?.verb ?: "Open", keyedTag("mc-hub-read", id), true, onOpen)   // options, pictures, admin commands
             }
         }
     }
@@ -562,6 +569,8 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
         }
         Spacer(Modifier.height(12.dp))
         val decided = DecidedCards.label(decidedKey("legacy", a.optString("id")))
+        val asked = listOf(a.optString("id"), a.optString("title"), a.optString("text"), options.joinToString()).joinToString("|")
+        val guard = rememberTapGuard(asked)
         if (options.isNotEmpty()) {
             if (decided != null && pending == null) {
                 Text("✓ $decided", color = Mc.Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -575,7 +584,7 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
                 if (shown != null && arm.shows(SystemClock.elapsedRealtime(), shown)) restarted++
                 LaunchedEffect(restarted) { armed = false; delay(arm.delayMs); armed = true }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = if (admin == null) Modifier else Modifier.onGloballyPositioned {
+                    modifier = if (admin == null) guard.watch else Modifier.onGloballyPositioned {
                         if (arm.at(SystemClock.elapsedRealtime(), it.positionInRoot().y.toInt())) restarted++
                     }) {
                     options.forEach { o ->
@@ -583,7 +592,9 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
                         DarkButton(o, enabled = pending == null && !(runsAdmin && (!armed || admin.problem() != null)),
                             pendingVerb = if (pendingOption == o) pending?.verb else null) {
                             // Asked again at the tap: the card may have moved since the button was drawn.
-                            if (!runsAdmin || arm.armed(SystemClock.elapsedRealtime())) onAnswer("option", o)
+                            if (runsAdmin) { if (arm.armed(SystemClock.elapsedRealtime())) onAnswer("option", o) }
+                            else if (admin != null) onAnswer("option", o)   // Deny of an admin command: nothing runs
+                            else guard.tap { onAnswer("option", o) }
                         }
                     }
                     DarkButton("Reply", enabled = pending == null,
@@ -594,6 +605,7 @@ private fun ApprovalCard(a: JSONObject, pending: CardPending?, pendingOption: St
             // Reject left outlined / Approve right primary, Reply as the secondary link (D01);
             // pending verb in the tapped button, card stays until the Pi answers (D09).
             ApprovalFooter(
+                content = asked,
                 denyLabel = "Reject", allowLabel = "Approve",
                 pending = pending,
                 decidedLabel = if (pending == null) decided else null,

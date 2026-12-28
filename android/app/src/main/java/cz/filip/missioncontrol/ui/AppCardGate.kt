@@ -129,6 +129,7 @@ internal fun AppCardGate(g: JSONObject, pending: CardPending?, onAllow: () -> Un
         // shows spinner + verb and both sides disable, Deny included (D09). A card decided on
         // this phone (here or in another copy) shows its receipt instead of live buttons.
         ApprovalFooter(
+            content = "$gid|${g.opt("input")}|${g.opt("tool")}",
             denyLabel = "Deny", allowLabel = "Allow once",
             pending = pending,
             decidedLabel = if (ans == null) DecidedCards.label(decidedKey("gate", gid)) else null,

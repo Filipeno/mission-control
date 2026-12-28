@@ -63,14 +63,18 @@ fun ApprovalFooter(
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
     tagKey: String? = null,
+    /** Set for a request of a chat or the hub: what is being answered. The buttons then wait out a move or change ([TapGuard]). */
+    content: String? = null,
 ) {
+    val guard = content?.let { rememberTapGuard("$tagKey|$it") }
+    fun tap(act: () -> Unit): () -> Unit = { if (guard == null) act() else guard.tap(act) }
     // While the deciding tap is still in flight the pending spinner wins; the receipt
     // replaces the buttons only once it has landed.
     if (decidedLabel != null && pending == null) {
         Text("✓ $decidedLabel", color = Mc.Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         return
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column((guard?.watch ?: Modifier).fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DarkBtn(
                 text = denyLabel,
@@ -78,14 +82,14 @@ fun ApprovalFooter(
                 outlined = true,
                 enabled = denyEnabled && pending == null,
                 pendingVerb = pending?.takeIf { it.side == PendingSide.Deny }?.verb,
-                onClick = onDeny,
+                onClick = tap(onDeny),
             )
             PrimaryButton(
                 text = allowLabel,
                 modifier = Modifier.weight(1f).mcTag(approvalTag("allow", tagKey)),
                 enabled = allowEnabled && pending == null,
                 pendingVerb = pending?.takeIf { it.side == PendingSide.Allow }?.verb,
-                onClick = onAllow,
+                onClick = tap(onAllow),
             )
         }
         if (alwaysLabel != null && onAlways != null) {
@@ -95,7 +99,7 @@ fun ApprovalFooter(
                 modifier = Modifier.fillMaxWidth().mcTag(approvalTag("always", tagKey)),
                 enabled = pending == null,
                 pendingVerb = pending?.takeIf { it.side == PendingSide.Always }?.verb,
-                onClick = onAlways,
+                onClick = tap(onAlways),
             )
         }
         if (secondaryLabel != null && onSecondary != null) {

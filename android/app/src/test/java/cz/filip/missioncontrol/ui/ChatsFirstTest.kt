@@ -42,6 +42,14 @@ class ChatsFirstTest {
         assertEquals(emptyList<String>(), rowChoices(q(multi = false, options = 2, questions = 2)))
     }
 
+    private fun need(chat: String, expired: Boolean) = QuestionNeed("i$chat", "a$chat", 1, "AskUserQuestion", "", chat, "t", "", false, "mc-desk",
+        emptyList(), null, decidable = !expired, expired = expired)
+
+    @Test fun aChatWithOnlyAnExpiredRequestStaysUnderChats() {
+        val chats = listOf(chat("hub"))
+        assertEquals(setOf("live", "gate", "hub"), ChatSplit.inNeeds(listOf(need("live", false), need("gone", true)), listOf("gate"), listOf("hub"), chats))
+    }
+
     @Test fun errorsAreSentences() {
         assertEquals("The Pi or the PC had a problem (error 500).", plainError(500, "boom"))
         assertEquals("The PC is asleep.", plainError(503, "offline", "The PC is asleep."))

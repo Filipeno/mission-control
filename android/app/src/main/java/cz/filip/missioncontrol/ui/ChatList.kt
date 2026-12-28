@@ -49,6 +49,7 @@ import cz.filip.missioncontrol.data.Desk
 import cz.filip.missioncontrol.data.DeskChatSummary
 import cz.filip.missioncontrol.data.DeskOrg
 import cz.filip.missioncontrol.data.DeskResult
+import cz.filip.missioncontrol.data.Need
 import cz.filip.missioncontrol.data.Store
 import cz.filip.missioncontrol.data.WorkApi
 import cz.filip.missioncontrol.data.WorkItem
@@ -78,6 +79,16 @@ object ChatSplit {
         val (later, rest) = free.partition { it.id in laterIds && !ChatGroups.isWorking(it) }
         val (main, older) = rest.partition { c -> c.pinned || ChatGroups.isWorking(c) || seconds(c.lastActivity)?.let { nowS - it < DAY_S } != false }
         return Split(main.sortedByDescending { it.pinned }, older, later, archived)
+    }
+
+    /**
+     * The chats that wait under "Needs you" and so are not listed again. An expired request does not count: nothing
+     * can be answered there, and its chat would be hard to find.
+     */
+    fun inNeeds(items: List<Need>, gateChats: List<String>, hubSessions: List<String>, chats: List<DeskChatSummary>): Set<String> {
+        val titles = hubSessions.filter { it.isNotBlank() }.toSet()
+        return items.filterNot { it.expired }.map { it.chatId }.filter { it.isNotBlank() }.toSet() + gateChats +
+            chats.groupBy { it.title }.filter { (t, same) -> t in titles && same.size == 1 }.map { it.value.first().id }
     }
 
     /** The word beside a row's age, from the state the PC reports. */

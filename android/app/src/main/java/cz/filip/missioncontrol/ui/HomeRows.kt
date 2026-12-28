@@ -83,6 +83,17 @@ internal fun rowChoices(q: QuestionNeed): List<String> {
     return if (one.multiSelect || one.options.size !in 1..4) emptyList() else one.options.map { it.label }
 }
 
+/** What an approval row shows of the request: its readable field, else the input as it came. Never blank for a request with input. */
+internal fun rowPreview(input: String): String =
+    NeedsLogic.inputSummary(input).ifEmpty { input.replace(Regex("""\s*\[mc-desk:[^\]]*]\s*$"""), "").trim() }
+
+/** The line under an approval row. Allow stays beside it whatever it says (the owner's choice, 27 Dec): a tap on the row reads it all. */
+internal fun approvalHint(tool: String, folder: String, input: String, cut: Boolean): String = when {
+    NeedsLogic.shortened(input) -> "Shortened: the full input is on the PC"
+    cut || NeedsLogic.rowHidesPart(input) -> if (tool == "Bash" || tool == "PowerShell") "Tap for the full command" else "Tap for the full request"
+    else -> listOf(toolShort(tool), wholeDrive(folder)).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
 /** "3 min", "2 h": the age beside a row's title. */
 internal fun shortAge(created: String?, nowSec: Long = System.currentTimeMillis() / 1000): String =
     NeedsLogic.relTime(created, nowSec).removeSuffix(" ago").let { if (it == "just now") "now" else it }
@@ -90,34 +101,28 @@ internal fun shortAge(created: String?, nowSec: Long = System.currentTimeMillis(
 /** One thing that waits, short. [live] false: a remembered list, shown without working buttons until a fresh answer arrives. */
 @Composable
 fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onDeny: () -> Unit, onStartAgain: () -> Unit = {},
-            onDismiss: () -> Unit = {}, onPick: (String) -> Unit = {}, live: Boolean = true) {
+            onDismiss: () -> Unit = {}, onPick: (String) -> Unit = {}, live: Boolean = true, onOpenChat: () -> Unit = {}) {
     val stopped = NeedsLogic.isStopped(n)
     val approval = (n as? ApprovalNeed)?.takeIf { NeedsLogic.answerable(it) }
     val question = (n as? QuestionNeed)?.takeIf { NeedsLogic.answerable(it) }
     val unknown = n as? UnknownNeed
-    val preview = approval?.let { remember(it.input) { NeedsLogic.inputSummary(it.input) } }.orEmpty()
-    // Allow and the options sit on the row only when the row shows the whole request; unmeasured counts as cut.
-    var cut by remember(n.id, preview) { mutableStateOf(true) }
+    val preview = approval?.let { remember(it.input) { rowPreview(it.input) } }.orEmpty()
+    var cut by remember(n.id, preview) { mutableStateOf(false) }
+    // Everything the row's buttons answer: a different request, or a changed one, has to stand still again.
+    val guard = rememberTapGuard(listOf(n.id, approval?.version, approval?.input, question?.version, question?.questions?.joinToString { q ->
+        q.question + q.options.joinToString { it.label } }).joinToString("|"))
     val decided = DecidedCards.label(decidedKey("need", n.approvalId))
     val open = !st.waiting && decided == null
     val enabled = live && st.busy == null
     val title = n.chatTitle.ifBlank { NeedsLogic.cardLabel(n) }
     AskRow(title, shortAge(n.createdAt), keyedTag("mc-home-row", n.id), onOpen) {
         if (approval != null) {
-            val offer = NeedsLogic.rowOffer(approval.input)
-            val whole = !cut && offer.allow
             if (preview.isNotEmpty()) Text(wholeDrive(preview), color = Mc.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow }, modifier = Modifier.padding(top = 2.dp))
-            val hint = when {
-                !whole -> "Too long to show: read it first"
-                offer.more -> "${toolShort(n.tool)}: more in the request, tap to read"
-                else -> listOf(toolShort(n.tool), wholeDrive(n.folder)).filter { it.isNotBlank() }.joinToString(" · ")
-            }
-            AskFooter(hint, if (whole && !offer.more) Mc.Muted else Mc.Warn) {
-                if (open) {
-                    AskNo("Deny", keyedTag("mc-home-deny", n.approvalId), enabled, onClick = onDeny)
-                    AskYes(st.busy ?: if (whole) "Allow" else "Read", keyedTag("mc-home-allow", n.approvalId), enabled || !whole,
-                        if (whole) onAllow else onOpen)
+            AskFooter(approvalHint(n.tool, n.folder, approval.input, cut), if (NeedsLogic.shortened(approval.input)) Mc.Warn else Mc.Muted) {
+                if (open) Row(guard.watch, horizontalArrangement = Arrangement.spacedBy(ANSWER_GAP), verticalAlignment = Alignment.CenterVertically) {
+                    AskNo("Deny", keyedTag("mc-home-deny", n.approvalId), enabled) { guard.tap(onDeny) }
+                    AskYes(st.busy ?: "Allow", keyedTag("mc-home-allow", n.approvalId), enabled) { guard.tap(onAllow) }
                 }
             }
         } else if (question != null) {
@@ -126,8 +131,8 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
                 onTextLayout = { questionCut = it.hasVisualOverflow }, modifier = Modifier.padding(top = 2.dp))
             val choices = rowChoices(question)
             if (open && choices.isNotEmpty() && !questionCut) {
-                Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(ANSWER_GAP)) {
-                    choices.forEach { c -> AskNo(c, keyedTag("mc-home-choice", n.approvalId + "-" + c), enabled, Modifier.fillMaxWidth()) { onPick(c) } }
+                Column(guard.watch.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(ANSWER_GAP)) {
+                    choices.forEach { c -> AskNo(c, keyedTag("mc-home-choice", n.approvalId + "-" + c), enabled, Modifier.fillMaxWidth()) { guard.tap { onPick(c) } } }
                 }
             } else if (open) AskFooter(if (question.questions.size > 1) "${question.questions.size} questions" else "") {
                 AskYes(st.busy ?: "Answer", keyedTag("mc-home-answer", n.approvalId), true, onOpen)
@@ -140,8 +145,12 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
             val hint = listOf(words, more).filter { it.isNotBlank() }.joinToString(": ").ifBlank { "Tap to read it." }
             AskFooter(hint) {
                 // A sent one stays without its button until the list no longer has the row.
-                if (stopped && (st.note == null || st.noteIsError)) AskNo(st.busy ?: "Start again", keyedTag("mc-home-start-again", n.chatId), enabled, onClick = onStartAgain)
-                if (NeedsLogic.dismissible(n)) AskNo(st.busy ?: "Dismiss", keyedTag("mc-home-dismiss", n.id), enabled, onClick = onDismiss)
+                Row(guard.watch, horizontalArrangement = Arrangement.spacedBy(ANSWER_GAP), verticalAlignment = Alignment.CenterVertically) {
+                    if (stopped && (st.note == null || st.noteIsError)) AskNo(st.busy ?: "Start again", keyedTag("mc-home-start-again", n.chatId), enabled) { guard.tap(onStartAgain) }
+                    // An expired request leaves its chat out of "Chats": the way there is on the row.
+                    if (n.expired && n.chatId.isNotBlank()) AskNo("Open chat", keyedTag("mc-home-open-chat", n.chatId), true, onClick = onOpenChat)
+                    if (NeedsLogic.dismissible(n)) AskNo(st.busy ?: "Dismiss", keyedTag("mc-home-dismiss", n.id), enabled) { guard.tap(onDismiss) }
+                }
             }
         }
         st.note?.let { Text(it, color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }

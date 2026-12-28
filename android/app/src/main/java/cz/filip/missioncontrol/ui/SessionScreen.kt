@@ -633,7 +633,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                     Text("● Working…" + (elapsed?.let { " $it" } ?: ""), color = Mc.Accent.copy(alpha = a),
                         fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
                 }
-                d.optJSONArray("gates").objs().filter { it.optString("kind") == "appcard" }.forEach { g ->
+                d.optJSONArray("gates").objs().filter { it.optString("kind") == "appcard" }.forEach { g -> key(g.optString("id")) {
                     // App card: Allow and Deny are one tap each. It stays on screen to show what the PC did.
                     // Pending is per card (D09) and Deny is guarded exactly like Allow: a double
                     // tap sends once. Deciding marks the shared registry, so any other copy of
@@ -664,8 +664,8 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                         },
                         onAllow = { answerApp("allow", "Allowing…", PendingSide.Allow) },
                         onDeny = { answerApp("deny", "Denying…", PendingSide.Deny) })
-                }
-                d.optJSONArray("gates").objs().filter { it.optString("kind") != "appcard" && "gate:" + it.optString("id") !in gone }.forEach { g ->
+                } }
+                d.optJSONArray("gates").objs().filter { it.optString("kind") != "appcard" && "gate:" + it.optString("id") !in gone }.forEach { g -> key(g.optString("id")) {
                     val gid = g.optString("id")
                     val key = decidedKey("gate", gid)
                     GateCard(g, pending.value[key],
@@ -702,8 +702,8 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                             scope.launch { load() }
                         }
                     }
-                }
-                d.optJSONArray("proposals").objs().filter { "prop:" + it.optString("key") !in gone }.forEach { p ->
+                } }
+                d.optJSONArray("proposals").objs().filter { "prop:" + it.optString("key") !in gone }.forEach { p -> key(p.optString("key")) {
                     val key = decidedKey("prop", p.optString("key"))
                     ProposalCard(p, pending.value[key],
                         onStart = {
@@ -737,7 +737,7 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
                                 endCard(key); load()
                             }
                         })
-                }
+                } }
                 sending.forEach { (t, _) ->
                     Box(Modifier.fillMaxWidth().padding(start = 48.dp)) {
                         Text(t + "  · sending…", color = Mc.Muted, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.align(Alignment.CenterEnd)
@@ -1650,6 +1650,7 @@ private fun GateCard(g: JSONObject, pending: CardPending?, onAlways: () -> Unit,
         if (!NeedsLogic.gateHasButtons(g)) {
             Text("This is only a notice. Answer it on its card at the top of Needs.", color = Mc.Warn, fontSize = 14.sp)
         } else ApprovalFooter(
+            content = "${g.optString("id")}|$inp",
             denyLabel = if (kind == "plan") "Reject" else "Deny",
             allowLabel = if (kind == "plan") "Approve" else "Allow",
             pending = pending,
@@ -1709,6 +1710,7 @@ private fun ProposalCard(p: JSONObject, pending: CardPending?, onStart: () -> Un
         Spacer(Modifier.height(10.dp))
         if (p.optBoolean("offer")) { Text("This card waits in Claude Desktop: answer it there or in the Claude app.", color = Mc.Muted, fontSize = 13.sp); return@McCard }
         ApprovalFooter(
+            content = "${p.optString("key")}|${p.optString("prompt")}",
             denyLabel = "Hide", allowLabel = "Start",
             pending = pending,
             decidedLabel = DecidedCards.label(decidedKey("prop", p.optString("key"))),
