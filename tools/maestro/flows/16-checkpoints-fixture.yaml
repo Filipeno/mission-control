@@ -25,12 +25,24 @@ appId: cz.filip.missioncontrol
     visible:
       id: "mc-sheet-checkpoint"
     timeout: 20000
-- extendedWaitUntil:
-    visible: ".*Fixture checkpoint newest"
-    timeout: 20000
-- assertVisible: ".*Fixture checkpoint older"
+# the sheet may open half height, the rows below the fold
 - assertVisible:
     id: "mc-checkpoint-undo-row-fixture-cp-2"
+- scrollUntilVisible:
+    element:
+      text: ".*Fixture checkpoint newest"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: ".*Fixture checkpoint older"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "mc-checkpoint-row-fixture-cp-2"
+    direction: UP
+    timeout: 30000
 - tapOn:
     id: "mc-checkpoint-row-fixture-cp-2"
 - scrollUntilVisible:
