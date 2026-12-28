@@ -21,6 +21,8 @@ appId: cz.filip.missioncontrol
     visible:
       id: "mc-sheet-new-chat"
     timeout: 20000
+# the sheet slides in
+- waitForAnimationToEnd
 - assertVisible:
     id: "mc-new-chat-cancel"
 - assertVisible:

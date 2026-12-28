@@ -21,6 +21,11 @@ appId: cz.filip.missioncontrol
       id: "mc-new-chat-more"
     direction: DOWN
     timeout: 30000
+# at large text the sticky footer can still cover it
+- swipe:
+    start: "50%, 70%"
+    end: "50%, 40%"
+- waitForAnimationToEnd
 - tapOn:
     id: "mc-new-chat-more"
 - extendedWaitUntil:
