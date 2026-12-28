@@ -3,6 +3,12 @@
 appId: cz.filip.missioncontrol
 ---
 - launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-pc"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-home"
 - tapOn:
     id: "mc-tab-chats"
 - extendedWaitUntil:

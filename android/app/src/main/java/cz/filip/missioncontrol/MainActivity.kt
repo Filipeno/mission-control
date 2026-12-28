@@ -106,6 +106,8 @@ class MainActivity : FragmentActivity() {
         val wantSession = mutableStateOf("")
         /** Set by a Needs notification tap: highlight this need on the Needs tab. */
         val wantNeedsId = mutableStateOf("")
+        /** Counts links that ask for Home itself (widgets). */
+        val wantHome = mutableIntStateOf(0)
         /** Set by the palette: open the New chat sheet with this engine preselected. */
         val wantNewChatEngine = mutableStateOf("")
         /** Set by the palette: open Graphify (More tab) seeded with this query/path. */
@@ -119,6 +121,7 @@ class MainActivity : FragmentActivity() {
         // The explicit tab first; then the more specific extras (a session, a doc, a need) win over it.
         val t = i.getIntExtra(McWidget.EXTRA_TAB, -1)
         if (Tabs.valid(t)) { wantTab.intValue = t }
+        if (t == Tabs.OVERVIEW && !i.hasExtra(EXTRA_SESSION)) wantHome.intValue++
         i.removeExtra(McWidget.EXTRA_TAB)
         i.getIntExtra(EXTRA_BOARD, -1).takeIf { it >= 0 }?.let { wantBoard.intValue = it }
         i.removeExtra(EXTRA_BOARD)

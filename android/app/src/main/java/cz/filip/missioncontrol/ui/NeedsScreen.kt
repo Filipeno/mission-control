@@ -71,7 +71,8 @@ private object NeedAnswers {
 internal fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = null, part: NeedsPart = NeedsPart.Waiting,
                                      onOpenChat: (String) -> Unit = {}, wanted: String = "",
                                      /** Home: only the rows with these ids; null = all. */
-                                     show: Set<String>? = null) {
+                                     show: Set<String>? = null,
+                                     quiet: Boolean = false) {
     val ctx = LocalContext.current
     val snap by Needs.snapshot.collectAsState()
     val pending by Needs.pending.collectAsState()
@@ -269,7 +270,7 @@ internal fun ColumnScope.NeedsSection(onLoggedOut: () -> Unit, only: String? = n
         Text(words, color = color, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
     }
     if (part == NeedsPart.Waiting) {
-        NeedsLogic.banner(s)?.let { line(it, Mc.Warn) }
+        if (!quiet) NeedsLogic.banner(s)?.let { line(it, Mc.Warn) }
         notices.toList().forEach { t ->
             Row(Modifier.padding(start = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(t, color = Mc.Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))

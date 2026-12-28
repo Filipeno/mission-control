@@ -20,7 +20,7 @@ appId: cz.filip.missioncontrol
 - tapOn:
     id: "mc-top-back"
 - tapOn:
-    id: "mc-tab-chats"
+    id: "mc-tab-home"
 # the cards load again after coming back and push the rows down
 - extendedWaitUntil:
     visible:

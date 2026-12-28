@@ -1,0 +1,124 @@
+# Home: it is the start screen; 5 waiting show 3 and "2 more"; Back from "more" and from a working chat return to Home;
+# Allow and Approve from Home; the failed line; Sleep asks first, then Wake; nothing waiting. Fake-pi only. Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- runScript:
+    file: scenario.js
+    env:
+      NAME: home-five
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-allow-fixture-a1"
+    timeout: 20000
+- assertVisible:
+    id: "mc-home-usage"
+- assertVisible: "4 chats working"
+- assertVisible: "3 to-dos: Plug in the fixture cable"
+- assertVisible: "1 failed job"
+- assertVisible: "Problem: Vaultwarden backup"
+- tapOn:
+    id: "mc-home-more"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-back"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "Codex asks"
+    direction: DOWN
+- tapOn:
+    id: "mc-top-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-failed"
+    timeout: 20000
+- tapOn:
+    id: "mc-home-failed"
+- extendedWaitUntil:
+    visible: ".*the build did not finish.*|Fixture nightly build"
+    timeout: 20000
+- tapOn:
+    id: "mc-top-back"
+- runScript:
+    file: scenario.js
+    env:
+      NAME: home-two
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-working-fixture-w1"
+    timeout: 20000
+- tapOn:
+    id: "mc-home-working-fixture-w1"
+- extendedWaitUntil:
+    visible:
+      id: "mc-composer"
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-allow-fixture-a1"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-chats"
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-fixture-planchat"
+    direction: DOWN
+- assertVisible: ".*Needs you.*"
+- tapOn:
+    id: "mc-tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-allow-fixture-a1"
+    timeout: 20000
+- runScript: wait.js
+- tapOn:
+    id: "mc-home-allow-fixture-a1"
+- runScript: wait.js
+- runScript: wait.js
+- tapOn: "Approve"
+- runScript: wait.js
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-a1=allow,fixture-plan=approve'}
+- tapOn:
+    id: "mc-top-sleep"
+- extendedWaitUntil:
+    visible:
+      id: "mc-dialog-sleep"
+    timeout: 5000
+- tapOn:
+    id: "mc-home-sleep-cancel"
+- tapOn:
+    id: "mc-top-sleep"
+- tapOn:
+    id: "mc-home-sleep-confirm"
+- extendedWaitUntil:
+    visible: "Going to sleep…"
+    timeout: 4000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-wake"
+    timeout: 30000
+- tapOn:
+    id: "mc-top-wake"
+- extendedWaitUntil:
+    visible:
+      id: "mc-top-sleep"
+    timeout: 30000
+- runScript: answers.js
+- assertTrue: ${output.answers == 'fixture-a1=allow,fixture-plan=approve,pc=sleep,pc=wake'}
+- runScript:
+    file: scenario.js
+    env:
+      NAME: home-none
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "mc-home-nothing"
+    timeout: 20000
+- assertNotVisible:
+    id: "mc-home-failed"
+- runScript: reset.js

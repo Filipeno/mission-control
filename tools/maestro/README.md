@@ -1,6 +1,7 @@
 # Maestro flows + fake mc-pi fixture (queue 6j)
 
-Since the "Chats first" layout the bar is Chats / Projects / More: old Home and Devices steps are
+Since 28 Dec the bar is Home / Chats / Projects / More and requests are answered on Home (`mc-tab-home`;
+flow 77 and the `home-none` / `home-two` / `home-five` scenarios cover it). Before that, with "Chats first": old Home and Devices steps are
 `mc-tab-chats` and `mc-tab-more` + `mc-gear-hardware`, row menus are a long press on `mc-chats-row-<id>`,
 and "New session" is `mc-new-chat` + `mc-new-chat-more`. Older notes below use the old names.
 

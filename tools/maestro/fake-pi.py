@@ -241,6 +241,7 @@ DOC = {"text": "Fixture first line.\nFixture second line.", "saves": 0}
 SCENARIO = [""]
 # The PC as /api/home reports it: [on now, what it turns into, when]. Wake and Sleep take a few seconds, like the real one.
 PC = [True, True, 0.0]
+EVENTS = []
 
 
 def pc_online():
@@ -249,7 +250,7 @@ def pc_online():
     return PC[0]
 
 
-# "home-none", "home-two", "home-five", "home-more": the Home tab with that much waiting, working chats and Today lines.
+# "home-none", "home-two", "home-five": the Home tab with that much waiting, working chats and Today lines.
 def home_chats():
     def chat(cid, title, state, minutes):
         return dict(START["chats"][1], id=cid, title=title, state=state, last_activity=_ago(minutes), engine="claude")
@@ -394,12 +395,14 @@ def scenario(handler, method, path, raw):
         return handler._send({"error": "mc_offline", "detail": "Fixture: the PC does not answer"}, 503) or True
     elif path == "/api/needs" and method == "GET" and (name in ("pair", "dead", "hub", "gates") or name.startswith("home-")):
         rows = scenario_needs()
-        return handler._send({"items": rows, "total": len(rows), "badge_total": len(rows), "needs_seq": 1,
-                              "mc_online": True, "cached": False, "truncated": False}) or True
+        return handler._send({"items": rows, "total": len(rows), "badge_total": sum(1 for r in rows if not r.get("informational") and not r.get("expired")) if name.startswith("home-") else len(rows), "needs_seq": 1,
+                              "mc_online": pc_online(), "cached": not pc_online(), "truncated": False}) or True
+    elif name.startswith("home-") and method == "GET" and not pc_online() and path in ("/api/desk/chats", "/api/desk/work"):
+        return handler._send({"error": "mc_offline", "detail": "Fixture: the PC does not answer"}, 503) or True
     elif name.startswith("home-") and method == "GET" and path in HOME_VIEWS:
         return handler._send(HOME_VIEWS[path]) or True
     elif path == "/api/claude" and method == "GET":
-        return handler._send(scenario_claude()) or True
+        return handler._send(dict(scenario_claude(), pc_online=pc_online())) or True
     elif path == "/api/sessions" and method == "GET":
         return handler._send(scenario_live()) or True
     elif name == "gates" and path == "/api/sessions/fixture-pinned" and method == "GET":
@@ -468,6 +471,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/fixture/pc/asleep" and method == "POST":
             PC[:] = [False, False, 0.0]
             return self._send({"ok": True})
+        if self.path == "/fixture/event" and method == "POST":
+            EVENTS.append(dict(json.loads(raw), at=time.time()))
+            return self._send({"ok": True, "n": len(EVENTS)})
         if scenario(self, method, urlparse(self.path).path, raw):
             return
         if LONG[0] and self.path == "/api/todos":
@@ -498,8 +504,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"settings": SETTINGS})
         if urlparse(self.path).path == "/api/events" and method == "GET":
             wait = float((parse_qs(urlparse(self.path).query).get("wait") or ["0"])[0])
-            time.sleep(min(wait, 20))          # a long poll, like mc-pi; without an answer the app would look elsewhere
-            return self._send({"events": [], "last": 0, "needs_seq": 1})
+            since = int((parse_qs(urlparse(self.path).query).get("since") or ["-1"])[0])
+            end = time.time() + min(wait, 20)  # a long poll, like mc-pi; without an answer the app would look elsewhere
+            while time.time() < end and len(EVENTS) <= max(since, 0):
+                time.sleep(0.5)
+            new = EVENTS[since:] if 0 <= since < len(EVENTS) else []
+            return self._send({"events": new, "last": len(EVENTS), "needs_seq": 1})
         if self.path == "/api/needs" and method == "GET":
             return self._send({"items": NEEDS, "total": len(NEEDS),
                                "counts": {"approval": 1, "question": 1},

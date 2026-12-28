@@ -208,6 +208,10 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     // Only the Chats screen takes a link: Home and Helpers are this same screen, and one of them would open the chat hidden under itself.
     val takesLinks = section == ClaudeSection.Chats && !older
     val wantS = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantSession.value else ""
+    // A widget or link to Home: a chat left open there is closed.
+    val homeAsked = cz.filip.missioncontrol.MainActivity.wantHome.intValue
+    var homeSeen by rememberSaveable { mutableStateOf(homeAsked) }
+    LaunchedEffect(homeAsked) { if (section == ClaudeSection.Home && homeAsked != homeSeen) { homeSeen = homeAsked; openSid = null } }
     LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDeskRaw = ""; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
     val wantedNeed = if (section == ClaudeSection.Home) cz.filip.missioncontrol.MainActivity.wantNeedsId.value else ""
     // A tapped request closes whatever chat is open and shows the list from the top.
@@ -311,11 +315,18 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     LaunchedEffect(checkNeed) {
         val id = checkNeed
         if (id.isEmpty()) return@LaunchedEffect
-        Needs.refresh(ctx); load()
-        val s = Needs.snapshot.value
-        val d = data
-        if (s != null && !s.cached && s.mcOnline && d != null && s.items.none { it.id == id || it.approvalId == id } &&
-            d.optJSONArray("approvals").objects().none { it.optString("id") == id }) goneNeed = id
+        // Only an answer from mc-desk itself can say a request is gone: ask until one arrives.
+        while (true) {
+            val r = Needs.refresh(ctx)
+            load()
+            val d = data
+            if (r is cz.filip.missioncontrol.data.NeedsResult.Ok && !r.value.cached && r.value.mcOnline && d != null) {
+                if (r.value.items.none { it.id == id || it.approvalId == id } &&
+                    d.optJSONArray("approvals").objects().none { it.optString("id") == id }) goneNeed = id
+                break
+            }
+            delay(3000)
+        }
     }
 
     Column(modifier.fillMaxSize().imePadding()) {
@@ -332,10 +343,6 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                         d.optJSONObject("helpers")?.let { HelpersCard(it) }
                         HubStatus(d.optJSONObject("logs") ?: JSONObject(), d.optString("handoff"))
                     }
-                    return@Column
-                }
-                if (older) {
-                    ChatList(older = true, marked = emptySet(), onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
                     return@Column
                 }
                 error?.let { Box(Modifier.padding(horizontal = 12.dp)) { ErrorRetry(it) { scope.launch { load() } } } }
@@ -362,10 +369,10 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 val any = count > 0 || items.isNotEmpty() || gone.isNotEmpty() || known?.items.orEmpty().isNotEmpty() || NeedsLogic.banner(known) != null
 
                 // A chat that waits is marked in Chats, plans too (their card names the chat).
-                val waitingChats = ChatSplit.inNeeds(items, gates.map { it.optString("session_id") },
+                val waitingChats = ChatSplit.inNeeds(items.filter { NeedsLogic.answerable(it) || NeedsLogic.isStopped(it) }, gates.map { it.optString("session_id") },
                     approvals.map { it.optString("session") }, DeskChatsCache.chats.orEmpty())
                 if (section == ClaudeSection.Chats) {
-                    ChatList(older = false, marked = waitingChats, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
+                    ChatList(older = older, marked = waitingChats, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onOpenPage = onOpenPage)
                     return@Column
                 }
 
@@ -386,8 +393,10 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                     Text("That request has expired or was already answered.", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.weight(1f).mcTag("mc-needs-gone"))
                     TextButton(onClick = { goneNeed = ""; topNeed = "" }, modifier = Modifier.mcTag("mc-needs-gone-ok")) { Text("OK", color = Mc.Accent) }
                 }
-                // Said only on a fresh answer: an old or missing list is not "nothing".
-                if (home && total == 0 && d != null && snap != null && error == null && NeedsLogic.banner(snap) == null)
+                // Said only on a fresh answer: an old or missing list is not "nothing". A sleeping PC asks for nothing.
+                val pcAsleep = d?.optBoolean("pc_online", true) == false
+                if ((home || section == ClaudeSection.Needs) && total == 0 && d != null && error == null &&
+                    (pcAsleep || (snap != null && NeedsLogic.banner(snap) == null)))
                     Text("Nothing needs you right now.", color = Mc.Muted, fontSize = 15.sp, modifier = Modifier.mcTag("mc-home-nothing").padding(horizontal = 16.dp, vertical = 8.dp))
 
                 if (if (home) total > 0 else any) {
@@ -396,7 +405,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                         if (snap == null && available) { Spacer(Modifier.width(8.dp)); Text("updating…", color = Mc.Muted, fontSize = 11.sp) }
                     }
                     Box(Modifier.padding(horizontal = 12.dp)) {
-                        Group { CompactText { androidx.compose.runtime.CompositionLocalProvider(LocalTightRows provides (home && picked.size >= HomeLogic.ROWS)) {
+                        Group { CompactText { androidx.compose.runtime.CompositionLocalProvider(LocalTightRows provides (home && picked.size >= 2)) {
                             val admin = adminAll.filter { hubKey(it) in picked }
                             val plans = plansAll.filter { hubKey(it) in picked }
                             val hub: @Composable (JSONObject) -> Unit = { a ->
@@ -460,13 +469,13 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                             }
                         } } }
                     }
-                } else Column { NeedsSection(onLoggedOut, onOpenChat = openChat, wanted = topNeed, show = shownNeeds) }   // still asks while nothing waits
+                } else Column { NeedsSection(onLoggedOut, onOpenChat = openChat, wanted = topNeed, show = shownNeeds, quiet = pcAsleep) }   // still asks while nothing waits
                 if (!available && known == null) Text("This Pi does not offer chat requests.", color = Mc.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 if (live?.optBoolean("fresh") == false && (gates.isNotEmpty() || proposals.isNotEmpty()))
                     Text("The PC is not reporting sessions right now (asleep or helper off).", color = Mc.Warn, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
 
                 if (home) {
-                    HomeWorking(waitingChats, short = picked.size >= HomeLogic.ROWS, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onAll = onOpenChats)
+                    HomeWorking(waitingChats, waiting = picked.size, onOpen = { openDeskRaw = encodeDeskSummary(it); openSid = it.id }, onAll = onOpenChats)
                     val failures = known?.items.orEmpty().filter { it.kind == "job_failed" || it.kind == "note_failed" }
                     HomeToday(items.count { it.kind == "job_failed" }, failures.count { NeedsLogic.isOldFailure(it) }, onOpenPage)
                 }

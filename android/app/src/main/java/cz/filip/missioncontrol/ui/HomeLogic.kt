@@ -23,12 +23,14 @@ object HomeLogic {
         return "resets " + java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH).format(at)
     }
 
-    /** The usage line: "5 h 64% · week 38% · 2nd 5 h 12% · resets 14:00". The reset is that of the fuller main limit. Null: nothing known. */
+    /** The usage line: "5 h 64%, resets 14:00 · week 38% · 2nd 5 h 12%". The reset stands by the fuller limit. Null: nothing known. */
     fun usageWords(five: Double?, week: Double?, fiveResets: Double?, weekResets: Double?, second: Int?,
                    nowMs: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
         if (five == null && week == null && second == null) return null
-        val fuller = if ((five ?: -1.0) >= (week ?: -1.0)) resetWords(fiveResets, nowMs, zone) else resetWords(weekResets, nowMs, zone)
-        return listOf(five?.let { "5 h ${it.toInt()}%" }.orEmpty(), week?.let { "week ${it.toInt()}%" }.orEmpty(),
-            second?.let { "2nd 5 h $it%" }.orEmpty(), fuller).filter { it.isNotEmpty() }.joinToString(" · ")
+        val fiveFuller = (five ?: -1.0) >= (week ?: -1.0)
+        fun part(name: String, pct: Double?, resets: Double?, fuller: Boolean): String? = pct?.let { p ->
+            listOf("$name ${p.toInt()}%", if (fuller) resetWords(resets, nowMs, zone) else "").filter { it.isNotEmpty() }.joinToString(", ")
+        }
+        return listOfNotNull(part("5 h", five, fiveResets, fiveFuller), part("week", week, weekResets, !fiveFuller), second?.let { "2nd 5 h $it%" }).joinToString(" · ")
     }
 }

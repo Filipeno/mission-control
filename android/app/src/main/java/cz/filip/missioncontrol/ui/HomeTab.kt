@@ -16,6 +16,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,16 +57,20 @@ fun HomeUsage(onOpenPage: (String) -> Unit) {
     val limits = polled(30_000, "home-usage") { UsageLogic.parse(Api.get(ctx, "/api/usage")) }.first?.limits
     val second = polled(30_000, "home-accounts") { WorkApi.parse(Api.get(ctx, "/api/desk/work")) }.first
         ?.accounts?.firstOrNull { it.id != "main" && it.fiveHourPct != null }?.fiveHourPct
-    val words = HomeLogic.usageWords(limits?.fivePct, limits?.sevenPct, limits?.fiveResets, limits?.sevenResets, second) ?: return
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(5_000); asked = true }
+    val known = HomeLogic.usageWords(limits?.fivePct, limits?.sevenPct, limits?.fiveResets, limits?.sevenResets, second)
+    // Its place is held while it loads, so the rows under it do not move under a finger.
+    val words = known ?: if (asked) return else "usage …"
     val high = maxOf(limits?.fivePct ?: 0.0, limits?.sevenPct ?: 0.0) >= USAGE_IN_TOP_FROM
     Box(Modifier.padding(horizontal = 12.dp)) {
         Group { HomeLine("Claude $words", "mc-home-usage", { onOpenPage(Pages.USAGE) }, color = if (high) Mc.Warn else Mc.Muted, size = 12, weight = FontWeight.Normal) }
     }
 }
 
-/** Up to 3 working chats; [short] (three requests are waiting) is one line. Hidden when none works. */
+/** Up to 3 working chats; one line when [waiting] requests leave no room. Hidden when none works. */
 @Composable
-fun HomeWorking(skip: Set<String>, short: Boolean, onOpen: (DeskChatSummary) -> Unit, onAll: () -> Unit) {
+fun HomeWorking(skip: Set<String>, waiting: Int, onOpen: (DeskChatSummary) -> Unit, onAll: () -> Unit) {
     val ctx = LocalContext.current
     val chats = polled(8_000, "home-chats") {
         (Desk.fetchChats(ctx) as? DeskResult.Ok)?.value?.also { DeskChatsCache.chats = it; Store.setDeskChats(ctx, encodeDeskChats(it)) }
@@ -68,6 +78,8 @@ fun HomeWorking(skip: Set<String>, short: Boolean, onOpen: (DeskChatSummary) -> 
     }.let { (rows, error) -> rows.takeIf { error == null } }
     val working = chats.orEmpty().filter { !it.archived && it.id !in skip && ChatGroups.isWorking(it) }.sortedByDescending { it.lastActivity }
     if (working.isEmpty()) return
+    // One line when the requests leave no room for the list.
+    val short = waiting >= HomeLogic.ROWS || (waiting == 2 && working.size > 2)
     if (!short) Box(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp)) { Label("Working now") }
     Box(Modifier.padding(horizontal = 12.dp).padding(top = if (short) 4.dp else 0.dp)) {
         Group {

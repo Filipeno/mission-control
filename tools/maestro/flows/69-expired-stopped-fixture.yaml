@@ -1,5 +1,5 @@
-# Expired and stopped rows: a chat with only an expired request is still listed under Chats and has
-# "Open chat" on its row; a stopped chat has "Start again" and opens on a tap. Fake-pi only. Run after 00-login.
+# Expired and stopped rows count in Home's "Needs you": an expired one has "Open chat" on its row, a stopped chat has
+# "Start again" and opens on a tap; Back returns to Home. Chats lists both chats. Fake-pi only. Run after 00-login.
 appId: cz.filip.missioncontrol
 ---
 - runScript:
@@ -18,12 +18,6 @@ appId: cz.filip.missioncontrol
     element:
       text: "Expired: Fixture withdrawn plan"
     direction: DOWN
-- scrollUntilVisible:
-    element:
-      id: "mc-chats-row-fixture-expired"
-    direction: DOWN
-- assertNotVisible:
-    id: "mc-chats-row-fixture-stopped"
 - scrollUntilVisible:
     element:
       id: "mc-home-open-chat-fixture-expired"
@@ -55,4 +49,20 @@ appId: cz.filip.missioncontrol
     visible:
       id: "mc-composer"
     timeout: 20000
+- tapOn:
+    id: "mc-session-back"
+- extendedWaitUntil:
+    visible:
+      id: "mc-tab-home"
+    timeout: 20000
+- tapOn:
+    id: "mc-tab-chats"
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-fixture-expired"
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: "mc-chats-row-fixture-stopped"
+    direction: DOWN
 - runScript: reset.js
