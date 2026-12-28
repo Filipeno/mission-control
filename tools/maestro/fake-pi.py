@@ -242,6 +242,7 @@ SCENARIO = [""]
 # The PC as /api/home reports it: [on now, what it turns into, when]. Wake and Sleep take a few seconds, like the real one.
 PC = [True, True, 0.0]
 EVENTS = []
+BLIND = [False]       # /api/home answers 502: the Pi cannot see the PC
 
 
 def pc_online():
@@ -260,10 +261,18 @@ def home_chats():
 
 
 def home_needs():
-    ids = {"home-two": ["a1"], "home-five": ["a1", "a2", "a3"]}.get(SCENARIO[0], [])
+    ids = {"home-question": ["a1", "a2"], "home-two": ["a1"], "home-five": ["a1", "a2", "a3"]}.get(SCENARIO[0], [])
     rows = [_need("fixture-" + i, "fixture-chat-" + i, "Fixture chat " + i, 9 - n,
                   input="git push origin fixture-%s && ./fixture-deploy.sh --all --verbose --restart-the-fixture-controller" % i)
             for n, i in enumerate(ids)]
+    if SCENARIO[0] == "home-question":
+        rows.append({"id": "approval:fixture-q3", "approval_id": "fixture-q3", "kind": "question", "version": 1,
+                     "chat_id": "fixture-chat-q3", "chat_title": "Fixture question chat", "created_at": _ago(2),
+                     "informational": False, "source": "mc-desk", "tiers": {"answer": "0", "other": "0", "skip": "0"},
+                     "questions": [{"question": "Which fixture layout should the settings screen use?", "header": "Layout", "multiSelect": False,
+                                    "options": [{"label": "One long list", "description": "Everything on one page"},
+                                                {"label": "Grouped cards", "description": "Sections with headers"},
+                                                {"label": "Tabs", "description": "One tab per area"}]}]})
     if SCENARIO[0] != "home-none":
         rows.append({"id": "job:fixture-job", "approval_id": "fixture-job", "kind": "job_failed", "subject": "Fixture nightly build",
                      "detail": "Fixture: the build did not finish", "chat_id": "", "chat_title": "", "created_at": _ago(30),
@@ -298,6 +307,7 @@ def reset(name=""):
     del ANSWERS[:]
     SCENARIO[0] = name
     PC[:] = [True, True, 0.0]
+    BLIND[0] = False
     if name.startswith("home-"):
         CHATS[:] = home_chats()
     if name == "dead":
@@ -470,6 +480,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": True})
         if self.path == "/fixture/pc/asleep" and method == "POST":
             PC[:] = [False, False, 0.0]
+            return self._send({"ok": True})
+        if self.path == "/fixture/pc/blind" and method == "POST":
+            BLIND[0] = True
             return self._send({"ok": True})
         if self.path == "/fixture/event" and method == "POST":
             EVENTS.append(dict(json.loads(raw), at=time.time()))
@@ -739,13 +752,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/devicelab" and method == "GET":
             code, body = PHONE_STATES[PHONE[0]]
             return self._send(body, code)
+        if self.path == "/api/home" and BLIND[0]:
+            return self._send({"error": "pc_unreachable"}, 502)
         if self.path == "/api/home":
-            return self._send({
+            # The PC sheet's laptop and Pi tiles; only the home-* scenarios have them.
+            extra = {"pi": {"healthy": True, "temp_c": 47, "uptime_s": 380000},
+                     "hosts": {"laptop": {"state": "online", "pc_helper": True, "pc_laptop_support": True, "tiers": {}, "pending": {},
+                                          "power": {"battery_pct": 82, "on_ac": True}}}} if SCENARIO[0].startswith("home-") else {"pi": {}}
+            return self._send(dict(extra, **{
                 "pc": {"online": pc_online(), "helper": True},
                 "autosleep": {"enabled": False, "idle_min": 30},
-                "claude": {}, "room": {}, "lights": {"applied": "off", "want": "off"}, "pi": {},
+                "claude": {}, "room": {}, "lights": {"applied": "off", "want": "off"},
                 "recent": [],
-            })
+            }))
         if method == "GET" and path in PLACES:
             return self._send(PLACES[path])
         return self._send({})

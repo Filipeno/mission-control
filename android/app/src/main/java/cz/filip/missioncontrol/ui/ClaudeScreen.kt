@@ -211,13 +211,14 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     // A widget or link to Home: a chat left open there is closed.
     val homeAsked = cz.filip.missioncontrol.MainActivity.wantHome.intValue
     var homeSeen by rememberSaveable { mutableStateOf(homeAsked) }
-    LaunchedEffect(homeAsked) { if (section == ClaudeSection.Home && homeAsked != homeSeen) { homeSeen = homeAsked; openSid = null } }
+    LaunchedEffect(homeAsked) { if (section != ClaudeSection.Chats && homeAsked != homeSeen) { homeSeen = homeAsked; openSid = null } }
     LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDeskRaw = ""; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
     val wantedNeed = if (section == ClaudeSection.Home) cz.filip.missioncontrol.MainActivity.wantNeedsId.value else ""
     // A tapped request closes whatever chat is open and shows the list from the top.
     var topNeed by rememberSaveable { mutableStateOf("") }
     // The tapped request that a fresh answer no longer holds: said in words instead of showing nothing.
     var goneNeed by rememberSaveable { mutableStateOf("") }
+    var goneUnchecked by rememberSaveable { mutableStateOf(false) }   // not found, but the PC is asleep
     var checkNeed by remember { mutableStateOf("") }
     LaunchedEffect(wantedNeed) {
         if (wantedNeed.isNotBlank()) {
@@ -312,18 +313,22 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     }
 
     // Asked again first: the list in memory may be older than the request the notification is about.
-    LaunchedEffect(checkNeed) {
+    LaunchedEffect(checkNeed, resumed) {
         val id = checkNeed
-        if (id.isEmpty()) return@LaunchedEffect
+        if (id.isEmpty() || !resumed) return@LaunchedEffect
         // Only an answer from mc-desk itself can say a request is gone: ask until one arrives.
         while (true) {
             val r = Needs.refresh(ctx)
             load()
             val d = data
-            if (r is cz.filip.missioncontrol.data.NeedsResult.Ok && !r.value.cached && r.value.mcOnline && d != null) {
-                if (r.value.items.none { it.id == id || it.approvalId == id } &&
-                    d.optJSONArray("approvals").objects().none { it.optString("id") == id }) goneNeed = id
-                break
+            if (r is cz.filip.missioncontrol.data.NeedsResult.Ok && d != null) {
+                val asleep = !d.optBoolean("pc_online", true)
+                if (asleep || (!r.value.cached && r.value.mcOnline)) {
+                    if (r.value.items.none { it.id == id || it.approvalId == id } &&
+                        d.optJSONArray("approvals").objects().none { it.optString("id") == id }) { goneNeed = id; goneUnchecked = asleep }
+                    checkNeed = ""
+                    break
+                }
             }
             delay(3000)
         }
@@ -390,7 +395,7 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                 val shownNeeds: Set<String>? = if (home) picked.filter { it.startsWith("n:") }.map { it.removePrefix("n:") }.toSet() else null
 
                 if (goneNeed.isNotEmpty() && goneNeed == topNeed) Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("That request has expired or was already answered.", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.weight(1f).mcTag("mc-needs-gone"))
+                    Text(if (goneUnchecked) "That request can't be checked until the PC is on." else "That request has expired or was already answered.", color = Mc.Warn, fontSize = 14.sp, modifier = Modifier.weight(1f).mcTag("mc-needs-gone"))
                     TextButton(onClick = { goneNeed = ""; topNeed = "" }, modifier = Modifier.mcTag("mc-needs-gone-ok")) { Text("OK", color = Mc.Accent) }
                 }
                 // Said only on a fresh answer: an old or missing list is not "nothing". A sleeping PC asks for nothing.

@@ -201,7 +201,8 @@ private fun App(onLoggedIn: () -> Unit) {
     val openSettings = { go(Tabs.MORE, Pages.SETTINGS) }
     val pc = if (loggedIn) rememberPcState() else PcStateNow(null, false)
     val pcActions = rememberPcActions(pc)
-    val openPage: (String) -> Unit = { to -> page = to }
+    // "N more" opens the full list itself, not a chat left open there last time.
+    val openPage: (String) -> Unit = { to -> if (to == Pages.NEEDS) MainActivity.wantHome.intValue++; page = to }
 
     // The top arrow does what system Back does, so an open document or to-do closes to its list first.
     val backPresses = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher

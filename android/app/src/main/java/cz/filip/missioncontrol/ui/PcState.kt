@@ -2,6 +2,7 @@ package cz.filip.missioncontrol.ui
 
 import android.widget.Toast
 import kotlinx.coroutines.delay
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.PaddingValues
@@ -95,7 +96,8 @@ fun rememberPcState(): PcStateNow {
     LaunchedEffect(resumed) {
         while (resumed) {
             now = try { PcStateNow(withContext(Dispatchers.IO) { Api.get(ctx, "/api/home") }, false) }
-            catch (e: ApiError) { PcStateNow(now.data, true, e.code) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { PcStateNow(now.data, true, (e as? ApiError)?.code ?: 0) }
             delay(if (now.data == null) 2_000 else 5_000)
         }
     }
@@ -124,9 +126,11 @@ fun rememberPcActions(state: PcStateNow): PcActions {
                     withContext(Dispatchers.IO) { Api.post(ctx, path) }
                     McWidget.refresh(ctx)
                     Toast.makeText(ctx, ok, Toast.LENGTH_SHORT).show()
-                } catch (e: ApiError) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
                     pending = ""
-                    Toast.makeText(ctx, plainError(e), Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, (e as? ApiError)?.let(::plainError) ?: "Failed", Toast.LENGTH_LONG).show()
                 }
             }
         }
