@@ -97,8 +97,8 @@ NEEDS = [
 PALETTE = [
     {"id": "palette:fixture-chat", "kind": "chat", "title": "Fixture palette chat",
      "subtitle": "claude fixture", "tier": "0",
-     "action": {"type": "open_chat", "target_id": "fixture-pinned",
-                "params": {"chat_id": "fixture-pinned"}}},
+     "action": {"type": "open_chat", "target_id": "fixture-palette",
+                "params": {"chat_id": "fixture-palette"}}},
     {"id": "palette:fixture-command", "kind": "command",
      "title": "Fixture palette command",
      "subtitle": "run_command fixture", "tier": "0",

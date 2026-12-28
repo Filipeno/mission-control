@@ -207,6 +207,9 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     val takesLinks = section == ClaudeSection.Chats && !older
     val wantS = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantSession.value else ""
     LaunchedEffect(wantS) { if (wantS.isNotBlank()) { openDeskRaw = ""; openSid = wantS; cz.filip.missioncontrol.MainActivity.wantSession.value = "" } }
+    val wantedNeed = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantNeedsId.value else ""
+    // A tapped request closes whatever chat is open and shows the list from the top.
+    LaunchedEffect(wantedNeed) { if (wantedNeed.isNotBlank()) { openSid = null; keptScroll = 0; listScroll.scrollTo(0) } }
     // The command palette's engine rows land here: open New chat with that engine preselected.
     var paletteEngine by remember { mutableStateOf("") }
     val wantNew = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantNewChatEngine.value else ""
@@ -291,8 +294,6 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
     val openChat: (String) -> Unit = { id ->
         openDeskRaw = DeskChatsCache.chats?.firstOrNull { it.id == id }?.let(::encodeDeskSummary).orEmpty(); openSid = id
     }
-    val wantedNeed = if (takesLinks) cz.filip.missioncontrol.MainActivity.wantNeedsId.value else ""
-    LaunchedEffect(wantedNeed) { if (wantedNeed.isNotBlank()) listScroll.scrollTo(0) }
 
     Column(modifier.fillMaxSize().imePadding()) {
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; load(); Needs.refresh(ctx); Needs.retryPending(ctx); refreshing = false } },
@@ -350,7 +351,13 @@ fun ClaudeScreen(onSettings: () -> Unit, onLoggedOut: () -> Unit, modifier: Modi
                                         ApprovalCard(a, legacyPending[id], legacyOption[id],
                                             onAnswer = { dec, opt -> answer(a, dec, opt) }, onReply = { replyId = id },
                                             onPicture = { n -> bigPicId = id; bigPicN = n })
-                                        TextButton(onClick = { openCard = "" }, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-needs-less")) { Text("Show less", color = Mc.Muted) }
+                                        Row {
+                                            TextButton(onClick = { openCard = "" }, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-needs-less")) { Text("Show less", color = Mc.Muted) }
+                                            // Its chat is not listed under Chats while the card waits here.
+                                            DeskChatsCache.chats.orEmpty().singleOrNull { it.title == a.optString("session") }?.let { c ->
+                                                TextButton(onClick = { openChat(c.id) }, modifier = Modifier.heightIn(min = 48.dp).mcTag("mc-hub-open-chat")) { Text("Open chat", color = Mc.Accent) }
+                                            }
+                                        }
                                     } else HubRow(a, legacyPending[id], onOpen = { openCard = id },
                                         onApprove = { answer(a, "approve") }, onReject = { answer(a, "reject") })
                                 }
