@@ -1919,6 +1919,8 @@ def make_app(state: AppState):
             st = state.settings
             if not st["muted"] and st["kinds"].get("claude", True):
                 title = {"checklist": "New checklist", "skola": "New school output"}.get(m["kind"], "New doc from Claude")
+                if m["slug"] == "what-changed":      # mc-desk's note after a go-live
+                    title = "Mission Control was updated"
                 body = (m.get("subject", "") + ": " if m["kind"] == "skola" and m.get("subject") else "") + m["title"]
                 state.deliver({"at": time.time(), "kind": "doc", "cat": "claude", "title": title, "body": body,
                                "group": f"doc:{m['slug']}", "quiet": in_quiet(st, datetime.now()), "actions": [], "tab": 2})
