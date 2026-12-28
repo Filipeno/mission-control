@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -281,8 +282,9 @@ fun CheckpointSheet(
     ModalBottomSheet(onDismissRequest = { if (!restoring) onClose() }, containerColor = Mc.Bg, modifier = Modifier.mcTag("mc-sheet-checkpoint"),
         // Half open would put the rows below the screen.
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        // One height from the start: a sheet that grows once its list loads can stay anchored below the screen.
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+            Modifier.fillMaxWidth().fillMaxHeight(0.9f).verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

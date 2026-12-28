@@ -141,7 +141,8 @@ fun NeedRow(n: Need, st: CardState, onOpen: () -> Unit, onAllow: () -> Unit, onD
             val words = if (stopped) NeedsLogic.STOPPED_TITLE else unknown?.subject.orEmpty()
             val more = unknown?.let { if (stopped) it.note else it.detail }.orEmpty()
             val kind = if (n.expired) "Expired" else NeedsLogic.cardLabel(n)
-            Text(kind, color = if (n.expired) Mc.Muted else Mc.Bad, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
+            // A row with no chat is titled by its kind already: saying it twice is noise.
+            if (kind != title) Text(kind, color = if (n.expired) Mc.Muted else Mc.Bad, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
             val hint = listOf(words, more).filter { it.isNotBlank() }.joinToString(": ").ifBlank { "Tap to read it." }
             AskFooter(hint) {
                 // A sent one stays without its button until the list no longer has the row.
