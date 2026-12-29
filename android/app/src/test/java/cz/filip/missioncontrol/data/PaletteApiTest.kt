@@ -129,4 +129,15 @@ class PaletteApiTest {
         assertTrue(text.startsWith("palette-run|mut-0001|123|"))
         assertEquals(64, text.substringAfterLast('|').length)
     }
+
+    @Test
+    fun aMistypedWordStillMatches() {
+        for (typed in listOf("grafify", "grafity", "graphfy", "graphifi")) {
+            org.junit.Assert.assertTrue(typed, PaletteFuzzy.near(typed, "Search Graphify"))
+        }
+        org.junit.Assert.assertTrue(PaletteFuzzy.near("brainstrom", "Brainstorm"))
+        for (other in listOf("zzzz", "gra", "plane tickets")) {
+            org.junit.Assert.assertFalse(other, PaletteFuzzy.near(other, "Search Graphify"))
+        }
+    }
 }

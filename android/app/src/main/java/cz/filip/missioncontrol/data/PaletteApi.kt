@@ -196,6 +196,30 @@ object PaletteFuzzy {
         return total
     }
 
+    private fun sounds(s: String) = s.replace("ph", "f").replace("ck", "k")
+
+    /** Edit distance where swapping two neighbours costs one. */
+    private fun distance(a: String, b: String): Int {
+        val d = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) d[i][0] = i
+        for (j in 0..b.length) d[0][j] = j
+        for (i in 1..a.length) for (j in 1..b.length) {
+            val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+            d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i][j] = minOf(d[i][j], d[i - 2][j - 2] + 1)
+        }
+        return d[a.length][b.length]
+    }
+
+    /** A mistyped word of [text] ("grafity"), the same measure as the PC's internal/palette/close.go. */
+    fun near(token: String, text: String): Boolean {
+        val q = sounds(fold(token))
+        val allowed = if (q.length >= 6) 2 else if (q.length >= 4) 1 else 0
+        if (allowed == 0) return false
+        return fold(text).split(Regex("[ \\-_/:.,·]+")).map(::sounds)
+            .any { it.isNotEmpty() && it[0] == q[0] && distance(q, it) <= allowed }
+    }
+
     /** One token against one text: substring/prefix only (no subsequence here). */
     private fun tokenScore(token: String, text: String): Int? {
         val t = fold(text)
@@ -224,6 +248,7 @@ object PaletteFuzzy {
                     tokenScore(token, item.title) ?: Int.MIN_VALUE,
                     (tokenScore(token, item.subtitle) ?: Int.MIN_VALUE).let { if (it == Int.MIN_VALUE) it else it - 30 },
                     (tokenScore(token, item.kind) ?: Int.MIN_VALUE).let { if (it == Int.MIN_VALUE) it else it - 60 },
+                    if (near(token, item.title)) 10 else Int.MIN_VALUE,
                     if (tokens.size == 1 && token.length >= 3)
                         score(token, item.title) ?: Int.MIN_VALUE else Int.MIN_VALUE,
                 )
