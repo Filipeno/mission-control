@@ -449,6 +449,30 @@ class Create(Base):
         self.assertEqual(self.hub(op).create_chat(TH, self.signed(auto=True))[1]["auto"], True)
 
 
+    def test_create_ask(self):
+        op = FakeOpener((201, dict(CHAT, ask=True)))
+        chat = self.hub(op).create_chat(TH, self.signed(ask=True, engine="claude"))[1]
+        self.assertIs(chat["ask"], True)
+        self.assertEqual(len(op.calls), 1)
+
+    def test_create_ask_cannot_be_dropped_or_changed(self):
+        op = FakeOpener()
+        d = self.signed(ask=True, engine="claude")
+        dropped = {k: v for k, v in d.items() if k != "ask"}
+        for bad in (dropped, dict(d, ask=False), dict(d, sig="")):
+            self.assertEqual(self.err(self.hub(op).create_chat, TH, bad).status, 403, bad)
+        for bad in (self.signed(ask=True, auto=True, engine="claude"), self.signed(ask=True, engine="codex")):
+            self.assertEqual(self.err(self.hub(op).create_chat, TH, bad).status, 400, bad)
+        self.assertEqual(op.calls, [])
+
+    def test_create_ask_fails_closed_on_old_daemon(self):
+        for reply in ((403, {"error": "forbidden_ask"}),
+                      (400, {"error": "bad_args", "detail": 'unknown field "ask"'}),
+                      (201, CHAT)):
+            e = self.err(self.hub(FakeOpener(reply)).create_chat, TH, self.signed(ask=True, engine="claude"))
+            self.assertEqual(e.status, 409, reply)
+
+
 class Chats(Base):
     def test_list_sanitised_incl_auto(self):
         raw = {"chats": [dict(CHAT, auto=True),

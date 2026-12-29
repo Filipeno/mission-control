@@ -38,6 +38,17 @@ private const val ENGINES = """{"engines":[
 private fun engines() = DeskParse.engines(JSONObject(ENGINES))
 
 class DeskApiTest {
+    @Test fun askIsSignedAndPostedOnlyWhenOn() {
+        val off = DeskChatRequest("claude", "sonnet", "D:\\projekty", "", "hi", "")
+        val on = DeskChatRequest("claude", "sonnet", "D:\\projekty", "", "hi", "", ask = true)
+        assertTrue(!DeskChat.content(off).containsKey("ask"))
+        assertTrue(!DeskChat.body(off, "m-123456", 1L, "").has("ask"))
+        assertTrue(DeskChat.content(on)["ask"] == true)
+        assertTrue(DeskChat.body(on, "m-123456", 1L, "s").getBoolean("ask"))
+        assertTrue(DeskChat.signedText("m-123456", 1L, off) != DeskChat.signedText("m-123456", 1L, on))
+        assertTrue(on.normalized().ask)
+    }
+
     @Test fun parsesEngines() {
         val d = engines()
         assertEquals(listOf("claude", "local", "codex"), d.engines.map { it.id })

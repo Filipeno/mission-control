@@ -175,6 +175,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: (String) -> Unit = {}, initialE
     var title by rememberSaveable { mutableStateOf("") }
     var firstMessage by rememberSaveable { mutableStateOf("") }
     var auto by rememberSaveable { mutableStateOf(false) }   // AUTO mode from the start (no babysitting)
+    var ask by rememberSaveable { mutableStateOf(false) }    // "Ask me before changes" (Claude only)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // The local model being loaded right now (request + poll); non-null blocks Start and a second load.
@@ -216,7 +217,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: (String) -> Unit = {}, initialE
 
     val data = loaded
     val engine = data?.engine(engineId)
-    val request = DeskChatRequest(engineId, model, folder, title, firstMessage, effort, auto).normalized()
+    val request = DeskChatRequest(engineId, model, folder, title, firstMessage, effort, auto, ask && engineId == "claude").normalized()
     val problem = if (data == null) "Loading engines…" else DeskChat.validate(request, engine, data.folderRoots)
     // The folder problem is shown under the field. The first message is optional (round 6i):
     // Start is enabled without it and the chat opens ready, waiting for its first message.
@@ -243,6 +244,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: (String) -> Unit = {}, initialE
         busy = true; error = null          // instant feedback; the button stays busy through prompt + request
         val summary = "Start chat · ${engine?.label ?: engineId}" +
             (if (request.auto) " · AUTO on" else "") +
+            (if (request.ask) " · asks first" else "") +
             (if (request.folder.isNotBlank()) " · ${request.folder}" else "")
         scope.launch {
             try {
@@ -251,7 +253,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: (String) -> Unit = {}, initialE
                         Toast.makeText(ctx, "Chat started${if (r.value.title.isNotBlank()) ": ${r.value.title}" else ""}" +
                             if (r.value.auto) " · AUTO on" else "", Toast.LENGTH_LONG).show()
                         // D03 devil F3: clear saveable form so title/message/AUTO do not resurrect.
-                        title = ""; firstMessage = ""; auto = false
+                        title = ""; firstMessage = ""; auto = false; ask = false
                         onClose(); onStarted(r.value.id)
                     }
                     is DeskResult.Cancelled -> error = r.reason
@@ -536,9 +538,29 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: (String) -> Unit = {}, initialE
                         }
                         Spacer(Modifier.width(10.dp))
                         Switch(
-                            checked = auto, onCheckedChange = { if (!busy && loadingModel == null) auto = it },
+                            checked = auto, onCheckedChange = { if (!busy && loadingModel == null) { auto = it; if (it) ask = false } },
                             enabled = !anyBusy, modifier = Modifier.mcTag("mc-new-chat-auto"), colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent),
                         )
+                    }
+                    if (engineId == "claude") {
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(if (ask) Mc.Chip else Mc.Card)
+                                .border(1.dp, if (ask) Mc.Accent else Mc.Border, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Ask me before changes", color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text("A card before any edit or command. Turns AUTO off. Starting needs your fingerprint.",
+                                    color = Mc.Muted, fontSize = 13.sp)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Switch(
+                                checked = ask, onCheckedChange = { if (!busy && loadingModel == null) { ask = it; if (it) auto = false } },
+                                enabled = !anyBusy, modifier = Modifier.mcTag("mc-new-chat-ask"), colors = SwitchDefaults.colors(checkedTrackColor = Mc.Accent),
+                            )
+                        }
                     }
                 }
             }

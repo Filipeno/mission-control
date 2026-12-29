@@ -133,19 +133,22 @@ class DeskEngines(val engines: List<DeskEngine>, val folderRoots: List<String>) 
 class DeskChatRequest(
     val engine: String, val model: String, val folder: String, val title: String,
     val firstMessage: String, val effort: String, val auto: Boolean = false,
+    /** "Ask me before changes"; sent (and signed) only when true. */
+    val ask: Boolean = false,
 ) {
     /**
      * Trimmed once, here, so the signed content and the posted body can never disagree. A blank
      * first message therefore posts as "" exactly — mc-pi accepts "" (empty chat) but refuses
      * whitespace-only, so the trim is what makes the optional first message work.
      */
-    fun normalized() = DeskChatRequest(engine.trim(), model.trim(), folder.trim(), title.trim(), firstMessage.trim(), effort.trim(), auto)
+    fun normalized() = DeskChatRequest(engine.trim(), model.trim(), folder.trim(), title.trim(), firstMessage.trim(), effort.trim(), auto, ask)
 }
 
 /** The 201 answer of POST /api/desk/chats. */
 class DeskChatCreated(
     val id: String, val engine: String, val model: String, val effort: String,
     val folder: String, val title: String, val state: String, val auto: Boolean = false,
+    val ask: Boolean = false,
 )
 
 /** One row of GET /api/desk/chats: a chat summary as the Chats tab shows it, AUTO state included.
@@ -290,6 +293,7 @@ object DeskParse {
         j.strOr("id"), j.strOr("engine"), j.strOr("model"), j.strOr("effort"),
         j.strOr("folder"), j.strOr("title"), j.strOr("state"),
         auto = j.boolStrict("auto") == true,   // "true"/1 is not a bool: reads as off
+        ask = j.boolStrict("ask") == true,
     )
 
     fun chats(j: JSONObject): List<DeskChatSummary> {
@@ -436,7 +440,7 @@ object DeskChat {
     fun content(r: DeskChatRequest): Map<String, Any?> = mapOf(
         "engine" to r.engine, "model" to r.model, "folder" to r.folder,
         "title" to r.title, "first_message" to r.firstMessage, "effort" to r.effort, "auto" to r.auto,
-    )
+    ) + if (r.ask) mapOf("ask" to true) else emptyMap()
 
     /** `desk-chat|<mutation_id>|<ts>|<content hash>`. THE one place this text is built. */
     fun signedText(mutationId: String, ts: Long, r: DeskChatRequest): String =
@@ -447,6 +451,7 @@ object DeskChat {
         .put("engine", r.engine).put("model", r.model).put("folder", r.folder)
         .put("title", r.title).put("first_message", r.firstMessage).put("effort", r.effort)
         .put("auto", r.auto)
+        .apply { if (r.ask) put("ask", true) }
         .put("mutation_id", mutationId).put("ts", ts).put("sig", sig)
 
     /**
@@ -1944,11 +1949,19 @@ object Desk {
         return signed(act, p.signedText, promptTitle) { sig -> cl.sendOrg(p, sig) }
     }
 
-    /** Start the chat (tier 0, no fingerprint). [promptTitle] is kept for call-site symmetry. */
+    /** Start the chat (tier 0, no fingerprint). With "Ask me before changes" it is signed (window
+     *  key), so the switch cannot be dropped on the way. */
     suspend fun createChat(act: FragmentActivity, r: DeskChatRequest, promptTitle: String): DeskResult<DeskChatCreated> {
         val cl = client(act.applicationContext)
         val p = cl.prepare(r)
-        return signed(act, p.signedText, promptTitle, tier = "0") { sig -> cl.send(p, sig) }
+        val res = signed(act, p.signedText, promptTitle, tier = if (r.ask) "M" else "0") { sig -> cl.send(p, sig) }
+        return when {
+            r.ask && res is DeskResult.Ok && !res.value.ask -> DeskResult.Cancelled(
+                "The PC did not confirm \"Ask me before changes\". A chat may have started without it: stop it in Chats.")
+            r.ask && res is DeskResult.Error && res.status == 400 && "unknown field" in res.detail ->
+                DeskResult.Cancelled("Not started: the Pi is too old for \"Ask me before changes\". Update it first.")
+            else -> res
+        }
     }
 
     /** Ask the PC to load [model] (tier 0). Returns as soon as the switch starts; poll [fetchLoadStatus]. */

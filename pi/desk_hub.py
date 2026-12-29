@@ -172,7 +172,7 @@ ENGINES = ("claude", "local", "codex", "gemini")
 EFFORTS = ("", "low", "medium", "high", "xhigh")
 CONTENT_FIELDS = ("engine", "model", "folder", "title", "first_message", "effort")
 # `auto` is optional in the body (old app): when present it joins the signed content and is forwarded.
-BODY_FIELDS = frozenset(CONTENT_FIELDS + ("auto", "mutation_id", "ts", "sig"))
+BODY_FIELDS = frozenset(CONTENT_FIELDS + ("auto", "ask", "mutation_id", "ts", "sig"))
 LOAD_FIELDS = frozenset(("model", "mutation_id", "ts", "sig"))
 CANCEL_LOAD_FIELDS = frozenset(("mutation_id", "ts", "sig"))
 AUTO_FIELDS = frozenset(("auto", "mutation_id", "ts", "sig"))
@@ -527,6 +527,13 @@ class DeskHub:
             if not isinstance(d["auto"], bool):
                 raise NeedsError(400, "bad_args", "auto (a boolean) is required")
             c["auto"] = d["auto"]
+        # "Ask me before changes": like auto, only present when the app sends it.
+        if "ask" in d:
+            if not isinstance(d["ask"], bool):
+                raise NeedsError(400, "bad_args", "ask must be a boolean")
+            c["ask"] = d["ask"]
+        if c.get("ask") and (c.get("auto") or c["engine"] != "claude"):
+            raise NeedsError(400, "bad_args", "Not started: \"Ask me before changes\" is for Claude chats without AUTO")
         if c["engine"] not in ENGINES:
             raise NeedsError(400, "bad_args", "engine must be one of " + ", ".join(ENGINES))
         if c["effort"] not in EFFORTS:
@@ -572,7 +579,9 @@ class DeskHub:
             if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:   # huge ints crash verify's float math
                 raise NeedsError(400, "bad_args", "bad ts")
             sig = self._sig(d)
-            tier = tiers.new_chat_tier()
+            # Asking must be signed: an unsigned start could lose `ask` on the way.
+            ask = content.get("ask") is True
+            tier = "M" if ask else tiers.new_chat_tier()
             try:
                 self.claude.verify(token_hash, f"desk-chat|{mid}|{ts}|{content_hash(content)}", sig, ts, tier=tier)
             except PermissionError as e:
@@ -582,6 +591,10 @@ class DeskHub:
             except NeedsError as e:
                 if sig and e.status not in (400, 409):
                     self.claude.release_sig(sig)   # nothing was started: the stored signature may be tried again
+                # An mc-desk from before this refuses the phone (403) or does not know the field (400).
+                if ask and (e.code == "relay_auth" or (e.status == 400 and 'field "ask"' in str(e))):
+                    raise NeedsError(409, "ask_unsupported", "Not started: this PC's mc-desk cannot start a chat "
+                                     "with \"Ask me before changes\" from the phone. Update it first.") from None
                 raise
             chat = {"id": self._clean(out.get("id"), 128), "engine": self._clean(out.get("engine"), 40),
                     "model": self._clean(out.get("model"), MAX_MODEL), "effort": self._clean(out.get("effort"), 16),
@@ -593,6 +606,11 @@ class DeskHub:
                 if sig:
                     self.claude.release_sig(sig)
                 raise NeedsError(502, "relay_bad_response", "mc-desk returned a non-boolean auto")
+            if ask:
+                if out.get("ask") is not True:
+                    raise NeedsError(409, "ask_unconfirmed", "mc-desk did not confirm \"Ask me before changes\". "
+                                     "A chat may have started without it: stop it in Chats.")
+                chat["ask"] = True
             if not chat["id"]:
                 if sig:
                     self.claude.release_sig(sig)   # same as any other relay failure: the signed body may retry
