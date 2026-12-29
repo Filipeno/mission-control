@@ -1,0 +1,38 @@
+# New chat: "Ask me before changes" switches AUTO off and the other way
+# round, and is hidden for other engines. Start never tapped. Fake-pi only.
+# Run after 00-login.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-chats"
+- tapOn:
+    id: "mc-top-new"
+- tapOn:
+    id: "mc-new-chat"
+- extendedWaitUntil:
+    visible:
+      id: "mc-sheet-new-chat"
+    timeout: 20000
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "mc-new-chat-ask"
+- tapOn:
+    id: "mc-new-chat-auto"
+- tapOn:
+    id: "mc-new-chat-ask"
+- waitForAnimationToEnd
+- takeScreenshot: newchat-ask-on
+- tapOn:
+    id: "mc-new-chat-auto"
+- waitForAnimationToEnd
+- takeScreenshot: newchat-auto-on
+- scrollUntilVisible:
+    element: "Codex"
+    direction: UP
+- tapOn: "Codex"
+- assertNotVisible:
+    id: "mc-new-chat-ask"
+- tapOn:
+    id: "mc-new-chat-cancel"
