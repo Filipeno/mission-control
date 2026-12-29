@@ -46,6 +46,13 @@ class Stage1115ApiTest {
         assertEquals(1, e.tools.size)
         assertEquals("quota.check", e.tools[0].name)
         assertEquals(listOf("Quota"), e.panels)
+        val own = Stage1115Parse.extensions(JSONObject("""{"extensions":[{"project":"g","name":"roblox",
+          "tools":[{"name":"roblox.test_publish","command":"python publish.py --test"}],
+          "panels":[{"title":"Test game","lines":["publishes to: test only"]}],
+          "last":[{"tool":"roblox.test_publish","exit_code":0,"at":"2026-12-29T10:00:00Z","output":"ok"}]}]}""")).extensions[0]
+        assertEquals("python publish.py --test", own.tools[0].command)
+        assertEquals(listOf("publishes to: test only"), own.cards[0].lines)
+        assertEquals(0, own.last[0].exitCode)
         assertEquals(listOf("gmail"), e.connectors)
         assertEquals(listOf("lint · pass"), e.checks)
         assertEquals(listOf("Promote quota-ext"), d.promotions)

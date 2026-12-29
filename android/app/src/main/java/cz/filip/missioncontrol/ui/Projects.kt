@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +47,8 @@ import cz.filip.missioncontrol.data.IdeaRow
 import cz.filip.missioncontrol.data.MyPhone
 import cz.filip.missioncontrol.data.Needs
 import cz.filip.missioncontrol.data.Stage1115
+import cz.filip.missioncontrol.data.ExtensionTool
+import androidx.compose.ui.text.font.FontFamily
 import cz.filip.missioncontrol.data.Stage12184
 import cz.filip.missioncontrol.data.Stage89
 import cz.filip.missioncontrol.data.myPhone
@@ -110,6 +113,10 @@ fun ProjectPage(name: String, onLoggedOut: () -> Unit, modifier: Modifier = Modi
     var busy by remember { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf("") }
     var confirm by remember { mutableStateOf<AdvisorSuggestion?>(null) }
+    // The project's own buttons and panels (.mc-desk in its folder).
+    val extensions = polled(30_000, "extensions-$name-$reload") { Stage1115.extensions(ctx, name) }
+    val own = extensions.first?.extensions?.firstOrNull { it.project.equals(name, ignoreCase = true) }
+    var run by remember { mutableStateOf<ExtensionTool?>(null) }
 
     fun act(key: String, done: String, call: () -> JSONObject) {
         if (busy.isNotEmpty()) return
@@ -127,6 +134,29 @@ fun ProjectPage(name: String, onLoggedOut: () -> Unit, modifier: Modifier = Modi
     PageColumn(modifier) {
         if (notice.isNotBlank()) McCard { Text(notice, color = Mc.Text, fontSize = 14.sp) }
         advisor.second?.let { McCard { Text(it, color = Mc.Warn, fontSize = 14.sp) } }
+        own?.error?.takeIf { it.isNotBlank() }?.let { Text("Its own buttons could not be read: $it", color = Mc.Warn, fontSize = 14.sp) }
+        own?.tools.orEmpty().forEach { t ->
+            OutlinedButton(enabled = busy.isEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).mcTag(keyedTag("mc-project-run", t.name)),
+                onClick = { run = t }) {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(if (busy == t.name) "Running…" else "Run " + t.name.substringAfter('.'), color = Mc.Text, fontSize = 15.sp)
+                    if (t.command.isNotBlank()) Text(t.command, color = Mc.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+        own?.last?.maxByOrNull { it.at }?.let { r ->
+            Label("Last run")
+            McCard {
+                Text("${r.tool}: exit ${r.exitCode}${if (r.timedOut) " (timed out)" else ""}", color = Mc.Text, fontSize = 14.sp)
+                if (r.output.isNotBlank()) Text(r.output.trim(), color = Mc.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
+        own?.cards.orEmpty().forEach { panel ->
+            McCard {
+                Text(panel.title, color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                panel.lines.forEach { Text(it, color = Mc.Muted, fontSize = 13.sp) }
+            }
+        }
         Label("Suggestions")
         val data = advisor.first
         val mine = data?.suggestions.orEmpty().filter { it.project.equals(name, ignoreCase = true) && it.status != "dismissed" }
@@ -158,6 +188,14 @@ fun ProjectPage(name: String, onLoggedOut: () -> Unit, modifier: Modifier = Modi
             onClick = { act("scan", "Looked for suggestions.") { Stage1115.scan(ctx, name); JSONObject() } }) {
             Text(if (busy == "scan") "Looking…" else "Look for suggestions", color = Mc.Text)
         }
+    }
+
+    run?.let { t ->
+        AlertDialog(modifier = Modifier.mcTag("mc-dialog-run"), onDismissRequest = { run = null }, containerColor = Mc.Card,
+            title = { Text("Run " + t.name.substringAfter('.') + "?") },
+            text = { Text("The PC runs this in $name:\n\n${t.command}") },
+            confirmButton = { TextButton(modifier = Modifier.mcTag("mc-run-yes"), onClick = { run = null; act(t.name, "Done.") { Stage1115.run(ctx, name, t.name) } }) { Text("Run") } },
+            dismissButton = { TextButton(modifier = Modifier.mcTag("mc-run-cancel"), onClick = { run = null }) { Text("Cancel") } })
     }
 
     confirm?.let { s ->

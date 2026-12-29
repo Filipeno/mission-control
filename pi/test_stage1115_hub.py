@@ -110,6 +110,20 @@ class Stage1115HubTest(unittest.TestCase):
                           {"project": "mc-desk", "tool": "quota.check",
                            "args": ["--fast", 3, True]}))
 
+    def test_extensions_from_the_daemon_shape(self):
+        h, _ = hub({"/api/extensions?project=roblox-game": {"ok": True, "extension": None, "extensions": [
+            {"project": "roblox-game", "loaded": True,
+             "manifest": {"name": "roblox", "tools": [{"name": "roblox.test_publish", "argv": ["python", "publish.py", "--test"]}],
+                          "panels": [{"id": "p", "title": "Test game", "data": {"publishes to": "test only"}, "html": "<b>x</b>"}]},
+             "last": [{"tool": "roblox.test_publish", "exit_code": 0, "at": "2026-12-29T10:00:00Z", "output": "ok " + TOKEN}]}]}})
+        ext = h.extensions("roblox-game")["extensions"][0]
+        self.assertEqual(ext["tools"][0]["command"], "python publish.py --test")
+        self.assertEqual(ext["panels"][0]["title"], "Test game")
+        self.assertEqual(ext["panels"][0]["lines"], ["publishes to: test only"])
+        self.assertNotIn("html", ext["panels"][0])
+        self.assertEqual(ext["last"][0]["exit_code"], 0)
+        self.assertNotIn(TOKEN, ext["last"][0]["output"])
+
     def test_bad_args_refused_before_relay(self):
         h, opener = hub({})
         bad = [

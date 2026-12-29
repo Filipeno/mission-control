@@ -606,6 +606,8 @@ class PaletteArtifactsHub(DeskHub):
     def _clean_extension(self, raw):
         if not isinstance(raw, dict):
             return None
+        if isinstance(raw.get("manifest"), dict):  # the daemon nests the manifest
+            raw = {**raw, **raw["manifest"]}
         name = self._clean(raw.get("name"), 128)
         if not name or not self._TOOL_RE.match(name):
             return None
@@ -615,14 +617,49 @@ class PaletteArtifactsHub(DeskHub):
                 continue
             tname = self._clean(t.get("name"), 128)
             if self._TOOL_RE.match(tname):
+                argv = t.get("argv") if isinstance(t.get("argv"), list) else []
                 tools.append({"name": tname,
-                              "description": self._clean_text(t.get("description"), 500)})
+                              "description": self._clean_text(t.get("description"), 500),
+                              "command": self._clean(" ".join(a for a in argv[:32] if isinstance(a, str)), 500)})
         return {"project": self._clean(raw.get("project"), 128), "name": name,
                 "version": self._clean(raw.get("version"), 40), "tools": tools,
-                "panels": self._clean_rows(raw.get("panels"), 50),
+                "panels": self._clean_panels(raw.get("panels")),
+                "last": self._clean_runs(raw.get("last")),
                 "connectors": self._clean_rows(raw.get("connectors"), 50),
                 "checks": self._clean_rows(raw.get("checks"), 50),
                 "error": self._clean_text(raw.get("error"), 500)}
+
+    def _clean_panels(self, raw):
+        """Title and the data as "key: value" lines. A panel's HTML stays on the PC."""
+        out = []
+        for p in raw[:50] if isinstance(raw, list) else []:
+            row = self._clean_row(p)
+            if isinstance(row, dict):
+                row.pop("html", None)
+            if row is None:
+                continue
+            data = p.get("data") if isinstance(p, dict) else None
+            if isinstance(data, dict):
+                lines = [self._clean(f"{k}: {v}", 200) for k, v in list(data.items())[:12]
+                         if not isinstance(v, (dict, list))
+                         and not any(x in str(k).lower() for x in self._SECRET_KEYS)]
+                if lines:
+                    row["lines"] = [x for x in lines if x]
+            out.append(row)
+        return out
+
+    def _clean_runs(self, raw):
+        out = []
+        for r in raw[:50] if isinstance(raw, list) else []:
+            if not isinstance(r, dict) or not self._TOOL_RE.match(self._clean(r.get("tool"), 128)):
+                continue
+            code = r.get("exit_code")
+            out.append({"tool": self._clean(r.get("tool"), 128),
+                        "exit_code": code if isinstance(code, int) else -1,
+                        "timed_out": r.get("timed_out") is True,
+                        "at": self._clean(r.get("at"), 40),
+                        "output": self._clean_text(str(r.get("output") or "")[-2000:], 2000)})
+        return out
 
     def extensions(self, project: str = "") -> dict:
         if project in (None, ""):

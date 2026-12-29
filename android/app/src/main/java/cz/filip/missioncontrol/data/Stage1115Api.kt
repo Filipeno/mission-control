@@ -22,10 +22,13 @@ class AdvisorSuggestion(val id: String, val project: String, val kind: String,
 class WhatsNew(val due: Boolean, val lastScan: String, val items: List<String>)
 class AdvisorData(val projects: List<AdvisorProject>, val suggestions: List<AdvisorSuggestion>,
                   val whatsnew: WhatsNew, val applied: List<String>)
-class ExtensionTool(val name: String, val description: String)
+class ExtensionTool(val name: String, val description: String, val command: String = "")
+class ExtensionPanel(val title: String, val lines: List<String>)
+class ExtensionRun(val tool: String, val exitCode: Int, val timedOut: Boolean, val at: String, val output: String)
 class McExtension(val project: String, val name: String, val version: String,
                   val tools: List<ExtensionTool>, val panels: List<String>,
-                  val connectors: List<String>, val checks: List<String>, val error: String)
+                  val connectors: List<String>, val checks: List<String>, val error: String,
+                  val cards: List<ExtensionPanel> = emptyList(), val last: List<ExtensionRun> = emptyList())
 class ExtensionsData(val extensions: List<McExtension>, val promotions: List<String>)
 
 object Stage1115Parse {
@@ -87,6 +90,11 @@ object Stage1115Parse {
             WhatsNew(due, w.optString("last_scan"), rows(w, "items")), rows(o, "applied"))
     }
 
+    private fun <T> objects(o: JSONObject, key: String, make: (JSONObject) -> T?): List<T> {
+        val a = o.optJSONArray(key) ?: return emptyList()
+        return (0 until minOf(a.length(), 50)).mapNotNull { a.optJSONObject(it)?.let(make) }
+    }
+
     fun extensions(o: JSONObject): ExtensionsData {
         val out = mutableListOf<McExtension>()
         o.optJSONArray("extensions")?.let { a ->
@@ -99,12 +107,20 @@ object Stage1115Parse {
                         val tool = t.optJSONObject(j) ?: continue
                         if (tool.optString("name").isBlank()) continue
                         tools += ExtensionTool(tool.optString("name"),
-                            tool.optString("description"))
+                            tool.optString("description"), tool.optString("command"))
                     }
                 }
                 out += McExtension(e.optString("project"), e.optString("name"),
                     e.optString("version"), tools, rows(e, "panels"),
-                    rows(e, "connectors"), rows(e, "checks"), e.optString("error"))
+                    rows(e, "connectors"), rows(e, "checks"), e.optString("error"),
+                    objects(e, "panels") { n ->
+                        n.optString("title").takeIf { it.isNotBlank() }?.let { ExtensionPanel(it, rows(n, "lines")) }
+                    },
+                    objects(e, "last") { r ->
+                        r.optString("tool").takeIf { it.isNotBlank() }?.let {
+                            ExtensionRun(it, r.optInt("exit_code", -1), r.optBoolean("timed_out"), r.optString("at"), r.optString("output"))
+                        }
+                    })
             }
         }
         return ExtensionsData(out, rows(o, "promotions"))

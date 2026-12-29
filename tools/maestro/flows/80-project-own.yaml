@@ -1,0 +1,28 @@
+# A project's own run button, last run and panel. Run after 00-login.yaml.
+appId: cz.filip.missioncontrol
+---
+- launchApp
+- tapOn:
+    id: "mc-tab-projects"
+- scrollUntilVisible:
+    element:
+      id: "mc-project-sample-app"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "mc-project-sample-app"
+- extendedWaitUntil:
+    visible: "Test game"
+    timeout: 20000
+- assertVisible:
+    id: "mc-project-run-roblox-test-publish"
+
+- tapOn:
+    id: "mc-project-run-roblox-test-publish"
+- extendedWaitUntil:
+    visible:
+      id: "mc-dialog-run"
+    timeout: 5000
+- tapOn:
+    id: "mc-run-cancel"
