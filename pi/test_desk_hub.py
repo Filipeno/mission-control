@@ -455,11 +455,16 @@ class Create(Base):
         self.assertIs(chat["ask"], True)
         self.assertEqual(len(op.calls), 1)
 
+    def test_create_ask_unsigned_like_a_plain_start(self):
+        op = FakeOpener((201, dict(CHAT, ask=True)))
+        d = dict(self.signed(ask=True, engine="claude"), sig="")
+        self.assertIs(self.hub(op).create_chat(TH, d)[1]["ask"], True)
+
     def test_create_ask_cannot_be_dropped_or_changed(self):
         op = FakeOpener()
         d = self.signed(ask=True, engine="claude")
         dropped = {k: v for k, v in d.items() if k != "ask"}
-        for bad in (dropped, dict(d, ask=False), dict(d, sig="")):
+        for bad in (dropped, dict(d, ask=False)):
             self.assertEqual(self.err(self.hub(op).create_chat, TH, bad).status, 403, bad)
         for bad in (self.signed(ask=True, auto=True, engine="claude"), self.signed(ask=True, engine="codex")):
             self.assertEqual(self.err(self.hub(op).create_chat, TH, bad).status, 400, bad)

@@ -552,7 +552,7 @@ fun NewChatSheet(onClose: () -> Unit, onStarted: (String) -> Unit = {}, initialE
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("Ask me before changes", color = Mc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                Text("A card before any edit or command. Turns AUTO off. Starting needs your fingerprint.",
+                                Text("A card before any edit or command. Turns AUTO off.",
                                     color = Mc.Muted, fontSize = 13.sp)
                             }
                             Spacer(Modifier.width(10.dp))

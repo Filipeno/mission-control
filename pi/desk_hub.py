@@ -579,9 +579,9 @@ class DeskHub:
             if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts <= 253402300799:   # huge ints crash verify's float math
                 raise NeedsError(400, "bad_args", "bad ts")
             sig = self._sig(d)
-            # Asking must be signed: an unsigned start could lose `ask` on the way.
+            # Same tier as a plain start: `ask` only makes a chat stricter.
             ask = content.get("ask") is True
-            tier = "M" if ask else tiers.new_chat_tier()
+            tier = tiers.new_chat_tier()
             try:
                 self.claude.verify(token_hash, f"desk-chat|{mid}|{ts}|{content_hash(content)}", sig, ts, tier=tier)
             except PermissionError as e:

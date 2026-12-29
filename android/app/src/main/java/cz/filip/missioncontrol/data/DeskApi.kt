@@ -1949,12 +1949,11 @@ object Desk {
         return signed(act, p.signedText, promptTitle) { sig -> cl.sendOrg(p, sig) }
     }
 
-    /** Start the chat (tier 0, no fingerprint). With "Ask me before changes" it is signed (window
-     *  key), so the switch cannot be dropped on the way. */
+    /** Start the chat (tier 0, no fingerprint). [promptTitle] is kept for call-site symmetry. */
     suspend fun createChat(act: FragmentActivity, r: DeskChatRequest, promptTitle: String): DeskResult<DeskChatCreated> {
         val cl = client(act.applicationContext)
         val p = cl.prepare(r)
-        val res = signed(act, p.signedText, promptTitle, tier = if (r.ask) "M" else "0") { sig -> cl.send(p, sig) }
+        val res = signed(act, p.signedText, promptTitle, tier = "0") { sig -> cl.send(p, sig) }
         return when {
             r.ask && res is DeskResult.Ok && !res.value.ask -> DeskResult.Cancelled(
                 "The PC did not confirm \"Ask me before changes\". A chat may have started without it: stop it in Chats.")
