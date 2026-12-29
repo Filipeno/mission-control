@@ -18,6 +18,7 @@ Login: the phone sends pc-waker's password once. It is checked against pc-waker'
 mc-pi calls pc-waker with a session cookie it signs the same way pc-waker does.
 """
 import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -596,6 +597,43 @@ PERMISSIONS_POLICY = (
 )
 
 
+class GzipJsonMiddleware:
+    """Compress whole JSON answers for a client that asks (the phone does, by itself). The phone reads an open chat
+    every 1.5 s, so those bytes are most of its traffic. Everything else (pictures, audio, downloads, streams,
+    anything sent in more than one piece) passes through untouched."""
+
+    MIN = 1000          # smaller answers fit one packet either way
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        accept = dict(scope.get("headers") or []).get(b"accept-encoding", b"")
+        if scope.get("type") != "http" or b"gzip" not in accept or b"gzip;q=0" in accept.replace(b" ", b""):
+            await self.app(scope, receive, send)
+            return
+        held = []
+
+        async def pack(message):
+            if message["type"] == "http.response.start":
+                headers = {k.lower(): v for k, v in message.get("headers", [])}
+                if headers.get(b"content-type", b"").startswith(b"application/json") and b"content-encoding" not in headers:
+                    held.append(message)        # wait for the body: its size decides
+                    return
+            elif held:
+                start = held.pop()
+                body = message.get("body", b"")
+                if not message.get("more_body") and len(body) >= self.MIN:
+                    body = gzip.compress(body, 4)   # level 4: the Pi's CPU matters more than the last few percent
+                    start["headers"] = [(k, v) for k, v in start["headers"] if k.lower() != b"content-length"] + [
+                        (b"content-length", str(len(body)).encode()), (b"content-encoding", b"gzip"), (b"vary", b"Accept-Encoding")]
+                    message = {**message, "body": body}
+                await send(start)
+            await send(message)
+
+        await self.app(scope, receive, pack)
+
+
 class SecurityHeadersMiddleware:
     """Stamp hardening headers on every HTTP response (pure ASGI, no body
     buffering, so long-poll/download responses stream untouched). mc-pi
@@ -643,6 +681,7 @@ def make_app(state: AppState):
 
     app = FastAPI(title="mc-pi", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     # The last one added runs first: headers are stamped on the signature refusals too.
+    app.add_middleware(GzipJsonMiddleware)
     app.add_middleware(tapkeys.SignedWrites, keys=state.tap, app_token=state.token_ok)
     app.add_middleware(SecurityHeadersMiddleware)
 
