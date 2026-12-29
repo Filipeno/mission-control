@@ -387,6 +387,7 @@ private fun App(onLoggedIn: () -> Unit) {
             },
             onOpenArtifacts = { chatId, title -> artifactsFor = chatId to title },
             onLoggedOut = logout,
+            onOpenPage = { place, to -> go(place, to); if (to == Pages.NEEDS) MainActivity.wantHome.intValue++ },
             onOpenExtras = { go(Tabs.MORE, Pages.EXTRAS) },
             onOpenGraphify = { q ->
                 go(Tabs.MORE, Pages.GRAPHIFY)

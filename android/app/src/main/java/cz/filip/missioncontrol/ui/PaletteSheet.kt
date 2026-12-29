@@ -55,6 +55,7 @@ import cz.filip.missioncontrol.data.DeskResult
 import cz.filip.missioncontrol.data.Palette
 import cz.filip.missioncontrol.data.PaletteFuzzy
 import cz.filip.missioncontrol.data.PaletteItem
+import cz.filip.missioncontrol.data.PhonePages
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -80,11 +81,12 @@ class PaletteNav(
     val onLoggedOut: () -> Unit,
     val onOpenExtras: () -> Unit = {},
     val onOpenGraphify: (query: String) -> Unit = {},
+    val onOpenPage: (place: Int, page: String) -> Unit = { _, _ -> },
 )
 
-private val KIND_ORDER = listOf("chat", "needs", "plan", "command", "engine", "graphify", "artifact", "action")
+private val KIND_ORDER = listOf("page", "chat", "needs", "plan", "command", "engine", "graphify", "artifact", "action")
 private val KIND_LABEL = mapOf(
-    "chat" to "Chats", "needs" to "Needs", "plan" to "Plans", "command" to "Commands",
+    "page" to "Screens", "chat" to "Chats", "needs" to "Needs", "plan" to "Plans", "command" to "Commands",
     "engine" to "Engines", "graphify" to "Graphify", "artifact" to "Artifacts", "action" to "More",
 )
 
@@ -186,6 +188,9 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
             return
         }
         when (item.actionType) {
+            "open_page" -> {
+                nav.onOpenPage(item.param("place").toInt(), item.targetId); onClose()
+            }
             "open_chat" -> {
                 rememberRecent(ctx, item.id)
                 nav.onOpenChat(item.param("chat_id").ifBlank { item.targetId }, item.title)
@@ -393,7 +398,7 @@ fun PaletteSheet(nav: PaletteNav, onClose: () -> Unit) {
             if (pickChatFor == null && argsFor == null && confirmFor == null) {
                 val recents = remember(items, query) { recentIds(ctx) }
                 val ranked = remember(items, query, recents) {
-                    val base = PaletteFuzzy.rank(items, query)
+                    val base = PhonePages.merge(PaletteFuzzy.rank(items, query), query)
                     if (query.isBlank() && recents.isNotEmpty())
                         base.sortedBy { recents.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
                     else base
