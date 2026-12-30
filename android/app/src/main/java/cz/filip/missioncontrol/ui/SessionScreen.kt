@@ -28,6 +28,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import cz.filip.missioncontrol.data.CHAT_POLL_FAST_MS
+import cz.filip.missioncontrol.data.CHAT_POLL_IDLE_MS
+import cz.filip.missioncontrol.data.chatIsLively
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -66,6 +69,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,8 +108,10 @@ import cz.filip.missioncontrol.data.Signer
 import cz.filip.missioncontrol.data.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -368,7 +375,6 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
         }
     }
     LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
-    LaunchedEffect(resumed) { while (resumed) { load(); loadQueue(); delay(1500) } }
     val speech = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         micBusy = false
         r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { spoken ->
@@ -398,6 +404,23 @@ fun SessionView(sid: String, hasKey: Boolean, onBack: () -> Unit, onLoggedOut: (
     val s = data?.optJSONObject("session")
     val working = s?.optString("state")?.lowercase() in setOf("working", "running", "busy") ||
         rows.any { it.optBoolean("running") }
+    // Poll: 1.5 s while something goes on, 4 s for an idle chat; activity ends the long wait at once.
+    var typing by remember { mutableStateOf(false) }
+    LaunchedEffect(text) { if (text.isNotBlank()) { typing = true; delay(10_000) }; typing = false }
+    val lively = rememberUpdatedState(chatIsLively(
+        working = working,
+        needsYou = s?.optString("state")?.lowercase() in setOf("waiting", "needs_you", "needs-you") ||
+            (data?.optJSONArray("gates")?.length() ?: 0) > 0 || (data?.optJSONArray("proposals")?.length() ?: 0) > 0,
+        typing = typing,
+        waiting = sending.isNotEmpty() || !queueItems.value.isNullOrEmpty(),
+    ))
+    LaunchedEffect(resumed) {
+        while (resumed) {
+            load(); loadQueue()
+            delay(CHAT_POLL_FAST_MS)
+            if (!lively.value) withTimeoutOrNull(CHAT_POLL_IDLE_MS - CHAT_POLL_FAST_MS) { snapshotFlow { lively.value }.first { it } }
+        }
+    }
     // An mc-desk chat (opened from the desk list, or its queue route answered) gets the queue
     // panel, slash menu, Queue primary button and Stop; a plain Claude Desktop session does not.
     val isDeskChat = desk != null || queueAvailable.value == true
